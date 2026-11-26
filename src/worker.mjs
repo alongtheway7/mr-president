@@ -7,11 +7,22 @@ import { cookieHeader, cookieValue, development, googleUser, pack, unpack } from
 import { mailReady, sendWarEmail } from './mail.mjs';
 import { seedNationalIntelligence } from './intelligence.mjs';
 import { upgradeFeatures } from './features.mjs';
+import { makeDelta } from './live-protocol.mjs';
+import { fromRows, toRows } from './storage.mjs';
 
 const SESSION = 'mr_session';
 const NONCE = 'mr_nonce';
 const SESSION_SECONDS = 14 * 86_400;
 const STATE_INTERVAL = 10_000;
+// How often the single-row copy that earlier releases can read is refreshed between player decisions.
+const SNAPSHOT_INTERVAL = 10 * 60_000;
+const SNAPSHOT_LIMIT = 1_900_000;
+// Live connections are re-opened regularly so that sign-in changes take effect.
+const SOCKET_LIFETIME = 10 * 60_000;
+const SOCKET_LIMIT = 400;
+const MESSAGE_LIMIT = 262_144;
+const COMPRESS_OVER = 4_096;
+const AWAKE_AFTER_SYNC = 25_000;
 const localhostSecret = 'this-signing-key-is-only-for-local-development';
 
 function json(data, status = 200, headers = {}) {
@@ -84,6 +95,14 @@ async function api(request, env, url) {
     const includeOutreach = url.searchParams.get('outreach') !== '0';
     return callRoom(env, user, null, url.searchParams.get('present') === '1', dev, { compact, includeOutreach });
   }
+  if (!post && path === '/api/live') {
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') throw new ActionError('Expected a live connection.', 426);
+    // Browsers send cookies with cross-site sockets, so only the app's own pages may connect.
+    if (request.headers.get('Origin') !== url.origin) throw new ActionError('Open the app to make this request.', 403);
+    return room(env).fetch('https://room.internal/live', { headers: {
+      Upgrade: 'websocket', 'X-Room-Session': encodeURIComponent(JSON.stringify({ user, dev })),
+    } });
+  }
   if (!post && path === '/api/auth/nonce') {
     if (!clientId) throw new ActionError('Google sign-in is awaiting configuration.', 503);
     const nonce = crypto.randomUUID();
@@ -115,9 +134,15 @@ async function api(request, env, url) {
     if (typeof action.type !== 'string' || action.type.length > 32) throw new ActionError('Choose an action.');
     const compact = url.searchParams.get('compact') === '1';
     const includeOutreach = url.searchParams.get('outreach') !== '0';
-    return callRoom(env, user, action, true, dev, { compact, includeOutreach });
+    // A client with a live connection asks for a receipt and reads the change there.
+    const receipt = url.searchParams.get('ack') === '1';
+    return callRoom(env, user, action, true, dev, { compact, includeOutreach, receipt });
   }
   return json({ error: 'Endpoint not found.' }, 404);
+}
+
+function compressed(text) {
+  return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 }
 
 async function verifyMailEnvelope(request, env) {
@@ -151,12 +176,17 @@ export class WorldRoom extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS diplomatic_cables (
       id TEXT PRIMARY KEY, at INTEGER NOT NULL, details TEXT NOT NULL
     )`);
-    this.world = JSON.parse(this.sql.exec('SELECT state FROM world WHERE id = 1').toArray()[0]?.state || 'null');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS world_parts (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    const restored = this.load();
+    // What each live connection holds. After hibernation it is rebuilt from what the client reports.
+    this.held = new WeakMap();
+    this.revision = 0;
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.savedBriefingIds = new Map();
     this.savedEndedWarIds = new Set();
     this.savedIntelIds = new Map();
     this.savedCableIds = new Set();
-    let migratedNormalized = false;
+    let migratedNormalized = restored;
     if (this.world) {
       // Hydrate war_return_briefings (deduplicating against any legacy inline copy).
       for (const player of Object.values(this.world.players ?? {})) {
@@ -216,7 +246,23 @@ export class WorldRoom extends DurableObject {
     if (migratedNormalized || usUpdated || partiesUpdated || beliefsUpdated || profilesUpdated || poolsUpdated || diplomacyUpdated || warsUpdated || intelligenceUpdated || combatUpdated || balanceUpdated || featuresUpdated) this.save(this.world);
   }
 
-  save(world, outbox = [], resetting = false, extraOps = null) {
+  // Reads the campaign. Returns true when the rows need to be written again.
+  load() {
+    this.savedRows = new Map(this.sql.exec('SELECT key, value FROM world_parts').toArray().map(row => [row.key, row.value]));
+    const snapshot = this.sql.exec("SELECT json_extract(state, '$.lastTick') AS tick FROM world WHERE id = 1").toArray()[0];
+    this.snapshotTick = snapshot?.tick ?? 0;
+    const stored = this.savedRows.size ? fromRows(this.savedRows) : null;
+    // A snapshot newer than the rows was written by an earlier release after a rollback, so it wins.
+    if (stored && !(this.snapshotTick > stored.lastTick)) {
+      this.world = stored;
+      return false;
+    }
+    this.world = JSON.parse(this.sql.exec('SELECT state FROM world WHERE id = 1').toArray()[0]?.state || 'null');
+    return Boolean(this.world);
+  }
+
+  // `decision` marks a change made by a person, which the rollback snapshot should include at once.
+  save(world, outbox = [], resetting = false, extraOps = null, decision = false) {
     const briefings = new Map();
     const players = Object.fromEntries(Object.entries(world.players).map(([id, { warBriefings, ...player }]) => {
       if (warBriefings?.length) briefings.set(id, new Map(warBriefings.map(report => [report.id, report])));
@@ -234,10 +280,23 @@ export class WorldRoom extends DurableObject {
     }
     const cables = new Map((world.cables ?? []).map(cable => [cable.id, cable]));
     const { intelArchives: _archives, cables: _cables, ...baseWorld } = world;
-    const compactState = JSON.stringify({ ...baseWorld, players, wars: activeWars });
+    const state = { ...baseWorld, players, wars: activeWars };
+    const rows = toRows(state);
+    let snapshot = null;
+    if (resetting || decision || !this.snapshotTick || world.lastTick - this.snapshotTick >= SNAPSHOT_INTERVAL) {
+      const text = JSON.stringify(state);
+      if (new TextEncoder().encode(text).byteLength <= SNAPSHOT_LIMIT) snapshot = text;
+    }
 
     this.ctx.storage.transactionSync(() => {
-      this.sql.exec('INSERT INTO world (id, state) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state', compactState);
+      for (const [key, value] of rows) {
+        if (this.savedRows.get(key) === value) continue;
+        this.sql.exec('INSERT INTO world_parts (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+      }
+      for (const key of this.savedRows.keys()) {
+        if (!rows.has(key)) this.sql.exec('DELETE FROM world_parts WHERE key = ?', key);
+      }
+      if (snapshot) this.sql.exec('INSERT INTO world (id, state) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state', snapshot);
       if (resetting) {
         this.sql.exec('DELETE FROM mail');
         this.sql.exec('DELETE FROM war_return_briefings');
@@ -299,7 +358,93 @@ export class WorldRoom extends DurableObject {
     this.savedEndedWarIds = new Set(endedWars.keys());
     this.savedIntelIds = new Map([...intel].map(([nationId, reports]) => [nationId, new Set(reports.keys())]));
     this.savedCableIds = new Set(cables.keys());
+    this.savedRows = rows;
+    if (snapshot) this.snapshotTick = world.lastTick;
     this.world = world;
+  }
+
+  // A signed-in player is looking at the world: bring it up to date and record their visit.
+  observe(user, present, now) {
+    if (!this.world || !user || !present) return;
+    const nation = nationOf(this.world, user.id);
+    const returning = nation && now - nation.lastSeen > PRESENCE;
+    if (returning || now - this.world.lastTick >= STATE_INTERVAL) {
+      const next = structuredClone(this.world);
+      advanceWorld(next, now);
+      markPresent(next, user, now);
+      this.save(next);
+    } else {
+      // Retain concurrent heartbeat arrivals, even when another player already advanced the simulation.
+      markPresent(this.world, user, now);
+    }
+  }
+
+  payload(user, dev, viewOptions, now) {
+    return {
+      ...viewWorld(this.world, user, viewOptions), serverNow: now,
+      user: user ? { name: user.name, admin: user.admin } : null,
+      googleClientId: this.env.SESSION_SECRET?.length >= 32 ? this.env.GOOGLE_CLIENT_ID || null : null,
+      mailReady: mailReady(this.env), development: dev, maxStartYear: new Date(now).getUTCFullYear(),
+    };
+  }
+
+  // Tells connected players that something changed. Each asks for the difference when ready to show it.
+  announce() {
+    for (const socket of this.ctx.getWebSockets()) {
+      try { socket.send('{"t":"changed"}'); } catch { /* The connection is already closing. */ }
+    }
+  }
+
+  connect(request) {
+    if (this.ctx.getWebSockets().length >= SOCKET_LIMIT) return json({ error: 'Live updates are busy.' }, 503);
+    const session = JSON.parse(decodeURIComponent(request.headers.get('X-Room-Session')));
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ ...session, until: Date.now() + SOCKET_LIFETIME });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Waking from hibernation reads the whole campaign again, so stay loaded while someone is actively watching.
+  // With no timer pending, quiet connections let the object hibernate.
+  stayAwake() {
+    clearTimeout(this.awake);
+    this.awake = setTimeout(() => {}, AWAKE_AFTER_SYNC);
+  }
+
+  async webSocketMessage(socket, message) {
+    let sequence = null;
+    try {
+      if (typeof message !== 'string' || message.length > MESSAGE_LIMIT) return socket.close(1009, 'Message not accepted');
+      const request = JSON.parse(message);
+      if (request?.t !== 'sync') return;
+      sequence = request.n;
+      const { user, dev, until } = socket.deserializeAttachment();
+      const now = Date.now();
+      if (now >= until) return socket.close(4001, 'Reconnect');
+      this.stayAwake();
+      const known = this.held.get(socket);
+      let base = known && known.revision === request.rev ? known.hashes : null;
+      if (!base && request.have && typeof request.have === 'object') base = new Map(Object.entries(request.have));
+      if (!base) return socket.send(JSON.stringify({ t: 'need', n: sequence }));
+      this.observe(user, request.present === true, now);
+      const { serverNow, ...payload } = this.payload(user, dev, { compact: true, includeOutreach: request.outreach === true }, now);
+      const { set, drop, hashes } = makeDelta(payload, base, ['publicOutreach']);
+      const revision = `${now.toString(36)}-${++this.revision}`;
+      this.held.set(socket, { revision, hashes });
+      const reply = JSON.stringify({ t: 'state', n: sequence, rev: revision, serverNow, set, drop });
+      socket.send(reply.length > COMPRESS_OVER ? await compressed(reply) : reply);
+    } catch (error) {
+      console.error('Live update failed', error);
+      try { socket.send(JSON.stringify({ t: 'error', n: sequence })); } catch { /* The connection is gone. */ }
+    }
+  }
+
+  webSocketClose(socket, code) {
+    try { socket.close(code === 1005 || code === 1006 || code === 1015 ? 1000 : code); } catch { /* Already closed. */ }
+  }
+
+  webSocketError(socket) {
+    try { socket.close(1011); } catch { /* Already closed. */ }
   }
 
   queueMail(world, outbox, targetId, data, now) {
@@ -360,10 +505,12 @@ export class WorldRoom extends DurableObject {
         const next = structuredClone(this.world);
         advanceWorld(next, now);
         this.save(next);
+        this.announce();
       }
       await this.flushMail(now);
       return new Response(null, { status: 204 });
     }
+    if (path === '/live') return this.connect(request);
     if (path === '/reference') {
       const ref = viewReference(this.world);
       const requested = new URL(request.url).searchParams.get('v');
@@ -373,8 +520,6 @@ export class WorldRoom extends DurableObject {
     }
     if (path !== '/state') return json({ error: 'Endpoint not found.' }, 404);
     const { user, action, present, dev, viewOptions } = await request.json();
-    const arriving = present && this.world && user ? nationOf(this.world, user.id) : null;
-    const returning = arriving && now - arriving.lastSeen > PRESENCE;
     try {
       if (action?.type === 'init' || action?.type === 'reset') {
         if (!user?.admin) throw new ActionError('Administrator access required.', 403);
@@ -382,7 +527,8 @@ export class WorldRoom extends DurableObject {
         if (action.type === 'reset' && (!this.world || action.worldId !== this.world.id || action.confirm !== 'RESET')) throw new ActionError('Reload the current world and type RESET to confirm.', 409);
         const next = makeWorld(action.year, now);
         markPresent(next, user, now);
-        this.save(next, [], Boolean(this.world));
+        this.save(next, [], Boolean(this.world), null, true);
+        this.announce();
       } else if (action) {
         if (!user) throw new ActionError('Sign in to play.', 401);
         const next = this.world && structuredClone(this.world);
@@ -394,23 +540,12 @@ export class WorldRoom extends DurableObject {
           if (error instanceof ActionError) throw error;
           throw new ActionError(error.message || 'That action could not be taken.');
         }
-        this.save(next, notices);
+        this.save(next, notices, false, null, true);
         if (notices.length) this.ctx.waitUntil(this.flushMail(now));
-      } else if (this.world && user && present && (returning || now - this.world.lastTick >= STATE_INTERVAL)) {
-        const next = structuredClone(this.world);
-        advanceWorld(next, now);
-        markPresent(next, user, now);
-        this.save(next);
-      } else if (this.world && user && present) {
-        // Retain concurrent heartbeat arrivals, even when another player already advanced the simulation.
-        markPresent(this.world, user, now);
-      }
-      return json({
-        ...viewWorld(this.world, user, viewOptions), serverNow: now,
-        user: user ? { name: user.name, admin: user.admin } : null,
-        googleClientId: this.env.SESSION_SECRET?.length >= 32 ? this.env.GOOGLE_CLIENT_ID || null : null,
-        mailReady: mailReady(this.env), development: dev, maxStartYear: new Date(now).getUTCFullYear(),
-      });
+        this.announce();
+      } else this.observe(user, present, now);
+      if (action && viewOptions?.receipt) return json({ ok: true, serverNow: now });
+      return json(this.payload(user, dev, viewOptions, now));
     } catch (error) {
       if (error instanceof ActionError) return json({ error: error.message }, error.status);
       console.error('World request failed', error);

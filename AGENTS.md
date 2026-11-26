@@ -20,7 +20,10 @@ This folder is ready to open in Google Antigravity in Local mode. Mr. President 
 
 ## Code map
 
-- `src/worker.mjs` owns routing, sessions, persistence, and the cloud tick.
+- `src/worker.mjs` owns routing, sessions, persistence, live connections, and the cloud tick.
+- `src/storage.mjs` splits the saved campaign into `world_parts` rows so a save rewrites only what changed. A new top-level collection lands in the `core` row; a new country field that never changes during play belongs in `STATIC_NATION_FIELDS`. The single-row `world` table is a snapshot, refreshed after player decisions and at least every ten minutes, so an earlier release can be rolled back to. A snapshot newer than the rows takes precedence.
+- `src/live-protocol.mjs` and `src/ui/live.mjs` deliver state changes over the `/api/live` WebSocket as hashed parts. `/api/state` polling remains the fallback.
+- `src/features.mjs` registers the idle-loop, legacy, season, espionage, protection, and World Council systems in `src/features/`; their screens are in `src/ui/features/`.
 - `src/world.mjs`, `src/domestic.mjs`, and `src/diplomacy.mjs` own game state and actions.
 - `src/client.mjs`, `public/index.html`, and `public/style.css` own the browser interface.
 - `src/profiles.mjs` and the historical data modules provide dated starting conditions. Keep measured records distinct from game estimates.

@@ -12,6 +12,7 @@ import {
   stripLiveMetricValues, toast, warRoomWars,
 } from './ui/store.mjs';
 import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
+import { createLiveChannel } from './ui/live.mjs';
 import { reformOptions, renderAdmin, renderBrief, renderCouncil, renderEconomy, renderOffice } from './ui/desk-domestic.mjs';
 import { renderForeign } from './ui/desk-diplomacy.mjs';
 import { intelMissionTime, outreachProjection, renderIntel } from './ui/desk-intel.mjs';
@@ -19,6 +20,11 @@ import { renderWarRoom } from './ui/desk-war.mjs';
 import { featureBadge, featureMessages, featureTabs, featureTabViews, withFeaturePanels } from './ui/features.mjs';
 
 const mapController = createMapController({ renderDesk });
+// Changes arrive over a live connection where the browser supports it; ordinary requests remain the fallback.
+const live = typeof WebSocket === 'function' && typeof DecompressionStream === 'function'
+  ? createLiveChannel({ url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`, onChange: onWorldChanged }) : null;
+let changeWaiting = false;
+let changeTimer = null;
 
 function allTabs(own) {
   const tabs = [['brief', 'Briefing']];
@@ -176,7 +182,7 @@ function applyState(payload, force = false) {
     app.state.publicOutreach = previousOutreach;
   }
   if (oldWorld !== app.state.world?.id) {
-    app.referenceCache = { version: null, nations: {} };
+    if (app.referenceCache.version !== app.state.referenceVersion) app.referenceCache = { version: null, nations: {} };
     app.animatedLosses.clear();
     app.fleetProgress.clear();
     app.selected = app.state.nationId || '';
@@ -205,11 +211,32 @@ function applyState(payload, force = false) {
   mapController.syncMap();
 }
 
+async function readState(present) {
+  const update = await live?.sync({ present, outreach: ['intel', 'foreign'].includes(app.activeTab) });
+  if (update) {
+    // Live updates leave out the unchanging country records, so have those in hand before drawing.
+    if (!update.referenceVersion) return update;
+    await ensureReference(update.referenceVersion);
+    if (app.referenceCache.version === update.referenceVersion) return update;
+  }
+  return request(`/api/state${stateQueryParams(present)}`);
+}
+
+// The server reports that something changed. Several reports close together need one read.
+function onWorldChanged() {
+  if (app.pollPending) {
+    changeWaiting = true;
+    return;
+  }
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(poll, 250);
+}
+
 async function poll() {
   if (app.pollPending || app.actionPending || document.hidden) return;
   app.pollPending = true;
   try {
-    const response = await request(`/api/state${stateQueryParams(true)}`);
+    const response = await readState(true);
     if (!app.actionPending) applyState(response);
   } catch (error) {
     byId('wire-status').textContent = 'Offline';
@@ -221,15 +248,35 @@ async function poll() {
     }
   } finally {
     app.pollPending = false;
+    if (changeWaiting) {
+      changeWaiting = false;
+      onWorldChanged();
+    }
   }
+}
+
+// A different account must not reuse what the previous one was sent, in this tab or another.
+function accountChanged() {
+  live?.reset();
+  try { localStorage.setItem('mr-account', String(Date.now())); } catch { /* Storage can be unavailable. */ }
+  // Reconnect now, so the next decision can use the live connection.
+  onWorldChanged();
 }
 
 async function post(path, body, message) {
   if (app.actionPending) return false;
   app.actionPending = true;
   try {
-    const suffix = path === '/api/action' ? stateQueryParams(false) : '';
-    applyState(await request(`${path}${suffix}`, body), true);
+    if (path === '/api/action' && live?.open) {
+      await request(`${path}?ack=1`, body);
+      // The decision is saved. If this read fails, the next one shows it.
+      try { applyState(await readState(false), true); } catch { /* Retried by the next poll. */ }
+    } else {
+      const suffix = path === '/api/action' ? stateQueryParams(false) : '';
+      const response = await request(`${path}${suffix}`, body);
+      if (path !== '/api/action') accountChanged();
+      applyState(response, true);
+    }
     if (message) toast(message);
     return true;
   } catch (error) {
@@ -503,6 +550,7 @@ async function handleCommand(target) {
       try {
         await request('/api/auth/logout', {});
         window.google?.accounts?.id.disableAutoSelect();
+        accountChanged();
         applyState(await request(`/api/state${stateQueryParams(false)}`), true);
         toast('Signed out.');
       } catch (error) {
@@ -698,6 +746,11 @@ new ResizeObserver(([entry]) => {
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) poll();
+});
+window.addEventListener('storage', event => {
+  if (event.key !== 'mr-account') return;
+  live?.reset();
+  poll();
 });
 poll();
 let lastPollAt = Date.now();

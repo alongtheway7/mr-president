@@ -451,6 +451,8 @@ export function viewReference(world) {
   };
 }
 
+const tenth = value => Math.round(value * 10) / 10;
+
 export function viewWorld(world, user, options = {}) {
   if (!world) return { world: null, nationId: null };
   const { compact = false, includeOutreach = true } = options;
@@ -497,7 +499,14 @@ export function viewWorld(world, user, options = {}) {
         }
         // A rounded public estimate that leaves out cabinet bonuses and does not expose force pools.
         const combatStrength = Math.round(combatPower({ ...n, cabinet: [] }) / 5) * 5;
-        return { ...publicNation, combatStrength, militaryStrength: n.military * militaryAvailability(n), owner: Boolean(n.owner),
+        const militaryStrength = n.military * militaryAvailability(n);
+        // Other countries' slowly drifting figures are shown to one decimal, so live updates only carry visible changes.
+        if (n !== nation) {
+          for (const key of ['happiness', 'approval']) {
+            if (Number.isFinite(publicNation[key])) publicNation[key] = tenth(publicNation[key]);
+          }
+        }
+        return { ...publicNation, combatStrength, militaryStrength: n === nation ? militaryStrength : tenth(militaryStrength), owner: Boolean(n.owner),
           startingOffice: !n.owner && n.officeSince === world.startedAt && n.leader === 'AI administration',
         };
       }),
