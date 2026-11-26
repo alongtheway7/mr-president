@@ -1,4 +1,4 @@
-// Legacy prestige. A finished term, or four game years without an election, turns what a government achieved into
+// Legacy prestige. Every game year, and sooner when a term ends, what a government achieved turns into
 // points for the player. Points buy permanent doctrines that follow the player to any country they later hold.
 //
 // Farming is prevented by paying for time served: every part of an award is proportional to the time covered, or capped
@@ -9,14 +9,12 @@ import { economyBasis } from '../domestic.mjs';
 
 const GAME_DAY = 7_200_000;
 export const LEGACY_RULES = Object.freeze({
-  termYears: 4,
+  periodYears: 1,
   maxWeight: 1.25,
-  // A government that holds elections is only reviewed without one if its term somehow runs this long.
-  electoralLimitYears: 6,
   costPerLevel: 4,
   history: 8,
 });
-const TERM = LEGACY_RULES.termYears * 365.25 * GAME_DAY;
+const PERIOD = LEGACY_RULES.periodYears * 365.25 * GAME_DAY;
 
 export const DOCTRINES = Object.freeze([
   { id: 'prosperity', name: 'Open economy', levels: 3, boost: { income: 0.03 }, effect: '+3% daily income' },
@@ -116,7 +114,7 @@ function track(period, until, now) {
 }
 
 function assess(period, from, at, dev, now) {
-  const weight = clamp((at - from) / TERM, 0, LEGACY_RULES.maxWeight);
+  const weight = clamp((at - from) / PERIOD, 0, LEGACY_RULES.maxWeight);
   const average = (key, fallback) => period.days > 0 ? period[key] / period.days : fallback;
   const growth = period.base > 0 ? Math.max(0, dev / period.base - 1) : 0;
   const parts = {
@@ -167,9 +165,6 @@ function closeFinishedTerms(world, nation, ctx) {
   period.start = Math.max(period.start, nation.officeSince);
 }
 
-const holdsElections = nation => Boolean(nation.democratic && nation.nextElectionAt);
-const reviewSpan = nation => holdsElections(nation) ? LEGACY_RULES.electoralLimitYears / LEGACY_RULES.termYears * TERM : TERM;
-
 function settle(world, nation, ctx) {
   nation.legacyPeriod ??= seedPeriod(nation, ctx.domesticFrom, ctx.from);
   collectWars(world, nation, nation.legacyPeriod, 'warBank');
@@ -178,10 +173,9 @@ function settle(world, nation, ctx) {
     nation.legacyPeriod.seen = Math.max(nation.legacyPeriod.seen, ctx.domesticTo);
     return;
   }
-  const span = reviewSpan(nation);
-  while (ctx.domesticTo - nation.legacyPeriod.start >= span) {
+  while (ctx.domesticTo - nation.legacyPeriod.start >= PERIOD) {
     const period = nation.legacyPeriod;
-    const at = period.start + span;
+    const at = period.start + PERIOD;
     const now = snapshot(world, nation);
     track(period, at, now);
     close(world, nation, { at, from: period.start, dev: development(nation), outcome: 'review', leader: nation.leader, now }, ctx);
@@ -287,11 +281,11 @@ export default {
     if (!nation?.owner) return null;
     const { points, total, doctrines, history } = recordOf(world, nation.owner);
     const pending = pendingLegacy(world, nation, ctx.virtualNow);
-    const electoral = holdsElections(nation);
-    const start = nation.legacyPeriod?.start ?? nation.officeSince;
+    const review = (nation.legacyPeriod?.start ?? nation.officeSince) + PERIOD;
+    const electionFirst = Boolean(nation.democratic && nation.nextElectionAt && nation.nextElectionAt < review);
     return {
-      points, earned: Math.floor(total + 1e-9), doctrines, history, electoral,
-      nextAt: ctx.toReal(electoral ? nation.nextElectionAt : start + TERM),
+      points, earned: Math.floor(total + 1e-9), doctrines, history, electionFirst,
+      nextAt: ctx.toReal(electionFirst ? nation.nextElectionAt : review),
       pending: {
         total: tenth(pending.total),
         parts: Object.fromEntries(Object.entries(pending.parts).map(([key, value]) => [key, tenth(value)])),

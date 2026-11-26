@@ -46,15 +46,16 @@ function claimed(country = usa) {
 
 test('a term that ends in defeat adds legacy and starts a new chapter', () => {
   const { world, nation } = claimed();
-  advance(world, now + 60 * DAY);
+  advance(world, now + 25 * DAY);
   assert.equal(legacyOf(world).total, 0);
   const pending = view(world).legacy.pending.total;
-  assert.ok(pending > 0, 'the open term shows what it is building');
-  advance(world, now + 123 * DAY);
+  assert.ok(pending > 0, 'the open chapter shows what it is building');
+  advance(world, now + 35 * DAY);
+  assert.ok(legacyOf(world).total > 2, 'the first game year already pays');
+  advance(world, now + 125 * DAY);
   const record = legacyOf(world);
-  assert.equal(record.history[0].outcome, 'defeated');
+  assert.deepEqual(record.history.map(entry => entry.outcome), ['defeated', 'review', 'review', 'review']);
   assert.ok(record.points >= doctrineCost(0), `a full term buys a first doctrine, got ${record.points}`);
-  assert.ok(record.total <= 20);
   assert.equal(nation.owner, first.id);
   assert.ok(nation.legacyPeriod.start > now + 100 * DAY);
 });
@@ -65,7 +66,7 @@ test('re-election pays the term as well', t => {
   run(world, first, 'campaign');
   advance(world, now + 155 * DAY);
   assert.equal(nation.termLog[0].outcome, 'reelected');
-  assert.equal(legacyOf(world).history.length, 1);
+  assert.equal(legacyOf(world).history[0].outcome, 'reelected');
   assert.ok(legacyOf(world).points > 0);
 });
 
@@ -89,17 +90,26 @@ test('snap elections never pay more than serving the same time in one term', t =
   assert.ok(value(snapping) <= value(quiet) + .2, `${value(snapping)} against ${value(quiet)}`);
 });
 
-test('governments without elections are reviewed every four game years, also after catch-up', () => {
+test('a chapter closes every game year, also after catch-up', () => {
   const { world, nation } = claimed('saudi-arabia');
   assert.equal(nation.nextElectionAt, null);
-  assert.equal(view(world).legacy.nextAt, now + 4 * YEAR);
-  const end = now + 250 * DAY;
+  assert.equal(view(world).legacy.nextAt, now + YEAR);
+  const end = now + 100 * DAY;
   nation.lastSeen = end;
   advanceWorld(world, end);
   const { history, total } = legacyOf(world);
-  assert.deepEqual(history.map(entry => entry.outcome), ['review', 'review']);
+  assert.deepEqual(history.map(entry => entry.outcome), ['review', 'review', 'review']);
   assert.ok(total > 5);
   assert.equal(nation.owner, first.id);
+});
+
+test('the next chapter date is the review or an earlier election', () => {
+  const { world, nation } = claimed();
+  assert.equal(view(world).legacy.nextAt, now + YEAR);
+  assert.equal(view(world).legacy.electionFirst, false);
+  nation.nextElectionAt = now + YEAR / 2;
+  assert.equal(view(world).legacy.nextAt, now + YEAR / 2);
+  assert.equal(view(world).legacy.electionFirst, true);
 });
 
 test('leaving a country forfeits the open term, so releasing and reclaiming earns nothing', () => {
@@ -133,7 +143,7 @@ test('inactivity pays finished terms and drops the unfinished one', () => {
   advance(world, now + 120 * DAY);
   advanceWorld(world, now + 140 * DAY);
   assert.equal(nation.owner, null);
-  assert.equal(legacyOf(world).history.length, 1);
+  assert.deepEqual(legacyOf(world).history.map(entry => entry.outcome), ['review', 'review', 'review', 'review']);
   assert.equal(nation.legacyPeriod, undefined);
   assert.equal(nation.seasonRun, undefined);
 });

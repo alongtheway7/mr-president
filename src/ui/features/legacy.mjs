@@ -2,16 +2,16 @@ import { doctrineCost, DOCTRINES, LEGACY_RULES } from '../../features/legacy.mjs
 import { amount, briefingRows, due, featureState, html, metric, sendButton, shortDate, gameDate } from '../store.mjs';
 
 const PARTS = { growth: 'Income growth', approval: 'Public approval', treaties: 'Treaties kept', peace: 'Years at peace', wars: 'Wars won or held' };
-const OUTCOMES = { reelected: 'Re-elected', defeated: 'Term ended at the polls', removed: 'Removed from office', review: 'Four-year review' };
+const OUTCOMES = { reelected: 'Re-elected', defeated: 'Term ended at the polls', removed: 'Removed from office', review: 'Yearly review' };
 
 const partRows = parts => Object.entries(PARTS).map(([key, name]) => [name, parts?.[key] === undefined ? null : `+${amount(parts[key])}`]);
 
 function renderTerm(state) {
-  const next = state.electoral ? 'Next election' : 'Next legacy review';
+  const next = state.electionFirst ? 'Next election' : 'Next legacy review';
   return `<section class="card"><h3>This chapter</h3>
     <p>${next} in <strong>${due(state.nextAt)}</strong>. If it closed now it would add about <strong data-live-metric="legacy-pending">${amount(state.pending.total)}</strong> legacy points.</p>
     ${briefingRows(partRows(state.pending.parts))}
-    <p class="small subtle">Victory, defeat, a term limit or removal all close a chapter: its legacy is yours to keep, your doctrines stay, and a fresh term begins.${state.electoral ? '' : ` Without elections, a chapter closes every ${LEGACY_RULES.termYears} game years.`} Leaving a country gives up the unfinished chapter.</p>
+    <p class="small subtle">A chapter closes every ${LEGACY_RULES.periodYears === 1 ? 'game year' : `${LEGACY_RULES.periodYears} game years`}, and sooner after a victory, defeat, term limit or removal: its legacy is yours to keep, your doctrines stay, and a new chapter begins. Leaving a country gives up the unfinished chapter.</p>
   </section>`;
 }
 
