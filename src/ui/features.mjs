@@ -15,10 +15,12 @@ import council from './features/council.mjs';
 import espionage from './features/espionage.mjs';
 import legacy from './features/legacy.mjs';
 import seasons from './features/seasons.mjs';
+import agenda from './features/agenda.mjs';
+import notifications from './features/notifications.mjs';
 import returnReport from './features/return-report.mjs';
 
 // Order sets the order of panels on a shared tab.
-const UI_FEATURES = [returnReport, dilemmas, protection, queues, espionage, council, legacy, seasons];
+const UI_FEATURES = [returnReport, dilemmas, agenda, protection, queues, espionage, council, legacy, seasons, notifications];
 
 export const featureTabs = () => [...new Map(UI_FEATURES.filter(feature => feature.tab)
   .map(feature => [feature.tab[0], feature.tab])).values()];

@@ -7,12 +7,13 @@ import {
 } from './intelligence.mjs';
 import {
   advisorMarkup, app, button, byId, captureOpenPanels, clamp, dateFormat, drawClock,
-  ensureReference, gameDate, html, hydrateNationsFromReference, label, legends,
+  ensureReference, formatGameDuration, gameDate, html, hydrateNationsFromReference, label, legends,
   patchLiveMetrics, request, restoreOpenPanels, shortDate, stateQueryParams,
   stripLiveMetricValues, toast, warRoomWars,
 } from './ui/store.mjs';
 import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
 import { createLiveChannel } from './ui/live.mjs';
+import { dispatchBrowserNotifications, registerNotificationWorker, requestBrowserNotifications } from './ui/notifications.mjs';
 import { reformOptions, renderAdmin, renderBrief, renderCouncil, renderEconomy, renderOffice } from './ui/desk-domestic.mjs';
 import { renderForeign } from './ui/desk-diplomacy.mjs';
 import { intelMissionTime, outreachProjection, renderIntel } from './ui/desk-intel.mjs';
@@ -209,6 +210,10 @@ function applyState(payload, force = false) {
   renderNews();
   renderDesk(force || lostAdmin);
   mapController.syncMap();
+  dispatchBrowserNotifications(app.state, tab => {
+    app.activeTab = tab;
+    renderDesk(true);
+  });
 }
 
 async function readState(present) {
@@ -305,6 +310,11 @@ function fieldValues(form) {
   const fields = Object.fromEntries(new FormData(form));
   for (const key of ['year', 'spend', 'speed', 'sectors', 'amount']) if (Object.hasOwn(fields, key) && fields[key] !== '') fields[key] = Number(fields[key]);
   if (form.dataset.action === 'reform' && !Object.hasOwn(RULES.reforms, fields.category)) fields.value = Number(fields.value);
+  if (form.dataset.action === 'notificationPrefs') {
+    for (const input of form.querySelectorAll('input[type="checkbox"]')) {
+      fields[input.name] = input.checked;
+    }
+  }
   return fields;
 }
 
@@ -536,6 +546,22 @@ async function handleCommand(target) {
     case 'dismiss':
       await act('dismiss', { id });
       break;
+    case 'enable-notifications': {
+      const result = await requestBrowserNotifications();
+      if (result.permission === 'granted') {
+        if (result.subscription && app.state.nationId) {
+          await act('savePushSubscription', { subscription: result.subscription }, 'Browser alerts enabled.');
+        } else {
+          toast('Browser alerts enabled.');
+        }
+      } else if (result.permission === 'denied') {
+        toast('Browser notifications are blocked in your browser settings.', true);
+      } else if (result.permission === 'unsupported') {
+        toast('This browser does not support notifications.', true);
+      }
+      renderDesk(true);
+      break;
+    }
     case 'devlogin':
       openDialog('Local sign-in', '<div class="form"><label>Test name<input name="name" maxlength="40" required autocomplete="off" placeholder="Admin or a player name"></label></div>',
         'Sign in', values => post('/api/auth/dev', { name: values.name }, 'Signed in locally.'));
@@ -621,7 +647,7 @@ function onFormInput(event) {
   }
   if (input.name === 'project') {
     const project = RULES.projects.find(item => item.id === input.value);
-    byId('project-description').textContent = project ? `${project.description} ${project.days} game days.` : '';
+    byId('project-description').textContent = project ? `${project.description} ${formatGameDuration(project.days)}.` : '';
   }
 }
 
@@ -751,6 +777,10 @@ window.addEventListener('storage', event => {
   if (event.key !== 'mr-account') return;
   live?.reset();
   poll();
+});
+registerNotificationWorker(tab => {
+  app.activeTab = tab;
+  renderDesk(true);
 });
 poll();
 let lastPollAt = Date.now();

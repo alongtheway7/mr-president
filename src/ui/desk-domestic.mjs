@@ -2,9 +2,10 @@ import { advisor, CIVIC_PRIORITIES, civicModifiers, constitutionOf, ECONOMY_RULE
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { GAME_SPEEDS } from '../clock.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
+import { countryOverview } from '../features/agenda.mjs';
 import {
   advisorMarkup, amount, app, briefingRows, button, dateFormat, due, evidenceLink,
-  gameDate, html, label, metric, sendButton, shortDate, units,
+  formatGameDuration, gameDate, html, label, metric, sendButton, shortDate, units,
 } from './store.mjs';
 import { religionMapLabel } from './map.mjs';
 import { renderWarBriefings } from './desk-war.mjs';
@@ -137,8 +138,12 @@ export function renderBrief(country, feature, own) {
   const name = country?.name ?? historicalName;
   const mine = country && country.id === app.state.nationId;
   const status = country ? mine ? 'Your government' : country.owner ? 'Player government' : 'AI government' : 'Atlas preview';
+  const overview = country ? countryOverview(country, [...app.nations.values()]) : null;
+  const diffChip = overview ? `<span class="difficulty-chip ${overview.rating.toLowerCase()}" title="${html(overview.tierTag)}">${html(overview.rating)}</span>` : '';
   const lead = `<div class="nation-head"><p class="eyebrow">NATION BRIEFING</p><h2 title="${html(historicalName)}">${html(name)}</h2>
-    ${name !== historicalName ? `<p class="small subtle">Historical name: ${html(historicalName)}</p>` : ''}<span class="status-chip${mine ? ' mine' : ''}">${status}</span></div>`;
+    ${name !== historicalName ? `<p class="small subtle">Historical name: ${html(historicalName)}</p>` : ''}
+    <div class="brief-chips"><span class="status-chip${mine ? ' mine' : ''}">${status}</span>${diffChip}</div></div>
+    ${overview ? `<p class="brief-summary">${html(overview.summary)}</p>` : ''}`;
   if (!country) return `${lead}<p class="small subtle">The starting year determines which countries and historical regions are available.</p>`;
   const evidence = country.historicalEvidence;
   const population = evidence?.population;
@@ -201,7 +206,7 @@ export function renderOffice(nation) {
     </section>` : ''}
     ${renderMilitaryPool(nation)}
     ${choice ? `<section class="card"><h3>Next election</h3>
-        <p>${shortDate.format(electionDate)} in game · ${due(nation.nextElectionAt)} real time</p>
+        <p>${due(nation.nextElectionAt)} real (${shortDate.format(electionDate)} in game)</p>
         ${advisorMarkup(choice)}
         <div class="actions">
           ${nation.candidate ? '<p class="positive">Your candidacy is active.</p>' : sendButton(`Run for election · ${RULES.campaignCost} influence`, 'campaign', {}, 'primary', nation.influence < RULES.campaignCost)}
@@ -313,7 +318,7 @@ export function renderEconomy(nation) {
       ${nation.projects.length ? nation.projects.map(project => `<p>${html(project.name)} · ${due(project.endsAt)}</p>`).join('') : '<p class="subtle">No projects under construction.</p>'}
       <form class="form" data-action="invest">
         <label>Project<select name="project">${RULES.projects.map(project => `<option value="${project.id}"${maxed(project) ? ' disabled' : ''}>${html(project.name)} · ${maxed(project) ? 'highest level' : treasury(projectCost(nation, project))}</option>`).join('')}</select></label>
-        <p id="project-description" class="subtle">${html(RULES.projects[0].description)} ${RULES.projects[0].days} game days.</p>
+        <p id="project-description" class="subtle">${html(RULES.projects[0].description)} ${formatGameDuration(RULES.projects[0].days)}.</p>
         <p class="small subtle">Infrastructure adds +${treasury(infraGain)} base daily income. Each permanent project costs 15% more than your previous one of the same kind.</p>
         <div class="actions"><button type="submit" class="button primary">Start construction</button></div>
       </form>
@@ -323,7 +328,7 @@ export function renderEconomy(nation) {
       ${RULES.technologies.map(tech => {
         if (known.has(tech.id)) return `<div class="card-title"><p>${html(tech.name)}</p><span class="positive small">Known</span></div>`;
         if (tech.year > year) return `<div class="card-title"><p>${html(tech.name)}</p><span class="small subtle">${tech.year}</span></div>`;
-        return `<div class="card"><h3>${html(tech.name)}</h3><p class="subtle">${html(tech.description)} ${tech.days} game days.</p>
+        return `<div class="card"><h3>${html(tech.name)}</h3><p class="subtle">${html(tech.description)} ${formatGameDuration(tech.days)}.</p>
           ${sendButton(`Research · ${treasury(techCost(nation, tech))}`, 'research', { tech: tech.id }, '', Boolean(nation.research) || nation.treasury < techCost(nation, tech))}</div>`;
       }).join('')}
     </section>`;

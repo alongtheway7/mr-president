@@ -204,10 +204,29 @@ export function countdown(at) {
   return `${seconds}s`;
 }
 
+export function formatRealDuration(ms) {
+  const totalMinutes = Math.max(1, Math.round(ms / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
+  if (hours) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+  return `${minutes}m`;
+}
+
+export function formatGameDuration(gameDays) {
+  const days = Number(gameDays) || 0;
+  const speed = app.state.world?.speed || 12;
+  const realMs = days * 86_400_000 / speed;
+  const roundedDays = Number(days.toFixed(1));
+  return `${formatRealDuration(realMs)} real (${roundedDays} game ${roundedDays === 1 ? 'day' : 'days'})`;
+}
+
 export function drawClock() {
   const current = gameDate(Date.now() + app.clockOffset);
+  const speed = app.state.world?.speed || 12;
   byId('game-clock').textContent = current && Number.isFinite(+current) ? dateFormat.format(current) : 'Awaiting inauguration';
-  byId('clock-meta').textContent = current ? `${app.state.world.speed || 12}× real time` : '';
+  byId('clock-meta').textContent = current ? `${speed}× speed · 1 game day = ${formatRealDuration(86_400_000 / speed)} real` : '';
   document.querySelectorAll('[data-countdown]').forEach(node => { node.textContent = countdown(Number(node.dataset.countdown)); });
 }
 

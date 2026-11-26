@@ -22,10 +22,12 @@ import council from './features/council.mjs';
 import espionage from './features/espionage.mjs';
 import legacy from './features/legacy.mjs';
 import seasons from './features/seasons.mjs';
+import agenda from './features/agenda.mjs';
+import notifications from './features/notifications.mjs';
 import returnReport from './features/return-report.mjs';
 
-// Order matters in advance: the return report comes last so that it sees everything else.
-export const FEATURES = [protection, queues, dilemmas, council, espionage, legacy, seasons, returnReport];
+// Order matters in advance: notifications sees finished queues; the return report comes last so that it sees everything else.
+export const FEATURES = [protection, queues, dilemmas, council, espionage, legacy, seasons, agenda, notifications, returnReport];
 
 // Built on first use, because feature modules and the core rules import each other.
 let handlers = null;

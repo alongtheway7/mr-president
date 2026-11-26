@@ -5,13 +5,12 @@ import {
   previewIntelProgram, spyPoints, spyRate,
 } from '../intelligence.mjs';
 import {
-  amount, app, button, dateFormat, due, gameDate, html, intelMetricNames,
+  amount, app, button, dateFormat, due, formatGameDuration, gameDate, html, intelMetricNames,
   label, metric, relation, sendButton, warRoomWars,
 } from './store.mjs';
 
 export function intelMissionTime(nation, mission) {
-  const days = Number(intelMissionDays(nation, mission).toFixed(2));
-  return `${days} game ${days === 1 ? 'day' : 'days'}`;
+  return formatGameDuration(intelMissionDays(nation, mission));
 }
 
 export function outreachProjection(caption, before, after, unit = '') {

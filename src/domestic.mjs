@@ -10,10 +10,16 @@ const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value))
 const catalogItem = (items, id) => items.find(item => item.id === id);
 const hasRole = (n, role) => n.cabinet.some(member => member.role === role);
 const noNews = () => {};
-const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const compactDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
+const wholeDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const exactDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 
 export function formatDollars(value) {
-  return dollars.format(Number(value) || 0);
+  const num = Number(value) || 0;
+  const abs = Math.abs(num);
+  if (abs >= 1000) return compactDollars.format(num);
+  if (Number.isInteger(num) || abs >= 100) return wholeDollars.format(Math.round(num));
+  return exactDollars.format(num);
 }
 
 const GOVERNMENTS = {

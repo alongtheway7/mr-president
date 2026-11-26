@@ -3,6 +3,7 @@ import { contestedFrontFraction, frontControl, FRONT_SECTORS } from '../diplomac
 import { UNIT_NAMES } from '../battle-units.mjs';
 import { routePosition, waterGrid, waterRoute } from '../atlas-water.mjs';
 import { watchFormations } from '../watch-formations.mjs';
+import { countryOverview } from '../features/agenda.mjs';
 import {
   amount, app, button, byId, clamp, colors, forceColors, html, legends, normalized,
   relation, sideLabel, svg, unitPaths,
@@ -450,12 +451,15 @@ export function renderSearch() {
   }).slice(0, 10);
   root.hidden = !query;
   if (!query) return;
+  const allNations = [...app.nations.values()];
   root.innerHTML = results.length ? results.map(feature => {
     const { id, historicalName } = feature.properties;
     const nation = app.nations.get(id);
     const name = nation?.name || historicalName;
     const startingName = nation?.startingName ?? historicalName;
-    return `<button type="button" data-cmd="map-select" data-id="${html(id)}">${html(name)}${name === startingName ? '' : ` <small class="subtle">${html(startingName)}</small>`}</button>`;
+    const overview = nation ? countryOverview(nation, allNations) : null;
+    const badge = overview ? `<span class="difficulty-chip ${overview.rating.toLowerCase()}">${html(overview.rating)}</span>` : '';
+    return `<button type="button" data-cmd="map-select" data-id="${html(id)}"><span>${html(name)}${name === startingName ? '' : ` <small class="subtle">${html(startingName)}</small>`}</span>${badge}</button>`;
   }).join('') : '<p class="small subtle">No matching country.</p>';
 }
 
