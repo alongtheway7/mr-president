@@ -1,0 +1,52 @@
+MR. PRESIDENT | HISTORICAL INSTITUTIONS
+
+Coppedge, Michael, et al. 2026. V-Dem Country-Year Dataset v16.
+Varieties of Democracy (V-Dem) Project. doi:10.23696/vdemds26.
+https://doi.org/10.23696/vdemds26
+https://www.v-dem.net/documents/70/codebook_v16.pdf
+https://github.com/vdeminstitute/vdemdata/releases
+
+The derived institution-history.json is licensed under Creative Commons
+Attribution-ShareAlike 4.0 International, following the source license.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Rebuild using scripts/build-institution-history.py and the public v16
+vdem.RData file from vdemdata. Columns record executive names and titles,
+appointment paths, relative executive power, law-defined term lengths,
+legislative chambers, high courts, and the Regimes of the World series.
+The game maps recorded appointment paths to broad government forms. These
+forms are derived categories, not labels supplied by V-Dem. This adaptation
+has independent atlas-name crosswalks and explicit year limits for certain
+historical polities. Game start years read the prior December 31 country-year
+row, as the start date is January 1. Some variables in that row reflect
+the preceding year as a whole rather than the last day.
+
+The legislature names may represent nominal institutions under occupation
+or authoritarian rule with limited independent powers. A specified office
+term comes from the source's de jure maximum. A missing observation leaves
+the field unavailable. Country series are not extrapolated across gaps,
+and modern national records are not assigned by geographic proximity.
+
+Where V-Dem has no usable record, factbook-institutions.json adapts
+historical government data from the CIA World Factbook (1990–2025), a
+United States Government work. The public archive independently preserves
+the original editions. https://worldfactbookarchive.org/api
+
+Rebuild using scripts/build-factbook-institutions.py and a local working
+directory for the archive responses. Atlas names map via exact names,
+verified aliases, or supplied ISO codes. The build verifies that the
+archive response names match the expected entity and drops ambiguous cases.
+The edition is used as a late-year reference; it is not a precise January
+1 observation. A leader is retained when a source appointment predates
+the game's January 1 start. Missing fields remain unknown.
+
+Additional source links reside beside individually checked adjustments in
+src/curated-institutions.mjs. The German Bundesarchiv supplies the January
+1933 chancellor correction. UK Parliament supplies the colonial India form
+and Viceroy office. The law and primary institutional sources distinguish
+the Crown from the Governor-General in represented monarchies.
+
+https://aktenreichskanzlei.bundesarchiv.de/
+https://www.parliament.uk/about/living-heritage/evolutionofparliament/legislativescrutiny/parliament-and-empire/parliament-and-the-american-colonies-before-1765/government-of-the-raj-1858-1914/
+https://www.ourcommons.ca/procedure-and-practice-4/ch01-3-e.html
+https://www.ombudsman.gov.pg/legislation/png-constitution/

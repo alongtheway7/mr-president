@@ -1,0 +1,30 @@
+Historical diplomacy in Mr. President uses annual source observations and a
+game abstraction of documented alliances and disputes. A rivalry is a game
+relationship and does not declare a war. Later in-game history can diverge.
+
+Alliance Treaty Obligations and Provisions (ATOP) Project, version 5.1,
+directed dyad-years. Mutual defense requires both sides to be coded as promising
+defense in the selected year. Correlates of War Formal Alliances version 4.1
+fills qualifying treaty-year gaps. Neutrality, nonaggression and consultation
+alone do not qualify as a defense pact.
+https://www.atopdata.org/data.html
+https://correlatesofwar.org/data-sets/formal-alliances/
+
+Correlates of War Dyadic Militarized Interstate Disputes version 4.03,
+hostility code 4 or 5, for documented armed disputes through 2014.
+https://correlatesofwar.org/data-sets/mids/
+
+Named additions use annual membership and accession years for NATO and the
+six CSTO charter states. Official records continue selected bilateral pacts.
+https://www.nato.int/en/about-us/organization/nato-member-countries
+https://www.nato.int/en/about-us/official-texts-and-resources/official-texts/1949/04/04/the-north-atlantic-treaty
+https://en.odkb-csto.org/news/news_odkb/k-godovshchine-podpisaniya-ustava-odkb/
+https://www.dfat.gov.au/about-us/publications/historical-documents/Pages/volume-21/133-cablegram-from-department-of-external-affairs-to-embassy-in-washington-high-commission-in
+https://2021-2025.state.gov/u-s-security-cooperation-with-japan/
+https://2021-2025.state.gov/u-s-security-cooperation-with-korea/
+https://2021-2025.state.gov/u-s-security-cooperation-with-the-philippines/
+
+The NATO 2022 Strategic Concept and UN ES-11/1 provide a basis for selected
+recent rivalries in the game. Gaps in data or map identity matching stay neutral.
+https://www.nato.int/en/about-us/official-texts-and-resources/strategic-concepts
+https://digitallibrary.un.org/record/3965290

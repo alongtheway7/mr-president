@@ -1,0 +1,170 @@
+[
+  {
+    "year": 1800,
+    "file": "world-1800.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 546
+  },
+  {
+    "year": 1815,
+    "file": "world-1815.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 312
+  },
+  {
+    "year": 1878,
+    "file": "world-1878.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 172
+  },
+  {
+    "year": 1880,
+    "file": "world-1880.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 169
+  },
+  {
+    "year": 1900,
+    "file": "world-1900.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 165
+  },
+  {
+    "year": 1914,
+    "file": "world-1914.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 142
+  },
+  {
+    "year": 1920,
+    "file": "world-1920.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 163
+  },
+  {
+    "year": 1930,
+    "file": "world-1930.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 163
+  },
+  {
+    "year": 1938,
+    "file": "world-1938.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 171
+  },
+  {
+    "year": 1945,
+    "file": "world-1945.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 182
+  },
+  {
+    "year": 1960,
+    "file": "world-1960.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 156
+  },
+  {
+    "year": 1970,
+    "referenceYear": 1970,
+    "file": "world-1970.geojson",
+    "source": "University of Minnesota, Historical National Boundaries",
+    "license": "CC-BY-3.0-US",
+    "countries": 235,
+    "label": "1970 border reference · University of Minnesota"
+  },
+  {
+    "year": 1972,
+    "referenceYear": 1970,
+    "file": "world-1972.geojson",
+    "source": "University of Minnesota, Historical National Boundaries",
+    "license": "CC-BY-3.0-US",
+    "countries": 236,
+    "label": "1970 borders with independent Bangladesh"
+  },
+  {
+    "year": 1977,
+    "referenceYear": 1970,
+    "file": "world-1977.geojson",
+    "source": "University of Minnesota, Historical National Boundaries",
+    "license": "CC-BY-3.0-US",
+    "countries": 235,
+    "label": "1970 borders with Bangladesh and reunified Vietnam"
+  },
+  {
+    "year": 1991,
+    "referenceYear": 1960,
+    "file": "world-1991.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 156,
+    "label": "1960 borders with reunified Germany"
+  },
+  {
+    "year": 1992,
+    "referenceYear": 1960,
+    "file": "world-1992.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 170,
+    "label": "1960 borders with reunified Germany and post-Soviet states"
+  },
+  {
+    "year": 1994,
+    "file": "world-1994.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 193
+  },
+  {
+    "year": 2000,
+    "file": "world-2000.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 193
+  },
+  {
+    "year": 2010,
+    "file": "world-2010.geojson",
+    "source": "Historical Basemaps",
+    "license": "GPL-3.0-only",
+    "countries": 193
+  },
+  {
+    "year": 2012,
+    "referenceYear": 2010,
+    "file": "world-2012.geojson",
+    "source": "Historical Basemaps and Natural Earth 5.1.2",
+    "license": "GPL-3.0-only",
+    "countries": 194,
+    "label": "2010 borders with South Sudan split"
+  },
+  {
+    "year": 2026,
+    "file": "world-modern.geojson",
+    "source": "Natural Earth 5.1.2",
+    "license": "Public domain",
+    "countries": 176,
+    "label": "Modern reference · Natural Earth 5.1.2"
+  },
+  {
+    "year": 2026,
+    "file": "world-modern-expanded.geojson",
+    "source": "Natural Earth 5.1.2",
+    "license": "Public domain",
+    "countries": 205,
+    "label": "Modern reference · Natural Earth 5.1.2 (1:50m)"
+  }
+]

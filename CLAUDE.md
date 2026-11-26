@@ -1,0 +1,29 @@
+# CLAUDE.md
+
+Project instructions for Claude and other AI coding assistants working on **Mr. President**.
+See `AGENTS.md` for the full codebase map, local development setup, and Cloudflare production guardrails.
+
+## Deployment & GitHub Versioning (Required)
+
+**Every production deployment to Cloudflare Workers must be committed and pushed to GitHub so all deployed versions are tracked and recoverable.** Never run `npm run deploy` or `wrangler deploy` from uncommitted or unpushed code.
+
+Follow this workflow for every release:
+
+1. **Verify locally**
+   - Run `npm test` and `npm run build` and confirm they pass.
+2. **Check the working tree**
+   - Run `git status` and `git diff` to review all changes.
+   - Confirm no secrets or ignored files (`.dev.vars*`, `.env*`, `.wrangler/`, `node_modules/`, generated `public/app.js` / `src/map-catalog.generated.mjs`) are staged.
+3. **Commit the release**
+   - Stage and commit all intended changes with a clear commit message summarizing what is being deployed.
+4. **Push to GitHub before deploying**
+   - Repository: `https://github.com/alongtheway7/mr-president` (`origin`).
+   - Verify the GitHub remote is configured (`git remote -v`).
+   - Push the current branch to GitHub (`git push -u origin <branch>`).
+   - Tag the deployed commit (e.g., `git tag -a deploy-YYYY-MM-DD-HHMM -m "Deploy: <summary>"` and `git push origin --tags`) so each live Cloudflare release maps to an exact Git commit.
+   - If the GitHub push fails, resolve the push failure before deploying—do not skip uploading to GitHub.
+5. **Deploy to Cloudflare**
+   - Run `npm run deploy` from the clean, pushed commit.
+   - Preserve the active campaign and Durable Object (`shared-world-v1`); never reset production state unless explicitly instructed.
+6. **Post-deploy verification**
+   - Check `/api/health` and `/api/state` on `https://mr-president.example.com/` and confirm the live campaign ID is unchanged.

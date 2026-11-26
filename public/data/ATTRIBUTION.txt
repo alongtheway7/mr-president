@@ -1,0 +1,23 @@
+Historical maps: André Ourednik and contributors, Historical Basemaps.
+https://github.com/aourednik/historical-basemaps
+Pinned revision: 4b5039e50d8d2464b065bd76ad6086cd4597108d
+License: GNU GPL version 3 (see historical-basemaps-LICENSE.txt).
+Changes: rounded coordinates, merged regions with identical names, normalized properties and label centroids.
+The 1991 and 1992 supplements adapt the 1960 map to show independent Bangladesh, join East and West Germany, and show post-Soviet countries from the 1994 reference.
+The 2012 supplement adapts the 2010 map with a South Sudan split based on the Natural Earth boundary.
+The supplements retain the GPL-3.0 license.
+Source and reproducible imports: scripts/history.mjs and scripts/build-atlas-supplement.py in the Mr. President source distribution.
+
+1970 source and 1972 and 1977 supplements: Jeffrey Kropelnicki, Grace Johnson, Len Kne, and Mark Lindberg (2022). Historical National Boundaries. Data Repository for the University of Minnesota.
+https://doi.org/10.13020/146x-1412
+Licensed under Creative Commons Attribution 3.0 United States: https://creativecommons.org/licenses/by/3.0/us/
+Changes: topology cleanup, geometry simplification, normalized properties, and the Bangladesh and Vietnam supplements.
+
+Modern maps: Natural Earth, version v5.1.2.
+https://www.naturalearthdata.com/about/terms-of-use/
+Natural Earth vector and raster map data are in the public domain.
+The 1:110m Admin 0 Countries reference remains available for saved worlds.
+The 1:50m edition retains those playable regions and adds the smaller Natural Earth sovereign country records.
+Coordinates and properties were normalized for gameplay.
+
+Maps are generalized, sometimes approximate and disputed. A map snapshot is not an exact history for every year.

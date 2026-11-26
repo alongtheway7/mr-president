@@ -1,0 +1,25 @@
+{
+  "name": "mr-president",
+  "version": "1.0.0",
+  "description": "A persistent historical nation strategy game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "history:audit": "node scripts/build.mjs --data-only && node scripts/audit-history.mjs",
+    "test": "node scripts/build.mjs --data-only && node --test tests/*.test.mjs",
+    "dev": "npm run build && wrangler dev --env local --ip 127.0.0.1",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "node": "^24.22.3",
+    "wrangler": "^4.166.0"
+  },
+  "dependencies": {
+    "d3-geo": "^3.1.2"
+  }
+}

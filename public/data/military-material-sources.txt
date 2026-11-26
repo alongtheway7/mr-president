@@ -1,0 +1,16 @@
+Mr. President uses annual military personnel figures in the Correlates of War
+National Material Capabilities Dataset v7.0 (1816–2022) to scale estimated
+deployable formations where data exists. Starts in 2023–2026 use the 2022
+material baseline when available. Other starts use the campaign military rating
+without the historical modifier. The national personnel pool uses the published starting-year headcount when
+available. Recent starts may use a labeled 2022 baseline estimate, and other data
+gaps use a game estimate. Equipment totals are modeled estimates.
+
+https://correlatesofwar.org/data-sets/national-material-capabilities/
+Singer, J. David, Stuart Bremer, and John Stuckey. 1972. Capability Distribution,
+Uncertainty, and Major Power War, 1820–1965. In Peace, War, and Numbers.
+
+Equipment access also depends on the era and the game's technology score.
+Tank and jet era reference: Imperial War Museums.
+https://memorials.iwm.org.uk/memorial/12183
+https://shop.iwm.org.uk/blogs/news/aircraft-of-ww2

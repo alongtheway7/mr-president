@@ -1,0 +1,35 @@
+Mr. President — starting party data
+
+The separate ruling-parties.json atlas dataset is distributed under CC BY-SA 4.0:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Coppedge, Michael et al. 2026. V-Dem Country-Year Dataset v16.
+Varieties of Democracy Project. https://doi.org/10.23696/vdemds26
+Dataset and full citation: https://www.v-dem.net/data/the-v-dem-dataset/
+
+Düpont, Nils, Holger Döring, and Paul Bederke. Leaders Global: Party affiliations
+of leaders (HoS/HoG) in 183 countries, 1880–2020. Harvard Dataverse. CC0 1.0.
+https://doi.org/10.7910/DVN/Z6V1ST
+
+Adaptation: Map entities are matched to country series. Annual end-of-year
+affiliations seed the following January 1; specific documented case records can
+correct that convention. We usually use the head of government, unless the
+offices are combined or V-Dem assigns greater effective power to the head of
+state. Some party names are normalized for display. Annual records can miss
+brief officeholders and start-of-year transitions.
+
+The dated entries in scripts/party-history-supplement.json carry their own
+source key. These source URLs and labels also ship in ruling-parties.json.
+Record types distinguish parties, historical factions, coalitions, governing
+movements, nonpartisan administrations, independent officeholders, and
+disputed administration. A missing record means the historical affiliation
+has yet to be documented here. This is especially common for nineteenth-century
+societies that appear on the early maps and for colonial units without a
+country-year series. Legislative majorities and opposition remain game models.
+
+Supplementary official histories:
+United Kingdom: https://www.gov.uk/government/history/past-prime-ministers
+Canada: https://lop.parl.ca/staticfiles/Learn/assets/PDF/ParliamentaryPrimer/how_cdn_govern_themselves_10th_ed-e.pdf
+Belize: https://ifsc.gov.bz/why-belize/ and https://elections.gov.bz/general-election-results/
+Brunei: https://www.mfa.gov.bn/uk-london/SitePages/bruneiintroduction.aspx
+Bahamas: https://opm.gov.bs/prime-minister-hon-philip-davis-pledges-to-govern-in-the-interests-of-all-bahamians/ and https://opm.gov.bs/prime-minister-davis-announces-new-cabinet/

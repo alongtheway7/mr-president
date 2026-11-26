@@ -1,0 +1,711 @@
+import { advisor, RULES } from './domestic.mjs';
+import { CIVIC_BELIEF_QUESTIONS } from './civic-belief-questions.mjs';
+import { frontControl, STATECRAFT } from './diplomacy.mjs';
+import {
+  COVERAGE_MAX, INTEL_CATEGORIES, INTEL_MISSIONS, INTEL_PROGRAMS, INTEL_SPY_ASSIGNMENTS,
+  intelligenceLevel, intelChance, intelCoverage, intelMissionDays, previewIntelProgram, spyPoints,
+} from './intelligence.mjs';
+import {
+  advisorMarkup, app, button, byId, captureOpenPanels, clamp, dateFormat, drawClock,
+  ensureReference, gameDate, html, hydrateNationsFromReference, label, legends,
+  patchLiveMetrics, request, restoreOpenPanels, shortDate, stateQueryParams,
+  stripLiveMetricValues, toast, warRoomWars,
+} from './ui/store.mjs';
+import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
+import { reformOptions, renderAdmin, renderBrief, renderCouncil, renderEconomy, renderOffice } from './ui/desk-domestic.mjs';
+import { renderForeign } from './ui/desk-diplomacy.mjs';
+import { intelMissionTime, outreachProjection, renderIntel } from './ui/desk-intel.mjs';
+import { renderWarRoom } from './ui/desk-war.mjs';
+import { featureBadge, featureMessages, featureTabs, featureTabViews, withFeaturePanels } from './ui/features.mjs';
+
+const mapController = createMapController({ renderDesk });
+
+function allTabs(own) {
+  const tabs = [['brief', 'Briefing']];
+  if (own) tabs.push(['office', 'Office'], ['council', 'Council'], ['economy', 'Development'], ['foreign', 'Diplomacy'], ['intel', 'Intelligence Center'], ...featureTabs());
+  if (app.state.user?.admin) tabs.push(['admin', 'Admin']);
+  if (own && (warRoomWars(own.id).length || app.state.warBriefings?.length)) tabs.push(['war-room', 'War Room']);
+  return tabs;
+}
+
+function renderDesk(force = false) {
+  const own = app.nations.get(app.state.nationId);
+  const country = app.nations.get(app.selected);
+  const feature = app.features.get(app.selected)?.properties;
+  const tabs = allTabs(own);
+  if (!tabs.some(([id]) => id === app.activeTab)) app.activeTab = 'brief';
+  const attention = app.state.officeDecisions?.length ?? 0;
+  const unreadCables = app.state.cables?.unread ?? 0;
+  const unreadIntel = app.state.intelligence?.unread ?? 0;
+  const unreadWar = app.state.warBriefings?.length ?? 0;
+  const featureCounts = tabs.map(([id]) => featureBadge(id, own));
+  const navKey = JSON.stringify([tabs, app.activeTab, attention, unreadCables, unreadIntel, unreadWar, featureCounts]);
+  if (navKey !== app.lastNavKey) {
+    app.lastNavKey = navKey;
+    byId('desk-nav').innerHTML = tabs.map(([id, title]) => {
+      const count = ({ office: attention, foreign: unreadCables, intel: unreadIntel, 'war-room': unreadWar }[id] ?? 0) + featureBadge(id, own);
+      const description = {
+        office: 'awaiting attention',
+        foreign: count === 1 ? 'unread diplomatic cable' : 'unread diplomatic cables',
+        intel: count === 1 ? 'nation with unread intelligence' : 'nations with unread intelligence',
+        'war-room': 'unread war briefings',
+      }[id] ?? 'awaiting attention';
+      const badge = count > 0
+        ? `<span aria-label="${count} ${description}" class="office-badge">${count > 9 ? '9+' : count}</span>` : '';
+      return `<button type="button" data-cmd="tab" data-id="${id}" class="${app.activeTab === id ? 'active' : ''}"${app.activeTab === id ? ' aria-current="page"' : ''}>${title}${badge}</button>`;
+    }).join('');
+  }
+  const root = byId('desk');
+  if (!force && root.contains(document.activeElement) && document.activeElement.closest('form')) return;
+  const views = {
+    brief: () => renderBrief(country, feature, own),
+    office: () => renderOffice(own),
+    council: () => renderCouncil(own),
+    economy: () => renderEconomy(own),
+    foreign: () => renderForeign(own),
+    intel: () => renderIntel(own),
+    'war-room': () => renderWarRoom(own),
+    admin: renderAdmin,
+    ...featureTabViews(own),
+  };
+  const markup = withFeaturePanels(app.activeTab, views[app.activeTab](), own);
+  const template = stripLiveMetricValues(markup);
+  if (!force && template === app.lastDeskTemplate) {
+    patchLiveMetrics(root, markup);
+    drawClock();
+    return;
+  }
+  const openPanels = captureOpenPanels(root);
+  const scrollTop = root.scrollTop;
+  app.lastDeskTemplate = template;
+  root.innerHTML = markup;
+  restoreOpenPanels(root, openPanels);
+  root.scrollTop = scrollTop;
+  drawClock();
+}
+
+function renderAccount() {
+  const root = byId('account');
+  const key = JSON.stringify([app.state.user, app.state.googleClientId, app.state.development]);
+  if (key === app.lastAccountKey) return;
+  app.lastAccountKey = key;
+  if (app.state.user) {
+    root.innerHTML = `<span class="account-name" title="${html(app.state.user.name)}">${html(app.state.user.name)}</span><button type="button" class="quiet" data-cmd="logout">Sign out</button>`;
+    return;
+  }
+  if (app.state.development) {
+    root.innerHTML = '<button type="button" class="button" data-cmd="devlogin">Local sign in</button>';
+    return;
+  }
+  if (!app.state.googleClientId) {
+    root.innerHTML = '<span class="subtle small">Google sign-in unavailable</span>';
+    return;
+  }
+  root.innerHTML = '<div id="google-login"></div>';
+  renderGoogle(key);
+}
+
+async function renderGoogle(key) {
+  try {
+    const { nonce } = await request('/api/auth/nonce');
+    for (let attempt = 0; !window.google?.accounts?.id && attempt < 25; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (key !== app.lastAccountKey) return;
+    const identity = window.google?.accounts?.id;
+    if (!identity || !nonce) throw new Error('Google sign-in could not load.');
+    identity.initialize({
+      client_id: app.state.googleClientId, nonce,
+      callback: async ({ credential }) => {
+        if (!await post('/api/auth/google', { credential }, 'Signed in.')) renderGoogle(key);
+      },
+    });
+    const mount = byId('google-login');
+    mount.replaceChildren();
+    identity.renderButton(mount, { type: innerWidth < 420 ? 'icon' : 'standard', theme: 'filled_black', shape: 'rectangular', text: 'signin_with' });
+  } catch (error) {
+    if (key === app.lastAccountKey) byId('account').innerHTML = '<button type="button" class="quiet" data-cmd="retrylogin">Retry sign-in</button>';
+    toast(error.message, true);
+  }
+}
+
+function renderNotices() {
+  const announcements = app.state.world?.announcements ?? app.state.announcements ?? [];
+  const briefingCount = app.state.warBriefings?.length ?? 0;
+  const key = JSON.stringify([announcements, briefingCount]);
+  if (key === app.lastNoticesKey) return;
+  app.lastNoticesKey = key;
+  const returnNotice = briefingCount ? `<div class="notice war-return-notice">
+    <div><h3>${briefingCount === 1 ? 'War briefing ready' : `${briefingCount} war briefings ready`}</h3><p>Catch up on what changed while you were away.</p></div>
+    ${button(briefingCount === 1 ? 'Review briefing' : 'Review briefings', 'review-war-briefings', {}, 'primary')}</div>` : '';
+  byId('notices').innerHTML = returnNotice + announcements.map(note => `<div class="notice"><div><h3>World announcement</h3><p>${html(note.message)}</p></div><button type="button" class="quiet" data-cmd="dismiss" data-id="${html(note.id)}">Mark read</button></div>`).join('');
+}
+
+function renderNews() {
+  const category = byId('wire-filter').value;
+  const kinds = {
+    battles: ['battle', 'victory'], conflict: ['war', 'battle', 'victory', 'diplomacy'],
+    politics: ['government', 'politics', 'reform', 'law', 'election', 'impeachment', 'revolution'],
+    development: ['research', 'construction'], announcements: ['world', 'announcement'],
+  }[category];
+  const feed = (app.state.world?.news ?? []).filter(entry => !kinds || kinds.includes(entry.kind));
+  const key = JSON.stringify([app.state.world?.id, category, feed]);
+  const wireStatus = byId('wire-status');
+  wireStatus.textContent = app.state.world ? 'Live' : 'Standby';
+  wireStatus.classList.toggle('online', Boolean(app.state.world));
+  if (key === app.lastNewsKey) return;
+  app.lastNewsKey = key;
+  byId('news').innerHTML = feed.length ? feed.map(entry => {
+    const date = gameDate(entry.at);
+    const time = date && Number.isFinite(+date) ? `<time datetime="${date.toISOString()}">${shortDate.format(date)}</time>` : '';
+    return `<article class="dispatch"><span class="dispatch-kind">${html(label(entry.kind))}</span><p class="dispatch-message">${html(entry.message)}</p>${time}</article>`;
+  }).join('') : `<p class="empty">${app.state.world ? 'No dispatches in this view.' : 'Waiting for the first dispatch.'}</p>`;
+}
+
+function applyState(payload, force = false) {
+  if (!payload || !Object.hasOwn(payload, 'world')) return;
+  if (!force && payload.serverNow < app.lastResponse) return;
+  app.lastResponse = payload.serverNow || Date.now();
+  app.clockOffset = app.lastResponse - Date.now();
+  const oldWorld = app.state.world?.id;
+  const oldNation = app.state.nationId;
+  const lostAdmin = app.state.user?.admin && !payload.user?.admin;
+  const previousOutreach = app.state.publicOutreach;
+  app.state = payload;
+  if (!Object.hasOwn(payload, 'publicOutreach') && oldWorld === payload.world?.id) {
+    app.state.publicOutreach = previousOutreach;
+  }
+  if (oldWorld !== app.state.world?.id) {
+    app.referenceCache = { version: null, nations: {} };
+    app.animatedLosses.clear();
+    app.fleetProgress.clear();
+    app.selected = app.state.nationId || '';
+    app.outreachTarget = '';
+    app.activeTab = app.state.nationId ? 'office' : app.state.user?.admin ? 'admin' : 'brief';
+    mapController.resetView();
+  } else if (oldNation !== app.state.nationId && app.state.nationId) {
+    app.selected = app.state.nationId;
+    app.outreachTarget = '';
+    app.activeTab = 'office';
+  }
+  hydrateNationsFromReference();
+  if (app.state.referenceVersion && app.referenceCache.version !== app.state.referenceVersion) {
+    ensureReference(app.state.referenceVersion, () => {
+      renderDesk(true);
+      mapController.paintMap();
+    });
+  }
+  if (!app.state.user && ['office', 'admin', 'council', 'economy', 'foreign', 'intel'].includes(app.activeTab)) app.activeTab = 'brief';
+  if (app.state.user?.admin && !app.state.world) app.activeTab = 'admin';
+  drawClock();
+  renderAccount();
+  renderNotices();
+  renderNews();
+  renderDesk(force || lostAdmin);
+  mapController.syncMap();
+}
+
+async function poll() {
+  if (app.pollPending || app.actionPending || document.hidden) return;
+  app.pollPending = true;
+  try {
+    const response = await request(`/api/state${stateQueryParams(true)}`);
+    if (!app.actionPending) applyState(response);
+  } catch (error) {
+    byId('wire-status').textContent = 'Offline';
+    byId('wire-status').classList.remove('online');
+    if (!app.lastResponse) {
+      byId('account').textContent = 'Connection unavailable';
+      byId('map-status').textContent = error.message;
+      mapController.syncMap();
+    }
+  } finally {
+    app.pollPending = false;
+  }
+}
+
+async function post(path, body, message) {
+  if (app.actionPending) return false;
+  app.actionPending = true;
+  try {
+    const suffix = path === '/api/action' ? stateQueryParams(false) : '';
+    applyState(await request(`${path}${suffix}`, body), true);
+    if (message) toast(message);
+    return true;
+  } catch (error) {
+    toast(error.message, true);
+    return false;
+  } finally {
+    app.actionPending = false;
+  }
+}
+
+function act(type, fields = {}, message) {
+  return post('/api/action', { type, ...fields, worldId: app.state.world?.id ?? null }, message);
+}
+
+function openDialog(title, markup, submit, onSubmit, danger = false) {
+  const dialog = byId('dialog');
+  app.dialogAction = onSubmit;
+  byId('dialog-title').textContent = title;
+  byId('dialog-body').innerHTML = markup;
+  byId('dialog-actions').innerHTML = `<button class="quiet" type="button" data-close-dialog>Cancel</button><button class="button ${danger ? 'danger' : 'primary'}" type="submit">${html(submit)}</button>`;
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('input, textarea, select')?.focus();
+}
+
+function fieldValues(form) {
+  const fields = Object.fromEntries(new FormData(form));
+  for (const key of ['year', 'spend', 'speed', 'sectors', 'amount']) if (Object.hasOwn(fields, key) && fields[key] !== '') fields[key] = Number(fields[key]);
+  if (form.dataset.action === 'reform' && !Object.hasOwn(RULES.reforms, fields.category)) fields.value = Number(fields.value);
+  return fields;
+}
+
+function briefSpyAssignment(fields) {
+  const nation = app.nations.get(app.state.nationId);
+  const target = app.nations.get(fields.target);
+  const mission = INTEL_MISSIONS.find(item => item.id === fields.mission);
+  const assignment = mission?.id === 'coverage' ? INTEL_SPY_ASSIGNMENTS[fields.category]
+    : mission?.id === 'recon' ? INTEL_SPY_ASSIGNMENTS.recon : null;
+  if (!nation || !target || !assignment) return;
+  const category = mission.id === 'coverage' ? fields.category : null;
+  const next = category ? Math.min(COVERAGE_MAX, intelCoverage(nation, target.id, category) + 1) : 0;
+  const result = category ? `Successful return raises ${INTEL_CATEGORIES[category].toLowerCase()} coverage to ${next}/${COVERAGE_MAX}.`
+    : 'A successful return unlocks exact wartime figures for seven game days.';
+  openDialog(`Operation ${assignment.operation}`, `<p><strong>Private briefing for the ${html(nation.leaderTitle || 'leader')}</strong></p>
+    <p>Our intelligence team is ready for an assignment in ${html(target.name)}. ${html(assignment.objective)}</p>
+    <p>${html(result)} ${assignment.use ? html(assignment.use) : ''}</p>
+    <p class="small subtle">${mission.cost} spy points · ${intelMissionTime(nation, mission)} · ${intelChance(nation, mission)}% success</p>`,
+  'Dispatch team', () => act('intelMission', { mission: mission.id, target: target.id, category, warId: fields.warId }, 'Intelligence team dispatched.'));
+}
+
+function briefIntelProgram(id) {
+  const nation = app.nations.get(app.state.nationId);
+  const mission = INTEL_MISSIONS.find(item => item.id === id && item.gain);
+  if (!nation || !mission || intelligenceLevel(nation) >= 10) return;
+  const preview = previewIntelProgram(nation, mission);
+  const program = INTEL_PROGRAMS[mission.id];
+  const speaker = nation.cabinet?.find(member => member.role === 'intelligence')?.name ?? 'Intelligence Desk';
+  const liveMilestone = preview.reachesLiveIntel
+    ? '<p>Mature rival files become eligible for live wartime figures at Level 7.</p>' : '';
+  const focusMilestone = preview.nextLevel === 10 ? '<p>Level 10 unlocks a choice of agency focus.</p>' : '';
+  const perk = preview.perkApplied ? program.perk : 'This program’s specialty bonus is already at its maximum.';
+  const reportDate = new Date(+gameDate(Date.now() + app.clockOffset) + intelMissionDays(nation, mission) * 86_400_000);
+  openDialog(mission.name, `<p><strong>${html(speaker)}</strong> · Briefing for the ${html(nation.leaderTitle || 'leader')}</p>
+    <p>On success, your agency reaches Level ${preview.nextLevel} and earns ${preview.nextRate} spy points per active game day.</p>
+    <p>${html(perk)}</p>${liveMilestone}${focusMilestone}
+    <p class="small subtle">${mission.cost} spy points · ${intelMissionTime(nation, mission)} · ${preview.chance}% success</p>
+    <p class="small subtle">Expected report ${html(dateFormat.format(reportDate))} game time.</p>`,
+  'Authorize program', () => act('intelMission', { mission: mission.id }, 'Intelligence program authorized.'));
+}
+
+function briefPublicOutreach(id, targetId) {
+  const nation = app.nations.get(app.state.nationId);
+  const counterpart = app.nations.get(targetId);
+  const desk = app.state.publicOutreach;
+  const plan = desk?.plans.find(item => item.id === id);
+  const target = desk?.targets.find(item => item.id === targetId);
+  if (!nation || !counterpart || !plan || !target || spyPoints(nation) < plan.cost) return;
+  const joint = plan.id === 'joint';
+  if (joint ? target.jointBlocker : target.outreachBlocker) return;
+  const speaker = nation.cabinet?.find(member => member.role === 'intelligence')?.name ?? 'Diplomatic advisor';
+  const briefing = `<p><strong>${html(speaker)}</strong> · Briefing for the ${html(nation.leaderTitle || 'leader')}</p>
+    <p>${html(plan.description)}</p>`;
+  const title = `${plan.name} with ${counterpart.name}`;
+  if (joint) {
+    const terms = target.player ? `The invitation expires in ${plan.hours} real hours. Your office spends ${plan.cost} spy points if they accept.`
+      : `The initiative takes effect immediately and costs ${plan.cost} spy points. Another joint initiative is available in ${plan.hours} real hours.`;
+    openDialog(title, `${briefing}
+      <p>Our goal is to build closer ties with ${html(counterpart.name)}.</p>
+      ${outreachProjection('Alliance closeness / 100', target.closeness, target.afterCloseness)}
+      <p class="small subtle">${terms}</p>`,
+    target.player ? 'Send invitation' : 'Start joint initiative', () => act('jointOutreach', { target: targetId },
+      target.player ? 'Joint initiative invitation sent.' : 'Joint initiative completed.'));
+    return;
+  }
+  const expected = target.currentScore == null ? '<p>Their player decides whether to sign an alliance.</p>'
+    : `${outreachProjection('Alliance score / 100', target.currentScore, target.afterScore)}
+      <p>${target.afterAccepted ? 'While the campaign is active, their government is expected to accept an alliance proposal.'
+    : 'Their government is expected to decline an alliance proposal after this gesture.'}</p>`;
+  openDialog(title, `${briefing}
+    <p>Our goal is to build goodwill in ${html(counterpart.name)} and open the door to an alliance.</p>${expected}
+    <p>When the campaign ends, it adds up to ${plan.goodwill} lasting goodwill.</p>
+    <p class="small subtle">${plan.cost} spy points · ${plan.hours} real hours</p>`,
+  'Authorize campaign', () => act('foreignOutreach', { target: targetId, plan: plan.id }, 'Outreach campaign started.'));
+}
+
+async function handleCommand(target) {
+  const { cmd, id, action, ...fields } = target.dataset;
+  switch (cmd) {
+    case 'act':
+      await act(action, fields, featureMessages()[action] || 'Decision recorded.');
+      break;
+    case 'force-map': {
+      closeForceDetail();
+      app.forceSelection = { warId: id, side: fields.side };
+      target.setAttribute('aria-expanded', 'true');
+      renderForceDetail();
+      byId('map-force-detail').querySelector('button')?.focus({ preventScroll: true });
+      break;
+    }
+    case 'close-force-map':
+      closeForceDetail(true);
+      break;
+    case 'tab':
+      app.activeTab = id;
+      renderDesk(true);
+      if (id === 'intel' && !app.state.publicOutreach && app.state.nationId) poll();
+      break;
+    case 'review-war-briefings':
+      app.activeTab = 'war-room';
+      renderDesk(true);
+      byId('return-briefings-heading')?.focus();
+      break;
+    case 'read-war-briefing':
+      if (await act('readWarBriefing', { briefingId: id }, 'Briefing marked read.')) {
+        (byId('return-briefings-heading') ?? document.querySelector('#desk-nav button.active'))?.focus();
+      }
+      break;
+    case 'intel-file':
+      app.intelTarget = id;
+      app.activeTab = 'intel';
+      renderDesk(true);
+      if (!app.state.publicOutreach) poll();
+      break;
+    case 'intel-dispatch':
+      briefSpyAssignment(fields);
+      break;
+    case 'intel-program':
+      briefIntelProgram(id);
+      break;
+    case 'outreach-brief':
+      briefPublicOutreach(id, fields.target);
+      break;
+    case 'outreach-reply': {
+      const accept = fields.accept === 'true';
+      if (await act('decideJointOutreach', { target: fields.target, invitationId: id, accept })) {
+        const status = app.state.publicOutreach?.invitations.find(invitation => invitation.id === id)?.status;
+        toast(status === 'accepted' ? 'Joint initiative accepted.' : status === 'declined' ? 'Joint initiative declined.'
+          : 'The joint initiative is no longer available.', status !== 'accepted' && status !== 'declined');
+      }
+      break;
+    }
+    case 'intel-war':
+      app.activeTab = 'war-room';
+      renderDesk(true);
+      byId(`war-room-${id}`)?.scrollIntoView({ block: 'start' });
+      break;
+    case 'intel-sharing':
+      await act('intelSharing', { enabled: fields.enabled === 'true' }, 'Sharing preference updated.');
+      break;
+    case 'intel-older':
+      app.intelReportLimit += 8;
+      renderDesk(true);
+      break;
+    case 'map-select':
+      byId('country-search').value = '';
+      renderSearch();
+      mapController.selectCountry(id, true, true);
+      break;
+    case 'watch-battle':
+      mapController.openBattleWatch(id);
+      break;
+    case 'close-battle-watch':
+      mapController.closeBattleWatch(true);
+      break;
+    case 'battle-map':
+      mapController.focusBattle(id, Number(fields.battleNumber));
+      break;
+    case 'foreign-select':
+      mapController.selectCountry(id, true);
+      break;
+    case 'cable-dialog': {
+      const warId = fields.warId;
+      const recipient = fields.target ? app.nations.get(fields.target) : null;
+      const heading = warId ? 'Send coalition dispatch' : `Send diplomatic cable to ${recipient?.name ?? fields.target}`;
+      const hint = warId ? 'Delivered privately to all allies fighting on your side.' : 'Delivered privately to the target nation’s diplomatic desk.';
+      openDialog(heading, `<p class="small subtle">${hint}</p><div class="form"><label>Message<textarea name="message" maxlength="${STATECRAFT.cableMaxLength}" rows="4" required></textarea></label></div>`,
+        'Send cable', values => act('sendCable', { ...(warId ? { warId } : { target: fields.target }), message: values.message }, 'Diplomatic cable sent.'));
+      break;
+    }
+    case 'alliance-dialog': {
+      const targetCountry = app.nations.get(fields.target);
+      if (!targetCountry) return;
+      openDialog(`Propose alliance to ${targetCountry.name}`, `<div class="form"><label>Optional diplomatic note<textarea name="note" maxlength="${STATECRAFT.cableNoteLength}" rows="3" placeholder="Share mutual defense goals or terms…"></textarea></label></div>`,
+        'Send proposal', values => act('proposeAlliance', { target: fields.target, note: values.note || undefined }, 'Alliance proposal sent.'));
+      break;
+    }
+    case 'peace-dialog': {
+      const war = app.state.world?.wars.find(entry => entry.id === fields.warId && entry.status !== 'ended');
+      if (!war) return;
+      const control = frontControl(war);
+      const sectorOptions = control.count ? Array.from({ length: control.count }, (_, idx) => {
+        const count = idx + 1;
+        return `<option value="${count}"${count === control.count ? ' selected' : ''}>Transfer ${count} of ${control.count} held sector${count === 1 ? '' : 's'}</option>`;
+      }).join('') : '';
+      openDialog('Negotiate peace', `<div class="form">
+        <label>Territorial terms<select name="terms">
+          <option value="white">Peace without territorial transfers</option>
+          ${control.count ? '<option value="frontline">Include held frontline sectors</option>' : ''}
+        </select></label>
+        ${control.count ? `<label>Sectors transferred (if frontline selected)<select name="sectors">${sectorOptions}</select></label>` : ''}
+        <label>Optional diplomatic note<textarea name="note" maxlength="${STATECRAFT.cableNoteLength}" rows="3" placeholder="Add a message to the opposing leader…"></textarea></label>
+      </div>`, 'Send peace offer', values => act('offerPeace', {
+        warId: war.id,
+        terms: values.terms === 'frontline' ? 'frontline' : undefined,
+        sectors: values.terms === 'frontline' ? values.sectors : undefined,
+        note: values.note || undefined,
+      }, 'Peace offer sent.'));
+      break;
+    }
+    case 'claim': {
+      const country = app.nations.get(id);
+      if (!country || !app.state.user) return;
+      const switchWarning = app.state.nationId ? '<p class="small subtle">Your current nation will go back to AI control.</p>' : '';
+      openDialog(`Take office in ${country.name}`, `${switchWarning}<div class="form"><label>Leader name<input name="leader" maxlength="${RULES.maxNameLength}" required autocomplete="off"></label></div>`, 'Take office',
+        values => act('claim', { country: id, leader: values.leader, confirm: Boolean(app.state.nationId) }, 'You have taken office.'));
+      break;
+    }
+    case 'release':
+      openDialog('Step down', '<p class="subtle">AI will take control of your country. You can claim another available country afterward.</p>', 'Step down',
+        () => act('release', { confirm: true }, 'Your country returned to AI control.'), true);
+      break;
+    case 'war':
+    case 'skirmish': {
+      const targetCountry = app.nations.get(fields.target);
+      if (!targetCountry) return;
+      const war = cmd === 'war';
+      const explanation = war
+        ? targetCountry.owner
+          ? 'Fighting begins after a 24-hour real-time warning. The other player will be notified by email. Allies and rivals may join either side. Combat continues while you’re offline.'
+          : 'Fighting can begin immediately and continues while you’re offline. Allies and rivals may join either side.'
+        : 'A border skirmish is limited in scope and cannot capture territory.';
+      const cost = war ? app.state.statecraft?.warCosts?.[targetCountry.id] : null;
+      const price = cost ? `<p>This declaration costs <strong>${cost} influence</strong>. You have ${Math.floor(app.nations.get(app.state.nationId)?.influence ?? 0)}. Attacking a much weaker country costs more.</p>` : '';
+      openDialog(`${war ? 'Declare war on' : 'Skirmish with'} ${targetCountry.name}`, `<p class="subtle">${html(explanation)}</p>${price}`, war ? 'Declare war' : 'Begin skirmish',
+        () => act(war ? 'declareWar' : 'skirmish', { target: fields.target }, war ? 'Declaration issued.' : 'Skirmish recorded.'), true);
+      break;
+    }
+    case 'dismiss':
+      await act('dismiss', { id });
+      break;
+    case 'devlogin':
+      openDialog('Local sign-in', '<div class="form"><label>Test name<input name="name" maxlength="40" required autocomplete="off" placeholder="Admin or a player name"></label></div>',
+        'Sign in', values => post('/api/auth/dev', { name: values.name }, 'Signed in locally.'));
+      break;
+    case 'retrylogin':
+      app.lastAccountKey = '';
+      renderAccount();
+      break;
+    case 'logout':
+      if (app.actionPending) return;
+      app.actionPending = true;
+      try {
+        await request('/api/auth/logout', {});
+        window.google?.accounts?.id.disableAutoSelect();
+        applyState(await request(`/api/state${stateQueryParams(false)}`), true);
+        toast('Signed out.');
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        app.actionPending = false;
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+document.addEventListener('click', event => {
+  const target = event.target.closest('[data-cmd]');
+  if (target) handleCommand(target);
+  if (event.target.closest('[data-close-dialog]')) byId('dialog').close();
+  if (!event.target.closest('.country-search')) byId('search-results').hidden = true;
+});
+
+document.addEventListener('submit', async event => {
+  const form = event.target;
+  if (form !== byId('dialog-form') && !form.dataset.action) return;
+  event.preventDefault();
+  if (app.actionPending) return;
+  if (form === byId('dialog-form')) {
+    if (!app.dialogAction) return;
+    if (await app.dialogAction(fieldValues(form))) byId('dialog').close();
+    return;
+  }
+  const action = form.dataset.action;
+  const messages = {
+    init: 'The world is open.', reset: 'The world has been reset.', setSpeed: 'Game speed updated.',
+    announce: 'Announcement published.', rename: 'Nation renamed.', research: 'Research started.',
+    invest: 'Construction started.', ...featureMessages(),
+  };
+  await act(action, fieldValues(form), messages[action] || 'Decision recorded.');
+});
+
+function onFormInput(event) {
+  const input = event.target;
+  if (input.id === 'outreach-target') {
+    if (event.type === 'change') {
+      app.outreachTarget = input.value;
+      renderDesk(true);
+      byId('outreach-target')?.focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (input.id === 'intel-target') {
+    app.intelTarget = input.value;
+    renderDesk(true);
+    byId('intel-target')?.focus({ preventScroll: true });
+    return;
+  }
+  const form = input.closest('form[data-action]');
+  if (!form) return;
+  const nation = app.nations.get(app.state.nationId);
+  if (form.dataset.action === 'sway' && nation) {
+    const { kind, spend } = fieldValues(form);
+    byId('sway-points').textContent = spend;
+    byId('sway-advice').innerHTML = advisorMarkup(advisor(nation, kind, spend));
+  }
+  if (form.dataset.action === 'reform' && input.name === 'category') form.elements.value.innerHTML = reformOptions(input.value, nation);
+  if (input.name === 'policy') {
+    const policy = RULES.policies.find(item => item.id === input.value);
+    byId('policy-description').textContent = policy?.description || '';
+  }
+  if (input.name === 'project') {
+    const project = RULES.projects.find(item => item.id === input.value);
+    byId('project-description').textContent = project ? `${project.description} ${project.days} game days.` : '';
+  }
+}
+
+document.addEventListener('input', onFormInput);
+document.addEventListener('change', onFormInput);
+byId('country-search').addEventListener('input', renderSearch);
+byId('wire-filter').addEventListener('change', renderNews);
+byId('country-search').addEventListener('focus', renderSearch);
+byId('country-search').addEventListener('keydown', event => {
+  const first = byId('search-results').querySelector('button');
+  if (!first || byId('search-results').hidden) return;
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    first.focus();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    handleCommand(first);
+  } else if (event.key === 'Escape') byId('search-results').hidden = true;
+});
+byId('map-mode').addEventListener('change', event => {
+  app.mapView = Object.hasOwn(legends, event.target.value) ? event.target.value : 'control';
+  const picker = byId('civic-question-picker');
+  if (picker) picker.hidden = app.mapView !== 'civic';
+  mapController.paintMap();
+});
+const civicSelect = byId('civic-question');
+if (civicSelect) {
+  civicSelect.innerHTML = CIVIC_BELIEF_QUESTIONS.map(({ id, label: text }) => `<option value="${html(id)}">${html(text)}</option>`).join('');
+  civicSelect.addEventListener('change', () => {
+    app.civicQuestion = CIVIC_BELIEF_QUESTIONS.find(question => question.id === civicSelect.value) ?? CIVIC_BELIEF_QUESTIONS[0];
+    mapController.paintMap();
+  });
+}
+document.querySelector('.zoom').addEventListener('click', event => {
+  const { zoom } = event.target.dataset;
+  if (zoom === 'reset') mapController.resetView();
+  if (zoom === 'in' || zoom === 'out') mapController.zoomAt(app.transform.k * (zoom === 'in' ? 1.42 : 1 / 1.42), app.mapSize[0] / 2, app.mapSize[1] / 2);
+});
+
+const canvas = byId('map');
+const coordinates = event => {
+  const rect = canvas.getBoundingClientRect();
+  return [event.clientX - rect.left, event.clientY - rect.top];
+};
+const distance = ([x, y], [otherX, otherY]) => Math.hypot(x - otherX, y - otherY);
+canvas.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || event.target.closest('.force-badge')) return;
+  const point = coordinates(event);
+  app.pointerPositions.set(event.pointerId, point);
+  if (!app.gesture) app.gesture = { start: point, id: event.target.dataset.country, moved: false };
+  if (app.pointerPositions.size >= 2) app.gesture.moved = true;
+  canvas.setPointerCapture(event.pointerId);
+  byId('map-tooltip').hidden = true;
+});
+canvas.addEventListener('pointermove', event => {
+  const point = coordinates(event);
+  const oldPoint = app.pointerPositions.get(event.pointerId);
+  if (!app.gesture || !oldPoint) {
+    if (event.pointerType === 'mouse') mapController.showTooltip(event);
+    return;
+  }
+  app.pointerPositions.set(event.pointerId, point);
+  if (app.pointerPositions.size === 2) {
+    const other = [...app.pointerPositions].find(([id]) => id !== event.pointerId)?.[1];
+    const oldSpan = distance(other, oldPoint);
+    if (oldSpan > 10) {
+      mapController.zoomAt(app.transform.k * distance(other, point) / oldSpan, (point[0] + other[0]) / 2, (point[1] + other[1]) / 2);
+      app.transform.x += (point[0] - oldPoint[0]) / 2;
+      app.transform.y += (point[1] - oldPoint[1]) / 2;
+      mapController.applyTransform();
+    }
+  } else if (app.gesture.moved || distance(app.gesture.start, point) > 5) {
+    app.gesture.moved = true;
+    app.transform.x += point[0] - oldPoint[0];
+    app.transform.y += point[1] - oldPoint[1];
+    mapController.applyTransform();
+    canvas.classList.add('dragging');
+  }
+});
+function finishPointer(event, choose) {
+  app.pointerPositions.delete(event.pointerId);
+  if (app.pointerPositions.size || !app.gesture) return;
+  const target = app.gesture;
+  app.gesture = null;
+  canvas.classList.remove('dragging');
+  if (choose && !target.moved && target.id) mapController.selectCountry(target.id, false, event.pointerType !== 'mouse');
+}
+canvas.addEventListener('pointerup', event => finishPointer(event, true));
+canvas.addEventListener('pointercancel', event => finishPointer(event, false));
+canvas.addEventListener('lostpointercapture', event => finishPointer(event, false));
+canvas.addEventListener('pointerleave', () => { byId('map-tooltip').hidden = true; });
+canvas.addEventListener('keydown', event => {
+  const badge = event.target.closest('.force-badge');
+  if (!badge || !['Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  handleCommand(badge);
+});
+byId('map-force-detail').addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeForceDetail(true);
+});
+byId('map-stage').addEventListener('wheel', event => {
+  if (!app.mapGroup || !event.deltaY || event.target.closest('#map-force-detail')) return;
+  event.preventDefault();
+  byId('map-tooltip').hidden = true;
+  const pixelDelta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? app.mapSize[1] : 1);
+  mapController.zoomAt(app.transform.k * Math.exp(-clamp(pixelDelta, -250, 250) * .004), ...coordinates(event));
+}, { passive: false });
+new ResizeObserver(([entry]) => {
+  const { width, height } = entry.contentRect;
+  if (!width || !height) return;
+  const nextSize = [Math.round(width), Math.round(height)];
+  if (nextSize[0] === app.mapSize[0] && nextSize[1] === app.mapSize[1]) return;
+  app.transform.x *= nextSize[0] / app.mapSize[0];
+  app.transform.y *= nextSize[1] / app.mapSize[1];
+  app.mapSize = nextSize;
+  if (app.features.size) {
+    mapController.buildMap();
+    const watched = app.watchView && app.state.world?.wars.find(war => war.id === app.watchView.warId);
+    if (watched) mapController.frameWatch(watched);
+  }
+}).observe(byId('map-stage'));
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) poll();
+});
+poll();
+let lastPollAt = Date.now();
+setInterval(() => {
+  const cadence = app.watchView ? 4_500 : 15_000;
+  if (Date.now() - lastPollAt >= cadence) {
+    lastPollAt = Date.now();
+    poll();
+  }
+}, 1_500);
+setInterval(drawClock, 1000);
