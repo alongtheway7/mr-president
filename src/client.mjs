@@ -467,10 +467,21 @@ async function handleCommand(target) {
       break;
     case 'watch-battle':
       mapController.openBattleWatch(id);
+      // The desk drops its "Watch battle" offer while that battle is on screen.
+      renderDesk();
+      renderForceDetail();
       break;
-    case 'close-battle-watch':
+    case 'close-battle-watch': {
+      const watched = app.watchView?.warId;
       mapController.closeBattleWatch(true);
+      renderDesk();
+      // The button that opened the watch may have been redrawn, so return focus to its replacement.
+      const focused = document.activeElement;
+      if (watched && (!focused || focused === document.body || focused.closest('[hidden]'))) {
+        document.querySelector(`#desk [data-cmd="watch-battle"][data-id="${watched}"]`)?.focus({ preventScroll: true });
+      }
       break;
+    }
     case 'battle-map':
       mapController.focusBattle(id, Number(fields.battleNumber));
       break;

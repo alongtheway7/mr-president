@@ -6,9 +6,10 @@ import { sectorNames } from '../battle-places.mjs';
 import { battleArt } from '../battle-art.mjs';
 import { computeBattleBearing, pushBattleCallout, stopBattleFx, syncBattleFx } from './battle-fx.mjs';
 import {
-  amount, app, byId, clamp, dateFormat, forceColors, gameDate, html, intelMetricNames,
-  sideLabel, svg, unitPaths, units as compactUnits, watchColors, watchSide,
+  amount, app, byId, clamp, coalitionName, dateFormat, forceColors, gameDate, html, intelMetricNames,
+  isParticipant, movementText, shortDate, svg, unitPaths, units as compactUnits, watchSide,
 } from './store.mjs';
+import { battleUpdateText, groupBattleLog } from './war-labels.mjs';
 
 export const watchTerritoryColor = (war, id, captured = false) => {
   const side = watchSide(war, id);
@@ -106,6 +107,9 @@ export function watchBattle(war) {
   return war.engagement ?? war.battles?.[0];
 }
 
+const lossSummary = losses => Object.entries(losses)
+  .map(([type, count]) => `${UNIT_NAMES[type]} −${amount(count)}`).join(' · ');
+
 export function watchRecords(war) {
   const records = new Map();
   for (const battle of [war.engagement, ...(war.battles ?? [])].filter(Boolean)) {
@@ -145,10 +149,10 @@ export function watchRecords(war) {
     for (const [id, losses] of Object.entries(report.unitLosses ?? {})) {
       const side = war.attackers.includes(id) ? 'attackers' : 'defenders';
       const name = app.nations.get(id)?.name ?? id;
-      const summary = Object.entries(losses).map(([type, count]) => `${UNIT_NAMES[type]} −${amount(count)}`).join(' · ');
+      const summary = lossSummary(losses);
       const firstType = Object.keys(losses)[0];
       if (summary) records.set(`loss:${report.at}:${id}`, {
-        at: report.at, kind: 'loss', side, types: Object.keys(losses),
+        at: report.at, kind: 'loss', side, types: Object.keys(losses), nation: id, tally: losses,
         text: `${name} losses · ${summary}`,
         callout: `−${amount(losses[firstType])} ${UNIT_NAMES[firstType].toLowerCase()}`,
       });
@@ -280,36 +284,38 @@ export function renderWatchFeed(war) {
   });
   for (const report of war.reports ?? []) {
     if (report.message) {
-      const fullText = report.detail && report.message.startsWith('Battle update:')
-        ? `${report.message} ${report.detail}` : report.message;
-      records.set(`report:${report.at}`, { at: report.at, text: fullText });
+      const fullText = battleUpdateText(report);
+      records.set(`report:${report.at}`, { at: report.at, kind: 'status', text: fullText });
     }
   }
   const completed = battle?.endedAt ? battle : previous;
   if (completed?.endedAt) {
     const side = ['attackers', 'defenders'].includes(completed.result) ? completed.result : null;
-    const winner = side ? (completed[side] ?? []).map(id => app.nations.get(id)?.name ?? id).join(' and ') : '';
+    const winner = side ? coalitionName(war, side) : '';
     records.set(`end:${completed.number}`, { at: completed.endedAt, side,
       text: winner ? `${winner} won ${completed.name}.` : completed.result === 'ceasefire' ? 'A ceasefire ended the battle.' : 'The battle ended without a decisive winner.' });
   }
   const list = byId('battle-watch-feed-items');
-  const entries = [...records].filter(([, entry]) => entry.at >= start && entry.at <= end)
-    .sort(([, a], [, b]) => b.at - a.at).slice(0, 18);
-  const active = new Set(entries.map(([key]) => key));
+  const entries = groupBattleLog([...records].filter(([, entry]) => entry.at >= start && entry.at <= end)).slice(0, 18);
+  const active = new Set(entries.map(entry => entry.key));
   for (const item of [...list.children]) if (!active.has(item.dataset.logKey)) item.remove();
-  for (const [index, [key, entry]] of entries.entries()) {
-    if (list.children[index]?.dataset.logKey === key) continue;
-    const line = [...list.children].find(item => item.dataset.logKey === key) ?? document.createElement('li');
-    if (!line.dataset.logKey) {
-      line.dataset.logKey = key;
+  for (const [index, entry] of entries.entries()) {
+    let line = [...list.children].find(item => item.dataset.logKey === entry.key);
+    if (!line) {
+      line = document.createElement('li');
+      line.dataset.logKey = entry.key;
       if (entry.side) line.dataset.side = entry.side;
-      const time = document.createElement('time');
-      time.textContent = dateFormat.format(gameDate(entry.at));
-      const text = document.createElement('span');
-      text.textContent = entry.text;
-      line.append(time, text);
+      line.append(document.createElement('time'), document.createElement('span'));
     }
-    list.insertBefore(line, list.children[index] ?? null);
+    const [time, text] = line.children;
+    const latest = dateFormat.format(gameDate(entry.to));
+    const stamp = entry.count > 1 ? `${latest} · ×${entry.count} since ${dateFormat.format(gameDate(entry.from))}` : latest;
+    const message = entry.kind === 'loss' && entry.count > 1
+      ? `${app.nations.get(entry.nation)?.name ?? entry.nation} losses · ${lossSummary(entry.tally)}` : entry.text;
+    // Only rewrite what changed, so a screen reader is not told about an unchanged row again.
+    if (time.textContent !== stamp) time.textContent = stamp;
+    if (text.textContent !== message) text.textContent = message;
+    if (list.children[index] !== line) list.insertBefore(line, list.children[index] ?? null);
   }
   byId('battle-watch-feed-status').textContent = war.status === 'paused' ? 'Paused'
     : battle?.endedAt ? 'Battle complete' : entries.length ? 'Live dispatches' : 'Awaiting combat';
@@ -329,10 +335,10 @@ function domainChip(name, domain, war, isNaval = false) {
     text = 'En route';
     tone = 'sailing';
   } else if (domain.leader === 'attackers') {
-    text = `${app.nations.get(war.attacker)?.name ?? 'Attackers'} edge`;
+    text = `${app.nations.get(war.attacker)?.name ?? war.attacker} edge`;
     tone = 'attackers';
   } else if (domain.leader === 'defenders') {
-    text = `${app.nations.get(war.defender)?.name ?? 'Defenders'} edge`;
+    text = `${app.nations.get(war.defender)?.name ?? war.defender} edge`;
     tone = 'defenders';
   } else if (domain.leader === 'contested') {
     text = 'Contested';
@@ -350,11 +356,11 @@ export function renderWatchStats(war) {
   const gains = side => changes.filter(change => war[side].includes(change.to) && !war[side].includes(change.from)).length;
   const losses = side => changes.filter(change => war[side].includes(change.from) && !war[side].includes(change.to)).length;
   const sectors = ownSide ? `+${gains(ownSide)} / −${losses(ownSide)}`
-    : `Att +${gains('attackers')} · Def +${gains('defenders')}`;
+    : ['attackers', 'defenders'].map(side => `${app.nations.get(side === 'attackers' ? war.attacker : war.defender)?.name ?? side} +${gains(side)}`).join(' · ');
   const report = war.reports?.[0];
   const enemyLosses = ownSide && report && Object.entries(report.losses ?? {})
     .filter(([id]) => !war[ownSide].includes(id));
-  const latest = !report ? 'Awaiting report' : !ownSide ? 'Participants only'
+  const latest = !report || !ownSide ? 'Awaiting report'
     : `Yours ${amount(report.losses?.[own] ?? 0)} · Foe ${enemyLosses.length
       ? `${amount(enemyLosses.reduce((total, [, loss]) => total + loss, 0))}` : 'unconfirmed'}`;
 
@@ -362,13 +368,12 @@ export function renderWatchStats(war) {
     : war.status === 'active' && war.fightingSince ? 'Live' : 'Pending';
   const scale = BATTLE_SCALES[battle?.scale ?? war.scale]?.label;
   byId('watch-combat').textContent = scale ? `${combat} · ${scale}` : combat;
-  const momentum = war.theater?.momentum ?? 0;
-  const leadText = Math.abs(momentum) >= 0.05
-    ? `${momentum > 0 ? (app.nations.get(war.attacker)?.name ?? 'Attackers') : (app.nations.get(war.defender)?.name ?? 'Defenders')} pushing`
-    : lead === 'even' ? 'Locked / Even' : lead ? sideLabel(lead) : 'Contested';
-  byId('watch-lead').textContent = leadText;
+  byId('watch-lead').textContent = war.status === 'active' && war.fightingSince ? movementText(war)
+    : ['attackers', 'defenders'].includes(lead) ? `${coalitionName(war, lead)} ahead` : 'Even';
   byId('watch-sectors').textContent = battle ? sectors : 'Awaiting battle';
   byId('watch-casualties').textContent = latest;
+  // Casualty reports go to the countries fighting, so spectators are not shown an empty row.
+  byId('watch-casualties').parentElement.hidden = !ownSide;
 
   const phaseEl = byId('battle-watch-phase');
   if (phaseEl) {
@@ -419,6 +424,7 @@ function renderDrivers(war, side) {
     const isEnemy = own && ((war.attackers.includes(own) && side === 'defenders') || (war.defenders.includes(own) && side === 'attackers'));
     const primaryTarget = side === 'attackers' ? war.attacker : war.defender;
     const canRecon = Boolean(isEnemy && war.status !== 'ended' && ownNation && !ownNation.intelMission);
+    if (!isEnemy || war.status === 'ended') return '';
     const reconBtn = canRecon
       ? `<button type="button" class="button watch-recon-btn" data-cmd="intel-dispatch" data-mission="recon" data-target="${html(primaryTarget)}" data-war-id="${html(war.id)}">Dispatch recon (8 spy pts)</button>`
       : '';
@@ -446,12 +452,15 @@ export function renderWatchCoalitions(war, formations) {
   const root = byId('watch-coalitions');
   const tally = watchBattle(war)?.losses ?? {};
   const intelligence = battleIntel(war);
+  const participant = isParticipant(war);
   const icon = (type, unknown = false) => `<svg viewBox="0 0 16 16" class="watch-card-icon${unknown ? ' unknown' : ''}" aria-hidden="true">
     <path d="${unitPaths[type]}"></path></svg>`;
   const markup = ['attackers', 'defenders'].map(side => {
     const entries = new Map(formations[side].map(item => [item.type, item]));
     const posture = BATTLE_STANCES[war.theater?.stances?.[side]]?.label;
     const members = war[side].map(id => app.nations.get(id)?.name ?? id).join(', ');
+    const title = coalitionName(war, side);
+    let withheld = false;
     const rows = Object.entries(UNIT_NAMES).map(([type, name]) => {
       const force = entries.get(type);
       const losses = war[side].flatMap(id => Object.hasOwn(tally, id) ? [tally[id][type] ?? 0] : []);
@@ -464,7 +473,8 @@ export function renderWatchCoalitions(war, formations) {
         ? `${amount(force.remaining)} / ${amount(force.committed)}`
         : est
           ? `~${amount(force.estimated)} est. (±${force.estimateMargin}%)`
-          : force?.hidden.length ? 'Unconfirmed' : 'Unavailable';
+          : !participant ? '' : force?.hidden.length ? 'Unconfirmed' : 'Unavailable';
+      if (!known && !est) withheld = true;
       const icons = force ? icon(type).repeat(force.icons) + (force.hidden.length ? icon(type, true) : '') : '';
       return `<div class="watch-card-unit" data-unit-type="${type}">
         <div><strong>${name}</strong><span>${count}${known && force.hidden.length ? ' confirmed' : ''}</span></div>
@@ -473,13 +483,14 @@ export function renderWatchCoalitions(war, formations) {
         ${losses.length ? `<small>${amount(loss)} confirmed lost</small>` : ''}</div>`;
     }).join('');
     const rivalReports = intelligence.filter(report => war[side].includes(report.target)).map(renderBattleIntel).join('');
-    return `<article class="watch-coalition" data-side="${side}" aria-label="${sideLabel(side)}">
+    return `<article class="watch-coalition" data-side="${side}" aria-label="${html(title)}">
       <header class="watch-coalition-head">
-        <div><h3>${sideLabel(side)}</h3><p class="watch-card-caption">${html(members)}</p></div>
+        <div><h3>${html(title)}</h3><p class="watch-card-caption">${html(members)}</p></div>
         ${posture ? `<span class="watch-posture-pill">${html(posture)}</span>` : ''}
       </header>
       ${renderDrivers(war, side)}
       <div class="watch-units-block">${rows || '<p>No confirmed deployments.</p>'}</div>
+      ${!participant && withheld ? '<p class="watch-card-caption">Exact strength is not public.</p>' : ''}
       ${rivalReports ? `<div class="watch-battle-intel"><strong>Field intelligence</strong>${rivalReports}</div>` : ''}</article>`;
   }).join('');
   if (markup !== app.watchView.coalitionMarkup) {
@@ -497,7 +508,7 @@ export function renderWatchSectorOverview(war) {
   const target = app.nations.get(counter ? war.attacker : war.defender);
   const advancingId = counter ? war.defender : war.attacker;
   const advancing = app.nations.get(advancingId);
-  const advancingSide = watchSide(war, advancingId);
+  const movingSide = watchSide(war, advancingId);
   const targetSide = watchSide(war, target?.id);
   const frac = contestedFrontFraction(war) ?? 0;
   const sectorPct = Math.round(frac * 100);
@@ -507,13 +518,16 @@ export function renderWatchSectorOverview(war) {
   const sectorName = sectorNames[Math.min(count, FRONT_SECTORS - 1)] ?? 'sector';
   const targetName = target?.name ?? 'target';
   const advancingName = advancing?.name ?? 'Advancing side';
+  const verb = war.status !== 'active' || war.frontMovement !== movingSide ? 'holding in'
+    : movingSide === 'defenders' ? 'counter-attacking into' : 'advancing into';
+  const mover = movingSide ? coalitionName(war, movingSide) : advancingName;
   label.textContent = count >= FRONT_SECTORS
-    ? `${advancingName} controls all ${FRONT_SECTORS} sectors of ${targetName}`
+    ? `${mover} controls all ${FRONT_SECTORS} sectors of ${targetName}`
     : count === 0
-      ? `${advancingName} attacking ${targetName}’s ${sectorName} (${sectorPct}% captured)`
-      : `${advancingName} holds ${count}/${FRONT_SECTORS} of ${targetName} · Attacking ${sectorName} (${sectorPct}%)`;
+      ? `${mover} ${verb} ${targetName}’s ${sectorName.toLowerCase()} (${sectorPct}% captured)`
+      : `${mover} holds ${count}/${FRONT_SECTORS} of ${targetName} · ${verb[0].toUpperCase()}${verb.slice(1)} the ${sectorName.toLowerCase()} (${sectorPct}%)`;
   if (factions) {
-    factions.innerHTML = `<span class="watch-faction-key" data-side="${advancingSide}">${html(advancingName)}</span>` +
+    factions.innerHTML = `<span class="watch-faction-key" data-side="${movingSide}">${html(advancingName)}</span>` +
       `<span>vs</span><span class="watch-faction-key" data-side="${targetSide}">${html(targetName)}</span>`;
   }
   panel.setAttribute('aria-label', `${advancingName} holds ${count} of ${FRONT_SECTORS} sectors in ${targetName}, ${sectorPct}% through the ${sectorName}. Capture all ${FRONT_SECTORS} sectors to win the war.`);
@@ -527,7 +541,7 @@ export function renderWatchSectorOverview(war) {
       ? `${sectorNames[index]} of ${targetName}: Contested (${sectorPct}% captured by ${advancingName})`
       : `${sectorNames[index]} of ${targetName}: Held by ${holderName}`;
     if (isContested) {
-      tile.dataset.advancing = advancingSide ?? '';
+      tile.dataset.advancing = movingSide ?? '';
       tile.style.setProperty('--capture-pct', `${sectorPct}%`);
     } else {
       delete tile.dataset.advancing;
@@ -572,13 +586,16 @@ export function paintWatchSprites(war, anchor, formations) {
       marker.append(svg('circle', { r: 17, class: 'watch-unit-halo' }));
       marker.append(battleSprite(item.type, item.type === 'troops' ? .64 : item.type === 'tanks' ? .66 : .62, facing));
 
+      if (unknown && !(item.estimated > 0)) {
+        // An unconfirmed unit with no estimate is drawn as its icon alone.
+        app.forceLayer.append(marker);
+        continue;
+      }
       // Compact on-map unit readout pill + strength bar
       const pill = svg('g', { class: 'watch-unit-pill', transform: 'translate(0 21)' });
       pill.append(svg('rect', { x: -31, y: -7, width: 62, height: 15, rx: 4, class: 'watch-unit-pill-bg' }));
       const label = svg('text', { x: 0, y: 2, 'text-anchor': 'middle', class: 'watch-unit-pill-text' });
-      label.textContent = !unknown ? compactUnits(item.remaining)
-        : item.estimated > 0 ? `~${compactUnits(item.estimated)} est`
-          : `${UNIT_NAMES[item.type]} ?`;
+      label.textContent = unknown ? `≈${compactUnits(item.estimated)} est.` : compactUnits(item.remaining);
       pill.append(label);
       if (!unknown && item.committed > 0) {
         const ratio = clamp(item.remaining / item.committed, 0, 1);

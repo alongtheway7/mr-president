@@ -72,7 +72,7 @@ export function renderMilitaryPool(nation) {
   const lendLease = app.state.statecraft?.lendLeaseActive;
   return `<section class="card"><h3>National forces</h3>
     <p>Military establishment <strong data-live-metric="militaryStrength">${amount(nation.militaryStrength)} / ${amount(nation.military)}</strong>${lendLease ? ' · <span class="positive small">Lend-lease +50% replenishment</span>' : ''}</p>
-    <div class="metric-grid">${Object.entries(UNIT_NAMES).map(([key, name]) =>
+    <div class="metric-grid">${Object.entries(UNIT_NAMES).filter(([key]) => pool.baseline[key] > 0 || pool.available[key] >= 1).map(([key, name]) =>
       metric(`${name} · Current / full`, `${amount(Math.floor(pool.available[key]))} / ${amount(pool.baseline[key])}`, `pool-${key}`),
     ).join('')}</div>
     <p>Defense readiness <strong>${amount(nation.defenseLevel ?? 0)} / ${ECONOMY_RULES.maxDefenseLevel}</strong> · Combat strength <strong data-live-metric="combatStrength">${amount(nation.combatStrength)}</strong></p>

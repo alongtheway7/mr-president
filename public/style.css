@@ -87,8 +87,8 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
 .map-stage { position: relative; height: clamp(380px, 56vh, 680px); overflow: hidden; background: #0a1625; }
 #map { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 #map.dragging { cursor: grabbing; }
-.ocean { fill: #0e1c2e; stroke: #243850; stroke-width: .75; }
-.graticule { fill: none; stroke: #38516a; opacity: .44; stroke-width: .65; }
+.ocean { fill: #0e1c2e; stroke: #243850; stroke-width: .75; vector-effect: non-scaling-stroke; }
+.graticule { fill: none; stroke: #38516a; opacity: calc(.44 * var(--graticule-fade, 1)); stroke-width: .65; vector-effect: non-scaling-stroke; }
 .territory { stroke: #121e2e; stroke-width: .8; vector-effect: non-scaling-stroke; transition: fill .45s ease; cursor: pointer; }
 .territory:hover, .territory:focus, .territory.selected { stroke: #ffedbd; stroke-width: 1.55; }
 .territory.mine { stroke: #bcf7df; stroke-width: 1.3; }
@@ -166,7 +166,7 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
   background: #101b2a; box-shadow: 0 10px 28px #0008; }
 .map-force-detail header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .map-force-detail header p { margin: 4px 0 0; font-size: .86rem; color: var(--muted); }
-.map-force-detail header button { font-size: 1.35rem; min-height: 32px; min-width: 32px; line-height: 1; }
+.map-force-detail header .force-close { font-size: 1.35rem; min-height: 32px; min-width: 32px; line-height: 1; }
 .map-force-detail ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .map-force-detail li { display: grid; gap: 4px; border-top: 1px solid var(--border); padding: 7px 0; font-size: .86rem; }
 .force-detail-unit-list { display: flex; flex-wrap: wrap; gap: 3px 10px; }
@@ -307,7 +307,7 @@ dialog::backdrop { background: #040810bb; }
 
 .watching { background: radial-gradient(circle at center, #0d1d30 0%, #07101b 100%); }
 .watching .ocean { fill: #081423; stroke: none; }
-.watching .graticule { stroke: #315375; opacity: .28; stroke-dasharray: 2 3; }
+.watching .graticule { stroke: #315375; opacity: calc(.28 * var(--graticule-fade, 1)); stroke-dasharray: 2 3; }
 .watching .territory { stroke: #405b78; stroke-width: 1.25px; }
 .watching .territory:hover { stroke: #e4bd79; stroke-width: 1.8px; }
 .watching .force-layer.detailed .force-map-labels { display: none; }
@@ -463,7 +463,7 @@ dialog::backdrop { background: #040810bb; }
 .battle-watch-feed h3 { margin: 0; font-size: 1rem; }
 .battle-watch-feed header span, .battle-watch-feed time { color: var(--muted); font-size: .8rem; }
 .battle-watch-feed ol { max-height: 11rem; min-height: 2.5rem; margin: 0; padding: 0; list-style: none; overflow: auto; }
-.battle-watch-feed li { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 7px 12px; font-size: .86rem; border-left: 3px solid transparent; }
+.battle-watch-feed li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 7px 12px; font-size: .86rem; border-left: 3px solid transparent; }
 .battle-watch-feed li:nth-child(even) { background: #ffffff06; }
 .battle-watch-feed li[data-side="attackers"] { border-left-color: #ff7d63; }
 .battle-watch-feed li[data-side="defenders"] { border-left-color: #5ccfff; }

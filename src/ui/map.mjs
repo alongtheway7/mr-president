@@ -5,8 +5,8 @@ import { routePosition, waterGrid, waterRoute } from '../atlas-water.mjs';
 import { watchFormations } from '../watch-formations.mjs';
 import { countryOverview } from '../features/agenda.mjs';
 import {
-  amount, app, button, byId, clamp, colors, forceColors, html, legends, normalized,
-  relation, sideLabel, svg, unitPaths,
+  amount, app, button, byId, clamp, coalitionName, colors, forceColors, html, isParticipant, legends,
+  movementText, normalized, relation, svg, unitPaths,
 } from './store.mjs';
 import {
   animateWatchExchange, battleSprite, createWatchController, fixedForceMarker,
@@ -267,7 +267,7 @@ function paintForceBadge(war, side, anchor) {
   const dy = direction * 22;
   const team = war[side];
   const marker = fixedForceMarker(anchor, { role: 'button', tabindex: '0', class: 'force-badge',
-    color: forceColors[side], 'aria-label': `${sideLabel(side)} in ${war.engagement?.name ?? 'the campaign'}`,
+    color: forceColors[side], 'aria-label': `${coalitionName(war, side)} in ${war.engagement?.name ?? 'the campaign'}`,
     'aria-controls': 'map-force-detail', 'aria-expanded': String(app.forceSelection?.warId === war.id && app.forceSelection?.side === side),
     'data-cmd': 'force-map', 'data-id': war.id, 'data-side': side });
   const center = direction * (app.watchView?.warId === war.id ? watchBadgeOffset() : 29);
@@ -394,29 +394,34 @@ export function renderForceDetail() {
   }
   const side = app.forceSelection.side;
   const title = war.engagement?.name ?? [war.attacker, war.defender].map(id => app.nations.get(id)?.name ?? id).join(' vs. ');
-  const movement = war.status === 'paused' ? 'Combat paused' : !war.fightingSince ? 'Combat pending'
-    : war.frontMovement === 'holding' ? 'Front holding'
-      : war.frontMovement === 'defenders' ? 'Defending coalition counterattack' : 'Attacking coalition advancing';
+  const movement = movementText(war);
+  const participant = isParticipant(war);
+  let withheld = false;
   const items = war[side].map(id => {
     const force = war.unitMarkers?.[id];
     const counts = force?.deployed;
     const types = force?.types ?? [];
-    const keys = [...new Set([...Object.keys(counts ?? {}), ...types])];
+    // A unit type this country never committed is not listed as zero.
+    const keys = [...new Set([...Object.keys(counts ?? {}).filter(kind => counts[kind] > 0 || force.committed?.[kind] > 0), ...types])];
     const composition = keys.map(kind => `<span class="force-detail-unit">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="${unitPaths[kind]}"></path></svg>
       ${UNIT_NAMES[kind]}${Object.hasOwn(counts ?? {}, kind) ? ` ${amount(counts[kind])}` : ''}</span>`).join('');
     const loss = visibleLosses(war, id)?.unitLosses[id];
     const losses = loss ? Object.entries(loss).map(([kind, count]) => `${UNIT_NAMES[kind]} ${amount(count)}`).join(' · ') : '';
+    const unconfirmed = keys.some(kind => !Object.hasOwn(counts ?? {}, kind));
+    withheld ||= unconfirmed;
+    const note = !unconfirmed ? (keys.length ? '' : '<span>Awaiting deployed force report.</span>')
+      : !participant ? '' : counts ? '<span>Some counts are unconfirmed.</span>' : '<span>Counts unconfirmed.</span>';
     return `<li><strong>${html(app.nations.get(id)?.name ?? id)}</strong>
       ${composition ? `<div class="force-detail-unit-list">${composition}</div>` : ''}
-      ${keys.some(kind => !Object.hasOwn(counts ?? {}, kind)) ? (counts ? '<span>Some counts are unconfirmed.</span>' : '<span>Counts unconfirmed.</span>')
-        : !keys.length ? '<span>Awaiting deployed force report.</span>' : ''}
+      ${note}
       ${force?.sailing ? '<span>Fleet en route</span>' : types.includes('ships') ? '<span>Fleet offshore</span>' : ''}${losses ? `<span class="force-loss-text">Recent losses · ${html(losses)}</span>` : ''}</li>`;
   }).join('');
-  const markup = `<header><div><strong>${sideLabel(side)}</strong><p>${html(title)}</p><p>${movement}</p>
-    ${button('Watch battle', 'watch-battle', { id: war.id })}</div>
-    <button type="button" class="quiet" data-cmd="close-force-map" aria-label="Close deployed forces">×</button></header>
-    <ul>${items}</ul>`;
+  const watching = app.watchView?.warId === war.id;
+  const markup = `<header><div><strong>${html(coalitionName(war, side))}</strong><p>${html(title)}</p><p>${html(movement)}</p>
+    ${watching ? '' : button('Watch battle', 'watch-battle', { id: war.id })}</div>
+    <button type="button" class="quiet force-close" data-cmd="close-force-map" aria-label="Close deployed forces">×</button></header>
+    <ul>${items}</ul>${!participant && withheld ? '<p class="small subtle">Exact force counts are not public.</p>' : ''}`;
   if (app.forceDetailKey !== markup) {
     const focused = root.contains(document.activeElement);
     root.innerHTML = markup;
@@ -463,6 +468,13 @@ export function renderSearch() {
   }).join('') : '<p class="small subtle">No matching country.</p>';
 }
 
+export function mapReference(world) {
+  const map = world?.map;
+  if (!map) return 'Modern reference · Natural Earth 5.1.2';
+  const borders = map.label || map.source || `${map.year} border reference`;
+  return `${world.startYear} start · ${borders}`;
+}
+
 export function createMapController({ renderDesk }) {
   let watchController;
 
@@ -472,6 +484,8 @@ export function createMapController({ renderDesk }) {
     app.transform.x = clamp(app.transform.x, width * (1 - app.transform.k), 0);
     app.transform.y = clamp(app.transform.y, height * (1 - app.transform.k), 0);
     app.mapGroup?.setAttribute('transform', `translate(${app.transform.x} ${app.transform.y}) scale(${app.transform.k})`);
+    // The grid is context for the whole globe. It fades out between 4× and 6× zoom.
+    byId('map-stage').style.setProperty('--graticule-fade', clamp((6 - app.transform.k) / 2, 0, 1).toFixed(2));
     const watched = app.watchView && app.state.world?.wars.find(war => war.id === app.watchView.warId);
     byId('watch-stripes')?.setAttribute('patternTransform', `rotate(35) scale(${1 / app.transform.k})`);
     if (app.watchLayer) paintWatchOverlay(watched);
@@ -553,9 +567,10 @@ export function createMapController({ renderDesk }) {
     renderForceDetail();
     playWatchEvent();
     const entries = mapWars.length
-      ? [...legends[app.mapView], ['attackers', 'Attacking coalition'], ['defenders', 'Defending coalition']] : legends[app.mapView];
+      ? [...legends[app.mapView], ['attackers', 'War declarer’s side'], ['defenders', 'Defending side']] : legends[app.mapView];
+    const watchKey = (side, color) => `<span><i class="swatch" style="--color:${color}" aria-hidden="true"></i>${html(coalitionName(watched, side))}</span>`;
     byId('legend').innerHTML = watched
-      ? '<span><i class="swatch" style="--color:#ff7d63" aria-hidden="true"></i>Attacking coalition</span><span><i class="swatch" style="--color:#5ccfff" aria-hidden="true"></i>Defending coalition</span><span><i class="swatch watch-contested-swatch" aria-hidden="true"></i>Contested sector</span><span>Unit bars show confirmed remaining strength</span>'
+      ? `${watchKey('attackers', '#ff7d63')}${watchKey('defenders', '#5ccfff')}<span><i class="swatch watch-contested-swatch" aria-hidden="true"></i>Contested sector</span>${isParticipant(watched) ? '<span>Unit bars show confirmed remaining strength</span>' : ''}`
       : entries.map(([key, name]) => `<span><i class="swatch" style="--color:${colors[key] ?? forceColors[key]}" aria-hidden="true"></i>${html(name)}</span>`).join('') + (app.mapView === 'control' && (front.size || [...app.nations.values()].some(n => n.occupiedBy || n.territoryHoldings)) ? '<span><i class="swatch battle-swatch" aria-hidden="true"></i>Contested · solid sectors show control</span>' : '');
     const legendNote = byId('belief-layer-note');
     if (legendNote) {
@@ -611,12 +626,9 @@ export function createMapController({ renderDesk }) {
 
   async function syncMap() {
     const current = app.state.world;
-    const modernReference = 'Modern reference · Natural Earth 5.1.2';
     const next = current?.map?.file || 'world-modern-expanded.geojson';
-    const reference = current?.map?.year >= 2020 ? current.map.label || modernReference
-      : `${current?.startYear} start · ${current?.map?.label || `${current?.map?.year} border reference`}`;
     byId('world-state').textContent = current ? 'SHARED MULTIPLAYER WORLD' : 'ATLAS PREVIEW';
-    byId('map-reference').textContent = '';
+    byId('map-reference').textContent = mapReference(current);
     if (app.mapFile === next) {
       paintMap();
       return;
@@ -723,9 +735,10 @@ export function createMapController({ renderDesk }) {
         const nameOf = countryId => app.nations.get(countryId)?.name || countryId;
         const { war } = battle;
         const advantage = war.advantage === 'attackers' || war.advantage === 'defenders'
-          ? `${nameOf(war.advantage === 'attackers' ? war.attacker : war.defender)} coalition`
+          ? coalitionName(war, war.advantage)
           : war.advantage === 'even' ? 'Even' : 'Awaiting report';
-        information = `<dl class="battle-tooltip"><dt>Attackers</dt><dd>${html(war.attackers.map(nameOf).join(', '))}</dd><dt>Defenders</dt><dd>${html(war.defenders.map(nameOf).join(', '))}</dd><dt>Controls this sector</dt><dd>${html(nameOf(battle.heldBy))}</dd><dt>Battle advantage</dt><dd>${html(advantage)}${war.status === 'paused' ? ' · combat paused' : ''}</dd></dl>`;
+        const members = key => `<dt>${html(coalitionName(war, key))}</dt><dd>${html(war[key].map(nameOf).join(', '))}</dd>`;
+        information = `<dl class="battle-tooltip">${members('attackers')}${members('defenders')}<dt>Controls this sector</dt><dd>${html(nameOf(battle.heldBy))}</dd><dt>Battle advantage</dt><dd>${html(advantage)}${war.status === 'paused' ? ' · combat paused' : ''}</dd></dl>`;
       }
     }
     tip.innerHTML = `<strong>${html(name)}</strong>${name === startingName ? '' : `<span class="subtle">Historical name: ${html(startingName)}</span>`}${information}`;

@@ -2,6 +2,7 @@ import { gameTimeAt } from '../clock.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
 import { sectorNames } from '../battle-places.mjs';
+import * as labels from './war-labels.mjs';
 
 export const byId = id => document.getElementById(id);
 export const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -108,7 +109,11 @@ export const units = value => compact.format(Number(value) || 0);
 export const clamp = (number, lower, upper) => Math.max(lower, Math.min(upper, number));
 export const normalized = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 export const label = value => String(value ?? '').replace(/[-_]/g, ' ').replace(/^./, char => char.toUpperCase());
-export const sideLabel = side => side === 'attackers' ? 'Attacking forces' : 'Defending forces';
+const nationName = id => app.nations.get(id)?.name ?? id;
+export const coalitionName = (war, side) => labels.coalitionName(war, side, nationName);
+export const movementText = war => labels.movementText(war, nationName);
+export const isParticipant = war => Boolean(app.state.nationId) &&
+  [...war.attackers, ...war.defenders].includes(app.state.nationId);
 export const watchSide = (war, id) => ['attackers', 'defenders'].find(side => war[side].includes(id));
 
 export function svg(name, attributes) {
