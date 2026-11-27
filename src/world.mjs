@@ -10,6 +10,7 @@ import { canReadWarIntel, counterIntelligence, finishIntelMission, hasIntelAdvis
 import { archiveWarIntelligence, intelligenceAction, viewIntelligence } from './intel-reports.mjs';
 import { initializeWarBriefings, readWarBriefing, recordWarPresence, viewWarBriefings } from './war-briefings.mjs';
 import { frontOrder, locateLegacyBattle, regionalBattlePlaces } from './battle-places.mjs';
+import { viewWarAdvice } from './features/war-advisor.mjs';
 import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
 import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
 
@@ -362,7 +363,7 @@ function viewWar(world, war, nation) {
   const { power, ratings, forces, casualties, dailyCost, spent, unitLosses, reportedUnitLosses,
     reportedCasualties, recon, weekly, supportActions, supportResults, supportPrecise, engagement, battles, allyCalls, pendingArrivals,
     homeDefenseReviewed, joinedAt, intelDisruptions, initialSectorControl, finalSectorControl, supportAtEntry, coalitionJoined,
-    stances, theater, ...visible } = war;
+    stances, theater, advice, ...visible } = war;
   const own = nation?.id;
   const virtualNow = domesticTime(world, world.lastTick);
   const detail = id => id === own || hasWarRecon(war, nation, id, virtualNow);
@@ -402,6 +403,7 @@ function viewWar(world, war, nation) {
   };
   return {
     ...visible, ...coalitionAidView(world, war, own), advantage, frontMovement,
+    advice: viewWarAdvice(war, nation),
     // For each of the two leaders' countries, the order in which the other side takes its sectors.
     sectorOrder: war.status === 'ended' ? undefined : {
       [war.defender]: frontOrder(world, war.defender, war.attacker),

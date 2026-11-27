@@ -9,3 +9,8 @@ src/map-catalog.generated.mjs
 public/data/geometry/
 public/data/topo/
 *.log
+# Plan files are local working notes and are never uploaded.
+plan.md
+*-plan.md
+*.plan.md
+PLAN*.md

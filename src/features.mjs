@@ -21,6 +21,7 @@ import queues from './features/queues.mjs';
 import dilemmas from './features/dilemmas.mjs';
 import council from './features/council.mjs';
 import espionage from './features/espionage.mjs';
+import warAdvisor from './features/war-advisor.mjs';
 import legacy from './features/legacy.mjs';
 import seasons from './features/seasons.mjs';
 import agenda from './features/agenda.mjs';
@@ -29,8 +30,9 @@ import returnReport from './features/return-report.mjs';
 import crises from './features/crises.mjs';
 import treaties from './features/treaties.mjs';
 
-// Order matters in advance: notifications sees finished queues; the return report comes last so that it sees everything else.
-export const FEATURES = [protection, reputation, queues, dilemmas, council, crises, treaties, espionage, legacy, seasons, agenda, notifications, returnReport];
+// Order matters in advance: the war advisor sees this interval's spy points and treaties; notifications sees finished
+// queues; the return report comes last so that it sees everything else.
+export const FEATURES = [protection, reputation, queues, dilemmas, council, crises, treaties, espionage, warAdvisor, legacy, seasons, agenda, notifications, returnReport];
 
 // Built on first use, because feature modules and the core rules import each other.
 let handlers = null;

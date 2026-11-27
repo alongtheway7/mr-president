@@ -29,3 +29,9 @@ Follow this workflow for every change and release:
    - Preserve the active campaign and Durable Object (`shared-world-v1`); never reset production state unless explicitly instructed.
 6. **Post-deploy verification**
    - Check `/api/health` and `/api/state` on `https://mr-president.example.com/` and confirm the live campaign ID is unchanged.
+
+## Plan files (Required)
+
+- Plan files (`plan.md`, `*-plan.md`, `*.plan.md` and similar design or implementation plans) are working notes. Keep them in a local folder outside this repository.
+- **Never commit or push a plan file to GitHub.** `.gitignore` excludes the usual names. If a plan file ever appears in `git status`, leave it unstaged.
+- **Delete a plan file once everything in it is implemented and deployed.** If only some phases are done, keep the file until the last phase ships.

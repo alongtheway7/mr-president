@@ -919,18 +919,28 @@ function reviewAllyCalls(world, war, now, emit) {
   }
 }
 
+// Joining must not skip the day's warning another player is owed.
+export function joinWaits(world, nation, war, side, now) {
+  return Boolean(nation.owner) && war.requiresPlayerWarning === false && now < war.declaredAt + declarationDelay &&
+    war[otherSide(side)].some(id => world.nations[id]?.owner);
+}
+
+// Why a country cannot enter a war on this side right now, or null.
+export function joinBlocker(world, nation, war, side, now) {
+  if (side !== 'attackers' && side !== 'defenders') return 'Choose the side to support.';
+  if (conflict(world, nation.id)) return 'Your country is already involved in a war.';
+  if (war[side].length >= sideLimit) return 'That coalition is full.';
+  if (nation.occupiedBy) return 'Your country is occupied.';
+  if (joinWaits(world, nation, war, side, now)) {
+    return 'Joining would start combat against another player. Wait until 24 real hours after the declaration to join this side.';
+  }
+  if (!canIntervene(world, nation, war[side], war[otherSide(side)])) return 'You need an alliance on that side or a rival across the front.';
+  return null;
+}
+
 function intervene(world, nation, war, side, now, emit) {
-  if (side !== 'attackers' && side !== 'defenders') fail('Choose the side to support.');
-  if (conflict(world, nation.id)) fail('Your country is already involved in a war.');
-  if (war[side].length >= sideLimit) fail('That coalition is full.');
-  if (nation.occupiedBy) fail('Your country is occupied.');
-  const opponents = side === 'attackers' ? war.defenders : war.attackers;
-  if (nation.owner && war.requiresPlayerWarning === false && now < war.declaredAt + declarationDelay && opponents.some(id => world.nations[id]?.owner)) {
-    fail('Joining would start combat against another player. Wait until 24 real hours after the declaration to join this side.');
-  }
-  if (!canIntervene(world, nation, war[side], opponents)) {
-    fail('You need an alliance on that side or a rival across the front.');
-  }
+  const blocked = joinBlocker(world, nation, war, side, now);
+  if (blocked) fail(blocked);
   war[side].push(nation.id);
   (war.joinedAt ??= {})[nation.id] = now;
   if (side === 'attackers' && !reclaiming(world.nations[war.attacker], world.nations[war.defender])) {
@@ -1001,6 +1011,7 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
   war.result = result;
   war.endedAt = now;
   delete war.peaceOfferedBy;
+  delete war.peaceOfferedAt;
   delete war.peaceTerms;
   delete war.peaceNote;
   if (result === 'peace' && (war.settlement?.count || war.settlement?.clause)) {
@@ -1161,6 +1172,7 @@ function negotiate(world, nation, war, action, now, emit) {
     return;
   }
   war.peaceOfferedBy = nation.id;
+  war.peaceOfferedAt = now;
   war.peaceTerms = terms;
   if (note) {
     war.peaceNote = note;
@@ -1431,7 +1443,7 @@ function buildTheaterSummary(world, war, arms, phase, speed, stances) {
 }
 
 // Daily war spending is a share of income, rising with the size of the military establishment.
-function warExpense(nation, stance) {
+export function warExpense(nation, stance) {
   const basis = economyBasis(nation);
   const military = nation.military ?? 0;
   return Math.round((basis ? basis * (.35 + military * .003) : 8 + military * .22) * stance.cost);
