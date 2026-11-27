@@ -2,6 +2,7 @@
 // and country selection difficulty rating + one-line starting summary.
 import { constitutionOf, ECONOMY_RULES, economyBasis, economyTier, formatDollars, RULES } from '../domestic.mjs';
 import { gameTimeAt } from '../clock.mjs';
+import { programLevel, PROGRAMS } from '../programs.mjs';
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value));
 
@@ -96,10 +97,11 @@ const GUIDED_OBJECTIVES = [
   {
     id: 'guide-research',
     title: 'Launch a research program',
-    description: 'Put your research team to work on an era-appropriate technology in Development.',
+    description: 'Put your research team to work on a technology or national program in Development.',
     tab: 'economy',
     reward: { kind: 'influence', amount: 10 },
-    check: (world, n, st) => Boolean(n.research) || (n.knownTech?.length ?? 0) > st.initialTechCount,
+    check: (world, n, st) => Boolean(n.research) || (n.knownTech?.length ?? 0) > st.initialTechCount ||
+      Object.values(n.programs ?? {}).some(level => level > 0),
   },
   {
     id: 'guide-cabinet',
@@ -234,12 +236,13 @@ function visibleObjectives(world, nation, ctx) {
   const st = stateOf(world, nation);
   const claimed = new Set(st.claimed);
   const year = new Date(gameTimeAt(world, ctx.now)).getUTCFullYear();
-  const hasResearchableTech = RULES.technologies.some(tech => tech.year <= year && !nation.knownTech?.includes(tech.id));
+  const hasResearch = RULES.technologies.some(tech => tech.year <= year && !nation.knownTech?.includes(tech.id)) ||
+    PROGRAMS.some(program => programLevel(nation, program.branch) < program.maxLevel);
   const pool = [];
 
   for (const item of GUIDED_OBJECTIVES) {
     if (claimed.has(item.id)) continue;
-    if (item.id === 'guide-research' && !hasResearchableTech && !nation.research) continue;
+    if (item.id === 'guide-research' && !hasResearch && !nation.research) continue;
     pool.push({ ...item, guided: true });
   }
   for (const item of ONGOING_OBJECTIVES) {

@@ -1,7 +1,8 @@
 // "While you were away": a ledger of what happens to a player's country between visits, turned into a report
 // after a real absence and kept until the player dismisses it. War losses stay in the war briefings.
-import { constitutionOf, ECONOMY_RULES, economyBasis, incomeBreakdown, projectCost, RULES, techCost } from '../domestic.mjs';
+import { constitutionOf, economyBasis, incomeBreakdown, projectCost, projectMaxed, researchCost, RULES } from '../domestic.mjs';
 import { gameTimeAt } from '../clock.mjs';
+import { programLevel, PROGRAMS } from '../programs.mjs';
 import { dilemmaTitle } from './dilemmas.mjs';
 
 export const RETURN_ABSENCE = 30 * 60_000;
@@ -115,12 +116,15 @@ function suggestions(world, nation, ctx) {
     nation.nextElectionAt - ctx.virtualNow < 24 * 7_200_000) add('office', 'Declare your candidacy for the coming election.');
   const free = RULES.projects.filter(project => !nation.projects.some(item => item.id === project.id) &&
     nation.treasury >= projectCost(nation, project) &&
-    !(project.id === 'defense' && (nation.defenseLevel ?? 0) >= ECONOMY_RULES.maxDefenseLevel));
+    !projectMaxed(nation, project));
   if (nation.happiness < 45 && nation.projects.length < 2 && free.some(project => project.id === 'services')) {
     add('economy', 'Fund public services to lift a discontented public.');
   } else if (nation.projects.length < 2 && free.length) add('economy', 'Start a construction project in your free slot.');
-  if (!nation.research && RULES.technologies.some(tech => tech.year <= year && !nation.knownTech.includes(tech.id) &&
-    nation.treasury >= techCost(nation, tech))) add('economy', 'Give your research team a new project.');
+  const researchable = [...RULES.technologies.filter(tech => tech.year <= year && !nation.knownTech.includes(tech.id)),
+    ...PROGRAMS.filter(program => programLevel(nation, program.branch) < program.maxLevel)];
+  if (!nation.research && researchable.some(entry => nation.treasury >= researchCost(nation, entry))) {
+    add('economy', 'Give your research team a new project.');
+  }
   const role = RULES.roles.find(item => !nation.cabinet.some(member => member.role === item.id));
   if (role && nation.influence >= role.cost + 20) add('council', `Appoint a ${role.name} to your cabinet.`);
   if (!Object.values(world.relations).some(pact => pact.status === 'allied' && pact.countries.includes(nation.id))) {

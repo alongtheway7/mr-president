@@ -20,6 +20,8 @@ const run = (world, user, type, fields = {}, at = world.lastTick) =>
 
 function claimed(country = usa) {
   const world = makeWorld(2026, now);
+  // Global crises add boosts of their own. strategic-depth.test.mjs covers them.
+  world.crises.nextAt = Number.MAX_SAFE_INTEGER;
   run(world, alice, 'claim', { country, leader: 'Alice' });
   return { world, nation: world.nations[country] };
 }

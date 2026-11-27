@@ -1,5 +1,6 @@
 // Build and research queues and standing orders on the Development tab.
-import { ECONOMY_RULES, economyBasis, formatDollars, projectCost, RULES, techCost } from '../../domestic.mjs';
+import { ECONOMY_RULES, economyBasis, formatDollars, projectCost, projectMaxed, researchCost, RULES, techCost } from '../../domestic.mjs';
+import { programCommitted, programName, PROGRAMS } from '../../programs.mjs';
 import { QUEUE_RULES } from '../../features/queues.mjs';
 import { app, due, featureState, gameDate, html, sendButton } from '../store.mjs';
 
@@ -37,8 +38,10 @@ function queueCard(kind, title, queue, list, choices, intro) {
 
 function buildChoices(nation, queue) {
   const planned = [...(nation.projects ?? []), ...queue.items].filter(job => job.id === 'defense').length;
-  return RULES.projects
-    .filter(entry => entry.id !== 'defense' || (nation.defenseLevel ?? 0) + planned < ECONOMY_RULES.maxDefenseLevel)
+  const waiting = id => queue.items.filter(item => item.id === id).length;
+  const planningRoom = entry => entry.id === 'defense' ? (nation.defenseLevel ?? 0) + planned < ECONOMY_RULES.maxDefenseLevel
+    : !projectMaxed({ builds: { [entry.id]: (nation.builds?.[entry.id] ?? 0) + waiting(entry.id) } }, entry);
+  return RULES.projects.filter(planningRoom)
     .map(entry => {
       const ahead = entry.repeatable ? 0 : queue.items.filter(item => item.id === entry.id).length;
       const builds = { ...nation.builds, [entry.id]: (nation.builds?.[entry.id] ?? 0) + ahead };
@@ -46,11 +49,20 @@ function buildChoices(nation, queue) {
     });
 }
 
+const currentYear = () => gameDate(Date.now() + app.clockOffset)?.getUTCFullYear();
+const researchList = () => [...RULES.technologies,
+  ...PROGRAMS.map(program => ({ id: program.id, name: programName(program, currentYear()) }))];
+
 function researchChoices(nation, queue) {
-  const year = gameDate(Date.now() + app.clockOffset)?.getUTCFullYear();
+  const year = currentYear();
+  const programs = PROGRAMS.flatMap(program => {
+    const level = programCommitted(nation, program) + queue.items.filter(item => item.id === program.id).length;
+    return level < program.maxLevel
+      ? [option(program.id, `${programName(program, year)} · level ${level + 1} · ${formatDollars(researchCost(nation, program, level))}`)] : [];
+  });
   const taken = new Set([...(nation.knownTech ?? []), nation.research?.id, ...queue.items.map(item => item.id)]);
-  return RULES.technologies.filter(tech => !taken.has(tech.id) && tech.year <= year)
-    .map(tech => option(tech.id, `${tech.name} · ${formatDollars(techCost(nation, tech))}`));
+  return [...RULES.technologies.filter(tech => !taken.has(tech.id) && tech.year <= year)
+    .map(tech => option(tech.id, `${tech.name} · ${formatDollars(techCost(nation, tech))}`)), ...programs];
 }
 
 function orderCard(nation, key, title, description, order, fields = '') {
@@ -92,7 +104,7 @@ function render(nation) {
   return `${state.note ? `<p class="small subtle">${html(state.note)}</p>` : ''}
     ${queueCard('build', 'Construction queue', state.build, RULES.projects, buildChoices(nation, state.build),
       'The next job starts when one of your two crews is free and the treasury covers its price, paid at the start.')}
-    ${queueCard('research', 'Research queue', state.research, RULES.technologies, researchChoices(nation, state.research),
+    ${queueCard('research', 'Research queue', state.research, researchList(), researchChoices(nation, state.research),
       'The next program starts when your research team is free and the treasury covers its price, paid at the start.')}
     ${standingOrders(nation, state.orders)}`;
 }

@@ -1,4 +1,5 @@
 import { boost } from './boosts.mjs';
+import { programLevel } from './programs.mjs';
 // Counts represent formations committed to the game campaign, not national inventories.
 import materialHistory from '../public/data/military-material.json' with { type: 'json' };
 import partyHistory from '../public/data/ruling-parties.json' with { type: 'json' };
@@ -84,7 +85,8 @@ export function combatPower(nation) {
   const base = nation.militaryPool
     ? Math.max(5, 5 + 35 * Math.log10(Math.max(1, effectiveForceSize(nation) / 200))) * (0.5 + 0.5 * militaryAvailability(nation))
     : (15 + (nation.military ?? 0)) * militaryAvailability(nation);
-  return base * (0.8 + (nation.techLevel ?? 0) / 250) * (1 + 0.04 * (nation.defenseLevel ?? 0)) * defense * (1 + boost(nation, 'combat'));
+  return base * (0.8 + (nation.techLevel ?? 0) / 250) * (1 + 0.04 * (nation.defenseLevel ?? 0))
+    * (1 + 0.02 * programLevel(nation, 'military')) * defense * (1 + boost(nation, 'combat'));
 }
 
 export function restoreMilitary(nation, share) {

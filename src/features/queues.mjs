@@ -3,8 +3,9 @@
 //
 // nation.queue = { build: [item], research: [item], orders, running, seq, note }, items are { key, id, at }.
 // world.players[userId].works counts the jobs a player has completed; it unlocks queue slots.
-import { advanceDomestic, civicModifiers, constitutionOf, domesticAction, ECONOMY_RULES, economyBasis,
-  formatDollars, incomeBreakdown, projectCost, RULES, techCost } from '../domestic.mjs';
+import { advanceDomestic, constitutionOf, domesticAction, ECONOMY_RULES, economyBasis,
+  formatDollars, incomeBreakdown, projectCost, projectMaxed, researchCost, researchDuration, researchEntry, RULES } from '../domestic.mjs';
+import { programCommitted, programLevel, programName } from '../programs.mjs';
 import { boost } from '../boosts.mjs';
 import { DEFAULT_SPEED } from '../clock.mjs';
 
@@ -31,12 +32,15 @@ export const ORDER_DEFAULTS = {
 };
 
 const project = id => RULES.projects.find(entry => entry.id === id);
-const technology = id => RULES.technologies.find(entry => entry.id === id);
-const entryFor = (kind, id) => kind === 'build' ? project(id) : technology(id);
+const entryFor = (kind, id) => kind === 'build' ? project(id) : researchEntry(id);
+const nameOf = (kind, id, year) => {
+  const entry = entryFor(kind, id);
+  return entry?.eras ? programName(entry, year) : entry?.name ?? id;
+};
 const orderOf = (n, name) => ({ ...ORDER_DEFAULTS[name], ...n.queue?.orders?.[name] });
 const emptyQueue = () => ({ build: [], research: [], orders: {}, running: { build: [], research: [] }, seq: 0, note: null });
 const yearAt = (world, at) => new Date(Date.UTC(world.startYear, 0, 1) + (at - world.startedAt) * DEFAULT_SPEED).getUTCFullYear();
-const priceOf = (n, kind, id) => kind === 'build' ? projectCost(n, project(id)) : techCost(n, technology(id));
+const priceOf = (n, kind, id) => kind === 'build' ? projectCost(n, project(id)) : researchCost(n, researchEntry(id));
 const reserveOf = (n, order) => Math.round(economyBasis(n) * order.reserve);
 const netOf = (n, world) => incomeBreakdown(n, world).net;
 
@@ -60,20 +64,25 @@ export function queueCapacity(world, n, kind) {
 function blocker(world, n, kind, id, at) {
   if (!entryFor(kind, id)) return { drop: 'it is no longer available' };
   if (kind === 'build') {
-    if (id === 'defense' && (n.defenseLevel ?? 0) >= ECONOMY_RULES.maxDefenseLevel) return { drop: 'defense readiness is at its highest level' };
+    if (projectMaxed(n, project(id))) return { drop: `${project(id).name.toLowerCase()} is at its highest level` };
     const running = n.projects.find(entry => entry.id === id);
     return running ? { wait: 'running', until: running.endsAt } : null;
   }
+  const entry = researchEntry(id);
+  if (entry.branch) {
+    if (programLevel(n, entry.branch) >= entry.maxLevel) return { drop: 'the national program is at its highest level' };
+    return n.research?.id === id ? { wait: 'running', until: n.research.endsAt } : null;
+  }
   if (n.knownTech.includes(id)) return { drop: 'the technology is already known' };
   if (n.research?.id === id) return { drop: 'it is already being researched' };
-  return technology(id).year > yearAt(world, at) ? { wait: 'year', year: technology(id).year } : null;
+  return entry.year > yearAt(world, at) ? { wait: 'year', year: entry.year } : null;
 }
 
 function dropImpossible(world, n, at) {
   for (const kind of KINDS) {
     n.queue[kind] = n.queue[kind].filter(item => {
       const reason = blocker(world, n, kind, item.id, at)?.drop;
-      if (reason) n.queue.note = { text: `Removed ${entryFor(kind, item.id)?.name ?? item.id} from the queue: ${reason}.`, at };
+      if (reason) n.queue.note = { text: `Removed ${nameOf(kind, item.id, yearAt(world, at))} from the queue: ${reason}.`, at };
       return !reason;
     });
   }
@@ -145,7 +154,7 @@ function startJobs(world, n, free, to, emit, busy = {}) {
       domesticAction(n, world, action, job.at, emit);
     } catch (error) {
       // A refusal here must never stop the world clock. Show it instead.
-      n.queue.note = { text: `${entryFor(job.kind, job.id).name} could not start: ${error.message}`, at: to };
+      n.queue.note = { text: `${nameOf(job.kind, job.id, yearAt(world, to))} could not start: ${error.message}`, at: to };
       return;
     }
     if (job.item) n.queue[job.kind] = n.queue[job.kind].filter(item => item !== job.item);
@@ -223,13 +232,20 @@ const actions = {
     if (waiting.length >= capacity) {
       throw new Error(`The ${kind === 'build' ? 'construction' : 'research'} queue is full (${capacity} waiting slots).`);
     }
-    if (kind === 'research') {
+    if (kind === 'research' && entry.branch) {
+      // A national program may be lined up several times, one level each.
+      if (programCommitted(n, entry) + waiting.filter(item => item.id === id).length >= entry.maxLevel) {
+        throw new Error('That national program cannot be raised any further.');
+      }
+    } else if (kind === 'research') {
       if (n.knownTech.includes(id)) throw new Error('This technology is already available in your country.');
       if (n.research?.id === id || waiting.some(item => item.id === id)) throw new Error('That technology is already lined up.');
       if (entry.year > yearAt(world, ctx.virtualNow)) throw new Error(`This technology becomes available in ${entry.year}.`);
     } else if (id === 'defense') {
       const planned = (n.defenseLevel ?? 0) + [...n.projects, ...waiting].filter(job => job.id === id).length;
       if (planned >= ECONOMY_RULES.maxDefenseLevel) throw new Error('Defense readiness cannot be raised any further.');
+    } else if (entry.maxLevel && (n.builds?.[id] ?? 0) + waiting.filter(item => item.id === id).length >= entry.maxLevel) {
+      throw new Error(`${entry.name} cannot be raised any further.`);
     }
     const queue = n.queue ??= emptyQueue();
     queue.note = null;
@@ -309,12 +325,10 @@ function moneyWait(world, n, need, ctx, text) {
   return at === null ? { text: `${text}. Upkeep currently takes all income`, stuck: true } : { text, at };
 }
 
-function jobDuration(n, kind, id) {
-  const minister = role => n.cabinet.some(member => member.role === role) ? 0.75 : 1;
-  const speed = kind === 'build'
-    ? (id === 'defense' ? minister('defense') : 1) * (1 - boost(n, 'build'))
-    : minister('science') * civicModifiers(n).researchSpeed * (1 - boost(n, 'research'));
-  return entryFor(kind, id).days * speed * GAME_DAY;
+function jobDuration(n, kind, id, level) {
+  if (kind === 'research') return researchDuration(n, researchEntry(id), level) * GAME_DAY;
+  const minister = id === 'defense' && n.cabinet.some(member => member.role === 'defense') ? 0.75 : 1;
+  return project(id).days * minister * (1 - boost(n, 'build')) * GAME_DAY;
 }
 
 function queueView(world, n, kind, ctx) {
@@ -322,25 +336,34 @@ function queueView(world, n, kind, ctx) {
   const rule = QUEUE_RULES[kind];
   const done = (world.players[n.owner]?.queueWorks ?? seedWorks(n))[kind];
   const builds = { ...n.builds };
+  const levels = { ...n.programs };
+  const current = n.research && researchEntry(n.research.id);
+  if (current?.branch) levels[current.branch] = (levels[current.branch] ?? 0) + 1;
   let saving = null;
   let duration = 0;
   const items = waiting.map(({ key, id }) => {
     const entry = entryFor(kind, id);
     if (!entry) return { key, id, cost: 0, status: { text: 'No longer available. It will be removed' } };
-    // Later copies of a permanent project cost more, so price each one after those ahead of it.
-    const cost = priceOf({ ...n, builds }, kind, id);
+    // Later copies of a permanent project or program cost more, so price each one after those ahead of it.
+    const level = entry.branch ? levels[entry.branch] ?? 0 : 0;
+    const cost = kind === 'build' ? priceOf({ ...n, builds }, kind, id) : researchCost(n, entry, level);
+    const price = kind === 'build' ? priceOf(n, kind, id) : cost;
     if (kind === 'build' && !entry.repeatable) builds[id] = (builds[id] ?? 0) + 1;
-    duration += jobDuration(n, kind, id);
+    if (entry.branch) levels[entry.branch] = level + 1;
+    duration += jobDuration(n, kind, id, level);
     const blocked = blocker(world, n, kind, id, ctx.virtualNow);
     let status;
     if (blocked?.drop) status = { text: `Will be removed: ${blocked.drop}` };
-    else if (blocked?.wait === 'running') status = { text: 'Waiting: this project is already under construction', at: ctx.toReal(blocked.until) };
+    else if (blocked?.wait === 'running') {
+      const text = kind === 'build' ? 'Waiting: this project is already under construction' : 'Waiting for the current level to finish';
+      status = { text, at: ctx.toReal(blocked.until) };
+    }
     else if (blocked?.wait === 'year') status = { text: `Waiting until ${blocked.year}` };
     else if (saving) status = { text: `Waiting behind ${saving}, which is saving up` };
-    else if (n.treasury < priceOf(n, kind, id)) {
-      const funds = moneyWait(world, n, priceOf(n, kind, id), ctx, 'Waiting for funds');
+    else if (n.treasury < price) {
+      const funds = moneyWait(world, n, price, ctx, 'Waiting for funds');
       const slot = slotWait(n, kind, ctx);
-      if (!funds.stuck) saving = entry.name;
+      if (!funds.stuck) saving = nameOf(kind, id, yearAt(world, ctx.virtualNow));
       status = !funds.stuck && slot?.at >= funds.at ? slot : funds;
     } else status = slotWait(n, kind, ctx) ?? { text: 'Starts at the next update' };
     return { key, id, cost, status };

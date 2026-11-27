@@ -21,7 +21,7 @@ const HISTORICAL_PROFILE_VERSION = 1;
 const BELIEF_PROFILE_VERSION = 1;
 const BALANCE_VERSION = 1;
 const referenceFields = ['historicalName', 'historicalAuthority', 'startingName', 'startingAuthority', 'isoA3', 'centroid', 'verified', 'historicalNotes', 'historicalLeader', 'historicalEvidence'];
-const publicFields = ['id', 'name', ...referenceFields, 'leader', 'leaderTitle', 'government', 'democratic', 'economy', 'religion', 'religionPolicy', 'party', 'population', 'military', 'techLevel', 'happiness', 'approval', 'beliefs', 'occupiedBy', 'puppetOf', 'territoryHoldings', 'legislature', 'court', 'knownTech'];
+const publicFields = ['id', 'name', ...referenceFields, 'leader', 'leaderTitle', 'government', 'democratic', 'economy', 'religion', 'religionPolicy', 'party', 'population', 'military', 'techLevel', 'happiness', 'approval', 'beliefs', 'occupiedBy', 'puppetOf', 'territoryHoldings', 'legislature', 'court', 'knownTech', 'doctrine'];
 const livePublicFields = publicFields.filter(key => !referenceFields.includes(key));
 
 export class ActionError extends Error {

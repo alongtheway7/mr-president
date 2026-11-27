@@ -35,7 +35,13 @@ test('global crises: strain, alliance bloc contributions, containment rewards, a
   const pair = [us.id, uk.id].sort().join('|');
   world.relations[pair] = { countries: [us.id, uk.id].sort(), status: 'allied', since: start };
 
-  // Advance 1 minute to trigger the first crisis.
+  // A new world has a quiet period before its first crisis.
+  advanceWorld(world, start + 30_000);
+  assert.equal(world.crises.active, null);
+  assert.equal(world.crises.nextAt, start + CRISES.firstDelayMs);
+
+  // Bring the first crisis forward, then advance to trigger it.
+  world.crises.nextAt = start;
   advanceWorld(world, start + 60_000);
   assert.ok(world.crises.active, 'first global crisis should start');
   assert.ok(boost(us, 'income') < 0, 'active crisis applies global income strain');

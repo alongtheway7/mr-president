@@ -618,7 +618,7 @@ document.addEventListener('submit', async event => {
   const messages = {
     init: 'The world is open.', reset: 'The world has been reset.', setSpeed: 'Game speed updated.',
     announce: 'Announcement published.', rename: 'Nation renamed.', research: 'Research started.',
-    invest: 'Construction started.', ...featureMessages(),
+    invest: 'Construction started.', setNationalDoctrine: 'National doctrine adopted.', ...featureMessages(),
   };
   await act(action, fieldValues(form), messages[action] || 'Decision recorded.');
 });

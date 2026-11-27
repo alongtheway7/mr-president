@@ -1,7 +1,8 @@
 import { TECHNOLOGIES } from './profiles.mjs';
 import { INTELLIGENCE, spyPoints, spyRate } from './intelligence.mjs';
 import { expandMilitaryPool, hasPort, restoreMilitary } from './battle-units.mjs';
-import { boost } from './boosts.mjs';
+import { boost, setBoost } from './boosts.mjs';
+import { DOCTRINE_RULES, doctrineFor, PROGRAM_RULES, programDays, programFor, programLevel, programName } from './programs.mjs';
 
 const DAY = 86_400_000;
 const SPEED = 12;
@@ -99,6 +100,13 @@ export const CRISIS_HOURS = {
 };
 export const crisisDays = key => CRISIS_HOURS[key] * 3_600_000 / REAL_GAME_DAY;
 
+// What each completed level of a permanent project or program is worth, beyond its immediate effect.
+export const DEVELOPMENT_RULES = {
+  researchPerSchool: 0.02,
+  unrestPerStability: 0.03,
+  influencePerSociety: 0.08,
+};
+
 // The starting income anchors prices. Growth after that makes everything relatively more affordable.
 export function economyBasis(n) {
   return Number(n?.economyBasis ?? n?.income) || 0;
@@ -111,6 +119,33 @@ export function projectCost(n, project) {
 
 export function techCost(n, tech) {
   return Math.round(economyBasis(n) * tech.cost / ECONOMY_RULES.techCostPerDay);
+}
+
+// The research team works on historical technologies and on repeatable national programs.
+export const researchEntry = id => catalogItem(TECHNOLOGIES, id) ?? programFor(id);
+
+export function researchCost(n, entry, level = programLevel(n, entry.branch)) {
+  return entry.branch
+    ? Math.round(economyBasis(n) * entry.incomeDays * PROGRAM_RULES.costGrowth ** level)
+    : techCost(n, entry);
+}
+
+// Game days a job takes if started now, with ministers, civic priorities, boosts and schooling.
+export function researchDuration(n, entry, level = programLevel(n, entry.branch)) {
+  const speed = (hasRole(n, 'science') ? 0.75 : 1) * civicModifiers(n).researchSpeed * (1 - boost(n, 'research'))
+    / (1 + DEVELOPMENT_RULES.researchPerSchool * developmentLevel(n, 'schools'));
+  return (entry.branch ? programDays(level) : entry.days) * speed;
+}
+
+// Completed levels of a permanent project. Work still under construction does not count.
+export function developmentLevel(n, id) {
+  return Math.max(0, (n?.builds?.[id] ?? 0) - (n?.projects ?? []).filter(project => project.id === id).length);
+}
+
+// Whether no further level of this project can be started.
+export function projectMaxed(n, project) {
+  if (project.id === 'defense') return (n.defenseLevel ?? 0) >= ECONOMY_RULES.maxDefenseLevel;
+  return Boolean(project.maxLevel) && (n.builds?.[project.id] ?? 0) >= project.maxLevel;
 }
 
 export const CIVIC_PRIORITIES = Object.freeze({
@@ -143,7 +178,8 @@ export const RULES = {
     { id: 'infrastructure', name: 'Infrastructure', incomeDays: 4, days: 5, description: 'Permanently adds 6% to base daily income.' },
     { id: 'defense', name: 'Defense readiness', incomeDays: 3.5, days: 5, description: 'Raises force quality by 4% (10 levels) and restores some lost units. Adds army upkeep.' },
     { id: 'factory', name: 'Military factory', incomeDays: 8, days: 4, description: 'Builds a military factory, increasing force replenishment speed by 5% (up to 400% max boost).' },
-    { id: 'schools', name: 'Schools and libraries', incomeDays: 2.5, days: 4, description: 'Improves happiness and the national technology score.' },
+    { id: 'schools', name: 'Schools and libraries', incomeDays: 2.5, days: 4, description: 'Improves happiness and the national technology score. Each completed level speeds research by 2%.' },
+    { id: 'institutions', name: 'Civic institutions', incomeDays: 3, days: 4, maxLevel: 10, description: 'Raises the happiness and approval baselines by 1 and slows unrest by 3% per level, up to 10 levels.' },
   ],
   policies: [
     { id: 'relief', name: 'Household Relief Act', description: 'Raises happiness and approval while in force. Daily income −3%. Replaces the revenue act.', popular: true },
@@ -397,6 +433,7 @@ export function moodBaseline(n, world) {
     if (effect) add(catalogItem(RULES.policies, id).name, effect.happiness, effect.approval);
   }
   if (n.cabinet && hasRole(n, 'chief')) add('Chief of Staff', 0, 3);
+  add('Civic institutions', developmentLevel(n, 'institutions'));
   const war = world?.wars?.find(entry => entry.status !== 'ended' && (entry.attackers?.includes(n.id) || entry.defenders?.includes(n.id)));
   if (war) {
     const offensive = war.attackers.includes(n.id);
@@ -427,7 +464,8 @@ function influenceRate(n, now, world) {
   const majority = n.party === n.chamberParty && n.legislatureSupport >= 50 ? 0.28 : 0;
   const civicBonus = n.beliefs ? civicModifiers(n).influenceBonus : 0;
   const garrisonUpkeep = occupiedCount(n, world) * 0.35;
-  const raw = (0.45 + 4.2 * (happiness / 100) ** 1.7 + majority + (hasRole(n, 'chief') ? 0.35 : 0) + civicBonus) *
+  const welfare = DEVELOPMENT_RULES.influencePerSociety * programLevel(n, 'society');
+  const raw = (0.45 + 4.2 * (happiness / 100) ** 1.7 + majority + (hasRole(n, 'chief') ? 0.35 : 0) + civicBonus + welfare) *
     (0.45 + 0.55 * experience) - garrisonUpkeep + boost(n, 'influence');
   return Math.max(0.1, raw);
 }
@@ -471,6 +509,14 @@ function grantTechnology(n, tech, world, now) {
   if (tech.kind === 'government') n.legislatureSupport = clamp(n.legislatureSupport + 5);
 }
 
+function grantProgram(n, program) {
+  const level = programLevel(n, program.branch);
+  if (level >= program.maxLevel) return;
+  n.programs = { ...n.programs, [program.branch]: level + 1 };
+  n.techLevel = clamp(n.techLevel + PROGRAM_RULES.techGain);
+  if (program.branch === 'economy') n.income += Math.round(n.income * 0.03);
+}
+
 function accrue(n, world, from, to) {
   if (to <= from) return;
   const days = (to - from) / REAL_GAME_DAY;
@@ -491,7 +537,9 @@ function passiveProgress(n, world, from, to, emit) {
     accrue(n, world, cursor, when);
     cursor = when;
     if (job === n.research) {
-      grantTechnology(n, catalogItem(TECHNOLOGIES, job.id), world, when);
+      const program = programFor(job.id);
+      if (program) grantProgram(n, program);
+      else grantTechnology(n, catalogItem(TECHNOLOGIES, job.id), world, when);
       n.research = null;
       emit('research', `${n.name} completed ${job.name} research.`);
     } else {
@@ -590,7 +638,9 @@ function advanceCrisis(n, world, now, days, emit) {
   const civic = civicModifiers(n);
   const unrestThreshold = constitution.eliteRisk ? 35 : 27;
   const regimeFactor = constitution.eliteRisk ? 1.35 : 1;
-  if (n.happiness < unrestThreshold) n.unrestDays += days * civic.unrestFactor * regimeFactor;
+  const stability = 1 + DEVELOPMENT_RULES.unrestPerStability *
+    (developmentLevel(n, 'institutions') + programLevel(n, 'society'));
+  if (n.happiness < unrestThreshold) n.unrestDays += days * civic.unrestFactor * regimeFactor / stability;
   else n.unrestDays = Math.max(0, n.unrestDays - days * 2);
 
   if (n.unrestDays >= 12) {
@@ -807,8 +857,7 @@ function aiProject(n, now) {
   if (now < n.nextAiProjectAt || n.projects.length) return;
   const seed = hash(`${n.id}:${Math.floor(now / (10 * REAL_GAME_DAY))}`);
   const project = n.happiness < 53 ? RULES.projects[0] : RULES.projects[seed % RULES.projects.length];
-  const maxed = project.id === 'defense' && (n.defenseLevel ?? 0) >= ECONOMY_RULES.maxDefenseLevel;
-  if (!maxed && n.treasury >= projectCost(n, project) * 2) queueProject(n, project, now);
+  if (!projectMaxed(n, project) && n.treasury >= projectCost(n, project) * 2) queueProject(n, project, now);
   n.nextAiProjectAt = now + (17 + seed % 15) * REAL_GAME_DAY;
 }
 
@@ -898,21 +947,39 @@ export function domesticAction(n, world, action, now, emit = noNews) {
       if (!project) throw new Error('Choose a project.');
       if (n.projects.length >= 2) throw new Error('Finish one of your two current projects first.');
       if (n.projects.some(item => item.id === project.id)) throw new Error('That project is already under construction.');
-      if (project.id === 'defense' && (n.defenseLevel ?? 0) >= ECONOMY_RULES.maxDefenseLevel) throw new Error('Defense readiness is already at its highest level.');
+      if (projectMaxed(n, project)) throw new Error(`${project.name} is already at its highest level.`);
       const cost = projectCost(n, project);
       if (n.treasury < cost) throw new Error(`You need ${formatDollars(cost)} in the treasury to start construction.`);
       queueProject(n, project, now);
       break;
     }
     case 'research': {
-      const tech = catalogItem(TECHNOLOGIES, action.tech);
-      if (!tech) throw new Error('Choose a technology to research.');
+      const entry = researchEntry(action.tech);
+      if (!entry) throw new Error('Choose a technology or national program to research.');
       if (n.research) throw new Error('Your research team already has a project.');
-      if (tech.year > gameYear(world, now)) throw new Error(`This technology becomes available in ${tech.year}.`);
-      if (n.knownTech.includes(tech.id)) throw new Error('This technology is already available in your country.');
-      payTreasury(n, techCost(n, tech));
-      const speed = (hasRole(n, 'science') ? 0.75 : 1) * civicModifiers(n).researchSpeed * (1 - boost(n, 'research'));
-      n.research = { id: tech.id, name: tech.name, endsAt: now + tech.days * speed * REAL_GAME_DAY };
+      const year = gameYear(world, now);
+      if (entry.branch) {
+        if (programLevel(n, entry.branch) >= entry.maxLevel) throw new Error('This national program is already at its highest level.');
+      } else {
+        if (entry.year > year) throw new Error(`This technology becomes available in ${entry.year}.`);
+        if (n.knownTech.includes(entry.id)) throw new Error('This technology is already available in your country.');
+      }
+      payTreasury(n, researchCost(n, entry));
+      const name = entry.branch ? programName(entry, year) : entry.name;
+      n.research = { id: entry.id, name, endsAt: now + researchDuration(n, entry) * REAL_GAME_DAY };
+      break;
+    }
+    case 'setNationalDoctrine': {
+      const doctrine = doctrineFor(action.doctrine);
+      if (!doctrine) throw new Error('Choose a national doctrine.');
+      if (n.doctrine === doctrine.id) throw new Error('Your country already follows that doctrine.');
+      if (programLevel(n, doctrine.branch) < DOCTRINE_RULES.programLevels) {
+        throw new Error(`Complete ${DOCTRINE_RULES.programLevels} levels of the ${doctrine.branch} program first.`);
+      }
+      payInfluence(n, DOCTRINE_RULES.cost);
+      n.doctrine = doctrine.id;
+      setBoost(n, 'doctrine', doctrine.boost, { label: doctrine.name });
+      emit('reform', `${n.name} adopted a new national doctrine: ${doctrine.name}.`);
       break;
     }
     case 'hire': {

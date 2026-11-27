@@ -12,6 +12,7 @@ const DAY = 86_400_000;
 export const CRISES = {
   cycleMs: 14 * DAY,
   activeMs: 5 * DAY,
+  firstDelayMs: 14 * DAY, // quiet time before a world's first crisis
   rewardMs: 5 * DAY,
   aftermathMs: 3 * DAY,
   maxContributions: 3,
@@ -165,7 +166,7 @@ function resolveCrisis(world, now, emit) {
       setBoost(nation, 'crisisReward', def.reward, { until: rewardUntil, label: def.rewardLabel });
       if (winningMembers.has(id)) {
         setBoost(nation, 'crisisBloc', def.blocReward, { until: rewardUntil, label: def.blocLabel });
-        nation.influence = Math.min(100, (nation.influence ?? 0) + CRISES.blocBonusInfluence);
+        nation.influence = Math.min(1000, (nation.influence ?? 0) + CRISES.blocBonusInfluence);
       }
     }
     const blocNote = winningBloc
@@ -248,7 +249,7 @@ export default {
     world.crises = {
       sequence: 0,
       active: null,
-      nextAt: now,
+      nextAt: now + CRISES.firstDelayMs,
       history: [],
     };
     return true;

@@ -1,4 +1,7 @@
-import { advisor, CIVIC_PRIORITIES, civicModifiers, constitutionOf, ECONOMY_RULES, formatDollars as treasury, incomeBreakdown, projectCost, religionPolicyLabel, RULES, techCost } from '../domestic.mjs';
+import { advisor, CIVIC_PRIORITIES, civicModifiers, constitutionOf, DEVELOPMENT_RULES, developmentLevel, ECONOMY_RULES,
+  formatDollars as treasury, incomeBreakdown, projectCost, projectMaxed, religionPolicyLabel, researchCost, researchDuration,
+  RULES, techCost } from '../domestic.mjs';
+import { BRANCHES, DOCTRINE_RULES, doctrineFor, NATIONAL_DOCTRINES, programLevel, programName, PROGRAMS } from '../programs.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { GAME_SPEEDS } from '../clock.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
@@ -159,6 +162,7 @@ export function renderBrief(country, feature, own) {
     ['Starting officeholder', country.startingOffice ? null : country.historicalLeader],
     ['Government', country.government], ['Legislature', country.legislature], ['Court', country.court], ['Economy', country.economy],
     ['Party', country.party],
+    ['National doctrine', doctrineFor(country.doctrine)?.name],
     ['Population at start', population ? `${units(population.value)} · ${population.kind}` : 'Historical estimate unavailable'],
     ['Starting authority', country.startingAuthority],
     ['Atlas reference authority', !country.startingName && country.historicalAuthority !== historicalName ? country.historicalAuthority : null],
@@ -311,33 +315,81 @@ export function renderCouncil(nation) {
     }).join('')}`;
 }
 
-export function renderEconomy(nation) {
+function renderDevelopment(nation) {
+  const learning = developmentLevel(nation, 'schools') * DEVELOPMENT_RULES.researchPerSchool;
+  const stability = developmentLevel(nation, 'institutions');
+  const factories = nation.factories ?? 0;
+  return `<section class="card"><h3>National development</h3>
+    <p class="small subtle">Each completed project adds a lasting level, and each level costs 15% more than the one before.</p>
+    ${briefingRows([
+      [`Economy · Infrastructure level ${amount(developmentLevel(nation, 'infrastructure'))}`, 'Each level added 6% to base income'],
+      [`Manpower · Military factories ${amount(factories)}`, `+${Math.min(400, factories * 5)}% force replenishment`],
+      [`Learning · Schools level ${amount(developmentLevel(nation, 'schools'))}`, `+${Math.round(learning * 100)}% research speed`],
+      [`Stability · Civic institutions level ${amount(stability)}`, `+${amount(stability)} happiness and approval baselines`],
+    ])}</section>`;
+}
+
+function renderResearch(nation, year) {
   const known = new Set(nation.knownTech ?? []);
+  const research = (id, cost) => sendButton(`Research · ${treasury(cost)}`, 'research', { tech: id }, '', Boolean(nation.research) || nation.treasury < cost);
+  const branch = ({ id, name, kinds }) => {
+    const program = PROGRAMS.find(entry => entry.branch === id);
+    const level = programLevel(nation, id);
+    const full = level >= program.maxLevel;
+    return `<h4>${name} branch</h4>
+      <div class="card"><div class="card-title"><h3>${html(programName(program, year))}</h3><span class="small subtle">Level ${level} / ${program.maxLevel}</span></div>
+        <p class="subtle">Repeatable national program. Each level gives ${html(program.effect)}.${full ? '' : ` The next takes ${formatGameDuration(researchDuration(nation, program))}.`}</p>
+        ${full ? '<p class="positive small">Complete</p>' : research(program.id, researchCost(nation, program))}</div>
+      ${RULES.technologies.filter(tech => kinds.includes(tech.kind)).map(tech => {
+        if (known.has(tech.id)) return `<div class="card-title"><p>${html(tech.name)}</p><span class="positive small">Known</span></div>`;
+        if (tech.year > year) return `<div class="card-title"><p>${html(tech.name)}</p><span class="small subtle">${tech.year}</span></div>`;
+        return `<div class="card"><h3>${html(tech.name)}</h3><p class="subtle">${html(tech.description)} ${formatGameDuration(researchDuration(nation, tech))}.</p>
+          ${research(tech.id, techCost(nation, tech))}</div>`;
+      }).join('')}`;
+  };
+  return `<section class="card"><h3>Research</h3>
+    ${nation.research ? `<p>Researching ${html(nation.research.name)} · ${due(nation.research.endsAt)}</p>` : '<p class="subtle">Choose a technology or a national program.</p>'}
+    ${BRANCHES.map(branch).join('')}
+  </section>`;
+}
+
+function renderDoctrine(nation) {
+  const adopted = doctrineFor(nation.doctrine);
+  const intro = adopted ? `Yours is <strong>${html(adopted.name)}</strong>.`
+    : `Reach level ${DOCTRINE_RULES.programLevels} in a branch program to choose one.`;
+  return `<section class="card"><h3>National doctrine</h3>
+    <p class="small subtle">A country follows one doctrine at a time. ${intro} Adopting or changing it costs ${DOCTRINE_RULES.cost} influence.</p>
+    ${NATIONAL_DOCTRINES.map(doctrine => {
+      const level = programLevel(nation, doctrine.branch);
+      const current = nation.doctrine === doctrine.id;
+      const choice = current ? '' : level < DOCTRINE_RULES.programLevels
+        ? `<p class="small subtle">Needs ${doctrine.branch} program level ${DOCTRINE_RULES.programLevels} (now ${level}).</p>`
+        : sendButton(`Adopt · ${DOCTRINE_RULES.cost} influence`, 'setNationalDoctrine', { doctrine: doctrine.id }, '', nation.influence < DOCTRINE_RULES.cost);
+      return `<div class="card"><div class="card-title"><h3>${html(doctrine.name)}</h3>${current ? '<span class="positive small">Adopted</span>' : ''}</div>
+        <p>${html(doctrine.effect)}.</p>${choice}</div>`;
+    }).join('')}
+  </section>`;
+}
+
+export function renderEconomy(nation) {
   const year = gameDate(Date.now() + app.clockOffset)?.getUTCFullYear();
   const breakdown = nation.incomeBreakdown ?? incomeBreakdown(nation);
   const infraGain = Math.round((nation.income ?? 0) * 0.06);
-  const maxed = project => project.id === 'defense' && (nation.defenseLevel ?? 0) >= ECONOMY_RULES.maxDefenseLevel;
   return `<div class="nation-head"><p class="eyebrow">${html(nation.name)}</p><h2>Development</h2></div>
     <div class="metric-grid">${metric('Treasury', treasury(nation.treasury), 'devTreasury')}${metric('Net daily income', treasury(breakdown.net ?? breakdown.effective), 'devEffectiveIncome')}</div>
     ${renderIncomeBreakdownDetails(nation)}
     <section class="card"><h3>Construction</h3>
       ${nation.projects.length ? nation.projects.map(project => `<p>${html(project.name)} · ${due(project.endsAt)}</p>`).join('') : '<p class="subtle">No projects under construction.</p>'}
       <form class="form" data-action="invest">
-        <label>Project<select name="project">${RULES.projects.map(project => `<option value="${project.id}"${maxed(project) ? ' disabled' : ''}>${html(project.name)} · ${maxed(project) ? 'highest level' : treasury(projectCost(nation, project))}</option>`).join('')}</select></label>
+        <label>Project<select name="project">${RULES.projects.map(project => `<option value="${project.id}"${projectMaxed(nation, project) ? ' disabled' : ''}>${html(project.name)} · ${projectMaxed(nation, project) ? 'highest level' : treasury(projectCost(nation, project))}</option>`).join('')}</select></label>
         <p id="project-description" class="subtle">${html(RULES.projects[0].description)} ${formatGameDuration(RULES.projects[0].days)}.</p>
         <p class="small subtle">Infrastructure adds +${treasury(infraGain)} base daily income. Each permanent project costs 15% more than your previous one of the same kind.</p>
         <div class="actions"><button type="submit" class="button primary">Start construction</button></div>
       </form>
     </section>
-    <section class="card"><h3>Research</h3>
-      ${nation.research ? `<p>Researching ${html(nation.research.name)} · ${due(nation.research.endsAt)}</p>` : '<p class="subtle">Choose a technology your era can support.</p>'}
-      ${RULES.technologies.map(tech => {
-        if (known.has(tech.id)) return `<div class="card-title"><p>${html(tech.name)}</p><span class="positive small">Known</span></div>`;
-        if (tech.year > year) return `<div class="card-title"><p>${html(tech.name)}</p><span class="small subtle">${tech.year}</span></div>`;
-        return `<div class="card"><h3>${html(tech.name)}</h3><p class="subtle">${html(tech.description)} ${formatGameDuration(tech.days)}.</p>
-          ${sendButton(`Research · ${treasury(techCost(nation, tech))}`, 'research', { tech: tech.id }, '', Boolean(nation.research) || nation.treasury < techCost(nation, tech))}</div>`;
-      }).join('')}
-    </section>`;
+    ${renderDevelopment(nation)}
+    ${renderResearch(nation, year)}
+    ${renderDoctrine(nation)}`;
 }
 
 export function renderAdmin() {

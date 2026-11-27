@@ -25,5 +25,6 @@ This folder is ready to open in Google Antigravity in Local mode. Mr. President 
 - `src/live-protocol.mjs` and `src/ui/live.mjs` deliver state changes over the `/api/live` WebSocket as hashed parts. `/api/state` polling remains the fallback.
 - `src/features.mjs` registers the idle-loop, legacy, season, espionage, protection, and World Council systems in `src/features/`; their screens are in `src/ui/features/`.
 - `src/world.mjs`, `src/domestic.mjs`, and `src/diplomacy.mjs` own game state and actions.
+- `src/programs.mjs` defines the research branches, repeatable national programs and national doctrines. Their rules run in `src/domestic.mjs`.
 - `src/client.mjs`, `public/index.html`, and `public/style.css` own the browser interface.
 - `src/profiles.mjs` and the historical data modules provide dated starting conditions. Keep measured records distinct from game estimates.
