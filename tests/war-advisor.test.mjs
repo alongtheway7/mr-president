@@ -395,7 +395,7 @@ test('the advisor does nothing on its own unless the player allows it', () => {
   assert.ok(viewWarAdvice(world, war, nation).items.every(item => !item.autoAt));
 });
 
-test('once allowed, steps unanswered for four hours are accepted and logged as automatic', () => {
+test('once allowed, steps unanswered for 30 minutes are accepted and logged as automatic', () => {
   const { world, nation, war, tick, toggle, log } = idle();
   toggle('true', now + after);
   assert.deepEqual(warAdvisor.view(world, nation), { auto: true });

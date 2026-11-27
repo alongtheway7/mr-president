@@ -7,7 +7,7 @@ function renderAutoSwitch() {
   const on = Boolean(featureState('warAdvisor')?.auto);
   return `<div class="advisor-auto">
     <div><strong id="advisor-auto-label">Let my advisor act while I’m away</strong>
-      <p class="small subtle">A recommendation left unanswered for 4 real hours is accepted. Peace and joining a war always wait for you.</p></div>
+      <p class="small subtle">A recommendation left unanswered for 30 real minutes is accepted. Peace and joining a war always wait for you.</p></div>
     <button type="button" class="button${on ? ' primary' : ''}" role="switch" aria-checked="${on}" aria-labelledby="advisor-auto-label" data-cmd="act" data-action="advisorAuto" data-enabled="${!on}">${on ? 'On' : 'Off'}</button>
   </div>`;
 }

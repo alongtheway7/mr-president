@@ -3,7 +3,8 @@ import test from 'node:test';
 import { DESK_ADVISOR, TAB_IDS } from '../src/features/desk-advisors.mjs';
 import { advanceWorld, makeWorld, mutate, viewWorld } from '../src/world.mjs';
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const BASE = Date.UTC(2026, 0, 10);
 
 function setupWorld() {
@@ -51,7 +52,7 @@ test('denying desk advice logs a timestamped refusal and cools down that kind fo
   assert.ok(!after.items.some(entry => entry.kind === item.kind), 'denied kind is suppressed during cooldown');
 });
 
-test('per-tab auto toggle runs unanswered suggestions after 4 real hours and logs them as automatic with timestamps', () => {
+test('per-tab auto toggle runs unanswered suggestions after 30 real minutes and logs them as automatic with timestamps', () => {
   const { world, user } = setupWorld();
   // World Council has an open session from world creation.
   const before = viewWorld(world, user, BASE).features.deskAdvisors.tabs['world-council'];
@@ -63,12 +64,12 @@ test('per-tab auto toggle runs unanswered suggestions after 4 real hours and log
   assert.equal(withAuto.auto, true);
   assert.equal(withAuto.items[0].autoAt, BASE + 1000 + DESK_ADVISOR.autoAfter);
 
-  // Advance 3 hours: should not auto-accept yet.
-  advanceWorld(world, BASE + 3 * HOUR);
-  assert.equal(viewWorld(world, user, BASE + 3 * HOUR).features.deskAdvisors.tabs['world-council'].log.length, 0);
+  // Advance 29 minutes: should not auto-accept yet.
+  advanceWorld(world, BASE + 29 * MINUTE);
+  assert.equal(viewWorld(world, user, BASE + 29 * MINUTE).features.deskAdvisors.tabs['world-council'].log.length, 0);
 
-  // Advance past 4 real hours: advisor votes automatically and timestamps the log entry.
-  const runAt = BASE + 4 * HOUR + 2000;
+  // Advance past 30 real minutes: advisor votes automatically and timestamps the log entry.
+  const runAt = BASE + 30 * MINUTE + 2000;
   advanceWorld(world, runAt);
   const after = viewWorld(world, user, runAt).features.deskAdvisors.tabs['world-council'];
   assert.equal(after.log.length, 1);
@@ -90,7 +91,7 @@ test('incoming alliance proposals stay player-only even when foreign advisor aut
   assert.ok(allianceItem, 'foreign advisor surfaces incoming alliance proposal');
   assert.equal(allianceItem.autoAt, undefined, 'alliance acceptance never has an autoAt deadline');
 
-  advanceWorld(world, BASE + 5 * HOUR);
+  advanceWorld(world, BASE + HOUR);
   assert.equal(world.relations[key].status, 'proposed', 'alliance proposal still waits for the player');
 });
 

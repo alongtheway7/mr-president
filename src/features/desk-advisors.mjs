@@ -1,6 +1,6 @@
 // Per-tab advisors for the player's desk (Office, Cabinet & Institutions, Development, Diplomacy, World Council,
 // Intelligence Center). Mirrors src/features/war-advisor.mjs: each tab queues up to three next steps, lets the
-// player accept or deny them, keeps a timestamped advisor log, and can optionally act after 4 real hours unanswered.
+// player accept or deny them, keeps a timestamped advisor log, and can optionally act after 30 real minutes unanswered.
 import {
   constitutionOf, developmentLevel, domesticAction, economyBasis, ECONOMY_RULES, formatDollars,
   projectCost, projectMaxed, researchCost, researchDuration, RULES, techCost,
@@ -26,7 +26,7 @@ export const DESK_ADVISOR = {
   queue: 3,
   log: 8,
   cooldown: 6 * HOUR,
-  autoAfter: 4 * HOUR,
+  autoAfter: HOUR / 2,
 };
 
 export const DESK_ADVISOR_TABS = {
@@ -34,37 +34,37 @@ export const DESK_ADVISOR_TABS = {
     id: 'office',
     role: 'Chief of Staff',
     eyebrow: 'YOUR CHIEF OF STAFF',
-    idleNote: 'A recommendation left unanswered for 4 real hours is accepted automatically.',
+    idleNote: 'A recommendation left unanswered for 30 real minutes is accepted automatically.',
   },
   council: {
     id: 'council',
     role: 'Cabinet Advisor',
     eyebrow: 'YOUR CABINET ADVISOR',
-    idleNote: 'A recommendation left unanswered for 4 real hours is accepted. Constitutional reforms always wait for you.',
+    idleNote: 'A recommendation left unanswered for 30 real minutes is accepted. Constitutional reforms always wait for you.',
   },
   economy: {
     id: 'economy',
     role: 'Economic Advisor',
     eyebrow: 'YOUR DEVELOPMENT ADVISOR',
-    idleNote: 'A recommendation left unanswered for 4 real hours is accepted automatically.',
+    idleNote: 'A recommendation left unanswered for 30 real minutes is accepted automatically.',
   },
   foreign: {
     id: 'foreign',
     role: 'Foreign Minister',
     eyebrow: 'YOUR FOREIGN MINISTER',
-    idleNote: 'A recommendation left unanswered for 4 real hours is accepted. Alliances and war always wait for you.',
+    idleNote: 'A recommendation left unanswered for 30 real minutes is accepted. Alliances and war always wait for you.',
   },
   'world-council': {
     id: 'world-council',
     role: 'Council Envoy',
     eyebrow: 'YOUR COUNCIL ENVOY',
-    idleNote: 'A recommendation left unanswered for 4 real hours is accepted automatically.',
+    idleNote: 'A recommendation left unanswered for 30 real minutes is accepted automatically.',
   },
   intel: {
     id: 'intel',
     role: 'Intelligence Director',
     eyebrow: 'YOUR INTELLIGENCE DIRECTOR',
-    idleNote: 'A recommendation left unanswered for 4 real hours is accepted automatically.',
+    idleNote: 'A recommendation left unanswered for 30 real minutes is accepted automatically.',
   },
 };
 

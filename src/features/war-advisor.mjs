@@ -12,7 +12,7 @@ const HOUR = 3_600_000;
 export const ADVISOR = {
   queue: 3, log: 5,
   cooldown: 6 * HOUR, // before a denied kind of advice returns
-  autoAfter: 4 * HOUR, // unanswered this long, a step is taken for a player who allows it
+  autoAfter: HOUR / 2, // unanswered this long, a step is taken for a player who allows it
   rallySupport: 55,
   lowReadiness: .5, assaultReadiness: .7,
   momentum: .0025, // front movement per combat day that counts as gaining or losing ground
