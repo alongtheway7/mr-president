@@ -6,7 +6,7 @@ import {
   projectCost, projectMaxed, researchCost, researchDuration, RULES, techCost,
 } from '../domestic.mjs';
 import {
-  ALLIANCE_OUTREACH_COST, DIPLOMACY_ACTIONS, diplomacyAction, STATECRAFT,
+  ALLIANCE_OUTREACH_COST, allianceCloseness, canProposeAiTrade, DIPLOMACY_ACTIONS, diplomacyAction, STATECRAFT,
 } from '../diplomacy.mjs';
 import { DOCTRINE_RULES, NATIONAL_DOCTRINES, programLevel, programName, PROGRAMS } from '../programs.mjs';
 import {
@@ -17,7 +17,7 @@ import {
 import { gameTimeAt } from '../clock.mjs';
 import dilemmas, { DILEMMAS } from './dilemmas.mjs';
 import council, { COUNCIL, MOTIONS, motionTitle } from './council.mjs';
-import crises, { CRISES, CRISIS_TYPES } from './crises.mjs';
+import crises, { contributionTreasuryCost, CRISES, CRISIS_TYPES } from './crises.mjs';
 import treaties, { TREATY_TYPES } from './treaties.mjs';
 
 const HOUR = 3_600_000;
@@ -72,6 +72,8 @@ export const TAB_IDS = Object.keys(DESK_ADVISOR_TABS);
 
 // Decisions with major strategic/diplomatic commitments always wait for the player.
 const PLAYER_ONLY = new Set(['accept-alliance']);
+// Repeatable actions whose triggering condition can still hold right after accepting cool down instead of re-queuing immediately.
+const REPEATABLE_COOLDOWN = new Set(['sway', 'strengthen-ally', 'crisis']);
 
 const suggestion = (kind, key, title, reason, cost, action) => ({ id: `${kind}:${key}`, kind, title, reason, cost, action });
 const nameOf = (world, id) => world.nations?.[id]?.name ?? id;
@@ -97,7 +99,7 @@ function scoreDilemmaOption(nation, option) {
 }
 
 // --- Office (Chief of Staff) ---
-function officeRules({ nation, virtualNow }) {
+function officeRules({ world, nation, now, virtualNow }) {
   const list = [];
   const constitution = nation.constitution ?? constitutionOf(nation);
   if (nation.bill?.stage === 'review' && constitution.executiveReview) {
@@ -131,7 +133,8 @@ function officeRules({ nation, virtualNow }) {
       }
     }
   }
-  if (nation.nextElectionAt && !nation.candidate && (nation.influence ?? 0) >= RULES.campaignCost) {
+  const termLimited = constitution.us && new Date(gameTimeAt(world, now)).getUTCFullYear() >= 1951 && (nation.terms ?? 0) >= 1;
+  if (nation.democratic && nation.nextElectionAt && !nation.candidate && !termLimited && (nation.influence ?? 0) >= RULES.campaignCost) {
     list.push(suggestion(
       'campaign', String(nation.nextElectionAt),
       'Declare candidacy for the next election',
@@ -280,18 +283,22 @@ function foreignRules({ world, nation, now }) {
   const list = [];
 
   // 1. Incoming trade proposals
-  for (const trade of Object.values(world.trade ?? {})) {
-    if (trade.status !== 'proposed' || trade.proposedBy === nation.id || !trade.countries?.includes(nation.id)) continue;
-    const otherId = trade.countries.find(id => id !== nation.id);
-    if (!otherId || !world.nations[otherId]) continue;
-    list.push(suggestion(
-      'accept-trade', otherId,
-      `Accept trade agreement with ${nameOf(world, otherId)}`,
-      `${nameOf(world, otherId)} proposed a bilateral trade pact (+${STATECRAFT.tradeBonusPct}% daily income).`,
-      'No cost · boosts daily income',
-      { type: 'acceptTrade', target: otherId },
-    ));
-    break;
+  const activeTrades = Object.values(world.economicPacts ?? {})
+    .filter(t => t.status === 'active' && t.countries?.includes(nation.id)).length;
+  if (activeTrades < STATECRAFT.tradeMaxPartners) {
+    for (const trade of Object.values(world.economicPacts ?? {})) {
+      if (trade.status !== 'proposed' || trade.proposedBy === nation.id || !trade.countries?.includes(nation.id)) continue;
+      const otherId = trade.countries.find(id => id !== nation.id);
+      if (!otherId || !world.nations[otherId]) continue;
+      list.push(suggestion(
+        'accept-trade', otherId,
+        `Accept trade agreement with ${nameOf(world, otherId)}`,
+        `${nameOf(world, otherId)} proposed a bilateral trade pact (+${STATECRAFT.tradeBonusPct}% daily income).`,
+        'No cost · boosts daily income',
+        { type: 'acceptTrade', target: otherId },
+      ));
+      break;
+    }
   }
 
   // 2. Incoming treaty proposals
@@ -332,7 +339,7 @@ function foreignRules({ world, nation, now }) {
     const def = CRISIS_TYPES[crisis.type];
     const count = crisis.contributions?.[nation.id]?.count ?? 0;
     if (def && count < CRISES.maxContributions) {
-      const treasuryCost = Math.round(economyBasis(nation) * CRISES.treasuryDays);
+      const treasuryCost = contributionTreasuryCost(nation);
       if ((nation.treasury ?? 0) >= treasuryCost * 1.5 && treasuryCost > 0) {
         list.push(suggestion(
           'crisis', `${crisis.id}:treasury`,
@@ -354,19 +361,10 @@ function foreignRules({ world, nation, now }) {
   }
 
   // 5. Propose trade agreement with a friendly/neutral AI nation if below 3 active/proposed trade pacts
-  const ownTrades = Object.values(world.trade ?? {}).filter(t => t.countries?.includes(nation.id));
-  if (ownTrades.length < 3) {
-    const traded = new Set(ownTrades.flatMap(t => t.countries));
-    const sanctioned = new Set(Object.values(world.sanctions ?? {})
-      .filter(s => s && (s.from === nation.id || s.to === nation.id))
-      .flatMap(s => [s.from, s.to]));
-    const warring = new Set(activeWarsOf(world, nation.id).flatMap(w => [...w.attackers, ...w.defenders]));
+  const ownTrades = Object.values(world.economicPacts ?? {}).filter(t => t.countries?.includes(nation.id));
+  if (ownTrades.length < Math.min(3, STATECRAFT.tradeMaxPartners)) {
     const partner = Object.values(world.nations ?? {})
-      .filter(other => other.id !== nation.id && !other.owner && !traded.has(other.id) && !sanctioned.has(other.id) && !warring.has(other.id))
-      .filter(other => {
-        const rel = world.relations?.[pairKey(nation.id, other.id)];
-        return !rel?.rivalBy?.length && rel?.status !== 'rival';
-      })
+      .filter(other => canProposeAiTrade(world, nation, other, now))
       .sort((a, b) => {
         const aAlly = world.relations?.[pairKey(nation.id, a.id)]?.status === 'allied' ? 1 : 0;
         const bAlly = world.relations?.[pairKey(nation.id, b.id)]?.status === 'allied' ? 1 : 0;
@@ -385,16 +383,18 @@ function foreignRules({ world, nation, now }) {
 
   // 6. Strengthen closest alliance below 85 closeness
   if ((nation.influence ?? 0) >= ALLIANCE_OUTREACH_COST + 10) {
-    const allyRel = Object.values(world.relations ?? {})
-      .filter(rel => rel.status === 'allied' && rel.countries?.includes(nation.id) && (rel.closeness ?? 50) < 85)
-      .sort((a, b) => (a.closeness ?? 50) - (b.closeness ?? 50))[0];
-    if (allyRel) {
-      const target = allyRel.countries.find(id => id !== nation.id);
+    const allyEntry = Object.values(world.relations ?? {})
+      .filter(rel => rel.status === 'allied' && rel.countries?.includes(nation.id))
+      .map(rel => ({ rel, closeness: allianceCloseness(world, rel, now) }))
+      .filter(entry => entry.closeness < 85)
+      .sort((a, b) => a.closeness - b.closeness)[0];
+    if (allyEntry) {
+      const target = allyEntry.rel.countries.find(id => id !== nation.id);
       if (target && world.nations[target]) {
         list.push(suggestion(
           'strengthen-ally', target,
           `Strengthen alliance with ${nameOf(world, target)}`,
-          `Alliance closeness is ${Math.round(allyRel.closeness ?? 50)} / 100. Stronger ties improve wartime aid odds.`,
+          `Alliance closeness is ${Math.round(allyEntry.closeness)} / 100. Stronger ties improve wartime aid odds.`,
           `${ALLIANCE_OUTREACH_COST} influence`,
           { type: 'strengthenAlliance', target },
         ));
@@ -444,8 +444,9 @@ function worldCouncilRules({ world, nation, now }) {
     ));
   } else if (data.own.lobbiesLeft > 0 && (nation.influence ?? 0) >= COUNCIL.lobbyCost + 15) {
     const ownVote = data.own.vote;
+    const warring = new Set(activeWarsOf(world, nation.id).flatMap(w => [...w.attackers, ...w.defenders]));
     const seat = (data.seats ?? [])
-      .filter(s => !s.lobbied && s.stance !== ownVote)
+      .filter(s => !s.lobbied && s.stance !== ownVote && !warring.has(s.id))
       .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id))[0];
     if (seat) {
       list.push(suggestion(
@@ -533,15 +534,23 @@ function intelRules({ world, nation, virtualNow }) {
     }
   }
 
-  // 4. Counterintelligence during active war if not on cooldown
-  if (activeWarsOf(world, nation.id).length && points >= COUNTERINTEL.cost + 8 && (nation.counterIntelCooldownUntil ?? 0) <= virtualNow) {
-    list.push(suggestion(
-      'counter-intel', 'sweep',
-      'Run counterintelligence sweep',
-      'Disrupts hostile wartime reconnaissance and delays enemy field reports.',
-      `${COUNTERINTEL.cost} spy points · lasts ${COUNTERINTEL.days} game days`,
-      { type: 'counterIntel' },
-    ));
+  // 4. Counterintelligence during active combat if not on cooldown
+  if (points >= COUNTERINTEL.cost + 8) {
+    const fightingWars = activeWarsOf(world, nation.id).filter(w => w.fightingSince);
+    for (const war of fightingWars) {
+      const enemy = opposingCountries(war, nation.id)
+        .find(id => world.nations[id] && (war.intelDisruptions?.[id]?.[nation.id]?.readyAt ?? 0) <= virtualNow);
+      if (enemy) {
+        list.push(suggestion(
+          'counter-intel', `${war.id}:${enemy}`,
+          `Run counterintelligence against ${nameOf(world, enemy)}`,
+          'Disrupts hostile wartime reconnaissance and delays enemy field reports.',
+          `${COUNTERINTEL.cost} spy points · lasts ${COUNTERINTEL.days} game days`,
+          { type: 'counterIntel', warId: war.id, target: enemy },
+        ));
+        break;
+      }
+    }
   }
 
   return list;
@@ -649,6 +658,7 @@ function carryOut(world, nation, tabId, item, ctx, extra = {}) {
     state.denied[item.kind] = ctx.now + DESK_ADVISOR.cooldown;
     record(state, item, 'failed', ctx.now, { ...extra, message });
   } else {
+    if (REPEATABLE_COOLDOWN.has(item.kind)) state.denied[item.kind] = ctx.now + DESK_ADVISOR.cooldown;
     record(state, item, 'accepted', ctx.now, extra);
   }
   refreshDeskAdvice(world, nation, ctx.now, ctx.virtualNow);

@@ -103,3 +103,104 @@ test('leaving office clears desk advisor state', () => {
   mutate(world, user, { type: 'release', confirm: true, worldId: world.id }, BASE + 2000);
   assert.equal(world.players[user.id].deskAdvisors, undefined);
 });
+
+test('trade recommendations track world.economicPacts and do not repeat the same partner', () => {
+  const { world, user, nation } = setupWorld();
+  const seen = new Set();
+  for (let i = 0; i < 3; i++) {
+    const foreign = viewWorld(world, user, BASE + i * 1000).features.deskAdvisors.tabs.foreign;
+    const tradeItem = foreign.items.find(item => item.kind === 'propose-trade');
+    assert.ok(tradeItem, `trade recommendation #${i + 1} is offered`);
+    assert.ok(!seen.has(tradeItem.id), `does not repeat partner ${tradeItem.id}`);
+    seen.add(tradeItem.id);
+
+    mutate(world, user, { type: 'acceptDeskAdvice', tab: 'foreign', adviceId: tradeItem.id, worldId: world.id }, BASE + (i + 1) * 1000);
+    const after = viewWorld(world, user, BASE + (i + 1) * 1000).features.deskAdvisors.tabs.foreign;
+    assert.equal(after.log[0].result, 'accepted');
+    assert.ok(!after.items.some(item => item.id === tradeItem.id), 'accepted partner is not re-queued');
+  }
+  const finalForeign = viewWorld(world, user, BASE + 4000).features.deskAdvisors.tabs.foreign;
+  assert.ok(!finalForeign.items.some(item => item.kind === 'propose-trade'), 'stops recommending new trade once 3 pacts exist');
+
+  // Incoming trade proposal on world.economicPacts is surfaced.
+  const otherId = Object.keys(world.nations).find(id => id !== nation.id && !seen.has(`propose-trade:${id}`));
+  const key = [nation.id, otherId].sort().join('|');
+  world.economicPacts[key] = { countries: [nation.id, otherId].sort(), status: 'proposed', proposedBy: otherId, since: BASE + 5000 };
+  advanceWorld(world, BASE + 60_000);
+  const incoming = viewWorld(world, user, BASE + 60_000).features.deskAdvisors.tabs.foreign;
+  assert.ok(incoming.items.some(item => item.id === `accept-trade:${otherId}`), 'surfaces incoming trade proposal from economicPacts');
+});
+
+test('strengthen-ally uses real allianceCloseness and cools down after being accepted', () => {
+  const { world, user, nation } = setupWorld();
+  nation.influence = 200;
+  const allyId = Object.keys(world.nations).find(id => id !== nation.id);
+  const key = [nation.id, allyId].sort().join('|');
+  // Clear any other alliances so only our test alliance exists.
+  for (const [relKey, rel] of Object.entries(world.relations)) {
+    if (rel.status === 'allied' && rel.countries?.includes(nation.id)) delete world.relations[relKey];
+  }
+  // High closeness (>= 85) should NOT be recommended.
+  world.relations[key] = { countries: [nation.id, allyId].sort(), status: 'allied', since: BASE, goodwill: 65 };
+  advanceWorld(world, BASE + 1000);
+  let foreign = viewWorld(world, user, BASE + 1000).features.deskAdvisors.tabs.foreign;
+  assert.ok(!foreign.items.some(item => item.kind === 'strengthen-ally'), 'does not recommend strengthening alliance at 90 closeness');
+
+  // Lower closeness (< 85) is recommended once, then cools down instead of repeating immediately.
+  world.relations[key].goodwill = 10;
+  advanceWorld(world, BASE + 2000);
+  foreign = viewWorld(world, user, BASE + 2000).features.deskAdvisors.tabs.foreign;
+  const item = foreign.items.find(entry => entry.kind === 'strengthen-ally');
+  assert.ok(item, 'recommends strengthening alliance when real closeness is below 85');
+  assert.match(item.reason, /35 \/ 100/, 'shows computed closeness rather than hardcoded 50');
+
+  mutate(world, user, { type: 'acceptDeskAdvice', tab: 'foreign', adviceId: item.id, worldId: world.id }, BASE + 3000);
+  const after = viewWorld(world, user, BASE + 3000).features.deskAdvisors.tabs.foreign;
+  assert.equal(after.log[0].result, 'accepted');
+  assert.ok(!after.items.some(entry => entry.kind === 'strengthen-ally'), 'does not immediately re-queue strengthen-ally after accepting');
+});
+
+test('sway cools down after being accepted instead of immediately repeating', () => {
+  const { world, user, nation } = setupWorld();
+  nation.influence = 200;
+  nation.legislatureSupport = 30;
+  // Fill cabinet & statutes so sway is surfaced immediately.
+  nation.cabinet = ['finance', 'science', 'diplomacy', 'intelligence', 'defense'].map(role => ({ role, name: role }));
+  nation.statutes = { relief: 0, commerce: 0, oversight: 0 };
+  advanceWorld(world, BASE + 1000);
+
+  const councilTab = viewWorld(world, user, BASE + 1000).features.deskAdvisors.tabs.council;
+  const swayItem = councilTab.items.find(entry => entry.kind === 'sway');
+  assert.ok(swayItem, 'recommends swaying legislature when support is low');
+
+  mutate(world, user, { type: 'acceptDeskAdvice', tab: 'council', adviceId: swayItem.id, worldId: world.id }, BASE + 2000);
+  const after = viewWorld(world, user, BASE + 2000).features.deskAdvisors.tabs.council;
+  assert.equal(after.log[0].result, 'accepted');
+  assert.ok(!after.items.some(entry => entry.kind === 'sway'), 'sway cools down after accepting even if support is still below 55');
+});
+
+test('counter-intel recommendation passes warId and target and respects disruption cooldown', () => {
+  const { world, user, nation } = setupWorld();
+  const enemyId = Object.keys(world.nations).find(id => id !== nation.id);
+  world.wars.push({
+    id: 'war-ci-1',
+    status: 'active',
+    attacker: nation.id,
+    defender: enemyId,
+    attackers: [nation.id],
+    defenders: [enemyId],
+    fightingSince: BASE,
+    startedAt: BASE,
+  });
+  nation.spyPoints = 30;
+  advanceWorld(world, BASE + 1000);
+
+  const intelTab = viewWorld(world, user, BASE + 1000).features.deskAdvisors.tabs.intel;
+  const ciItem = intelTab.items.find(entry => entry.kind === 'counter-intel');
+  assert.ok(ciItem, 'offers counter-intel during active combat');
+
+  mutate(world, user, { type: 'acceptDeskAdvice', tab: 'intel', adviceId: ciItem.id, worldId: world.id }, BASE + 2000);
+  const after = viewWorld(world, user, BASE + 2000).features.deskAdvisors.tabs.intel;
+  assert.equal(after.log[0].result, 'accepted', 'counter-intel succeeds instead of failing on missing warId/target');
+  assert.ok(!after.items.some(entry => entry.kind === 'counter-intel'), 'counter-intel is not re-queued while on cooldown');
+});

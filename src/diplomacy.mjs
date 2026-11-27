@@ -297,6 +297,27 @@ function activeTradeCount(world, nationId) {
   return Object.values(world.economicPacts ?? {}).filter(entry => entry.status === 'active' && entry.countries.includes(nationId)).length;
 }
 
+export function canProposeAiTrade(world, nation, other, now) {
+  if (!nation || !other || nation.id === other.id || other.owner) return false;
+  const key = relationKey(nation.id, other.id);
+  const current = world.economicPacts?.[key];
+  if (current?.status === 'active' || current?.status === 'proposed') return false;
+  if (activeTradeCount(world, nation.id) >= STATECRAFT.tradeMaxPartners) return false;
+  if (activeTradeCount(world, other.id) >= STATECRAFT.tradeMaxPartners) return false;
+  const homeWar = conflict(world, nation.id);
+  if (homeWar && homeWar === conflict(world, other.id)) return false;
+  if (coalitionBlocker(world, nation, other)) return false;
+  const rel = relation(world, nation.id, other.id);
+  if (rel?.rivalBy?.length) return false;
+  if (world.sanctions?.[outreachKey(nation.id, other.id)] || world.sanctions?.[outreachKey(other.id, nation.id)]) return false;
+  const preview = aiAlliancePreview(world, nation, other, now);
+  const allied = rel?.status === 'allied';
+  const happiness = other.happiness ?? 50;
+  const stabilityScore = 100 - Math.abs((nation.happiness ?? 50) - happiness) + preview.goodwill + (preview.active ? outreachRules.boost : 0);
+  if (!allied && (!preview.meetsHappiness || stabilityScore < 50)) return false;
+  return true;
+}
+
 function tradeAction(world, nation, other, type, now, emit) {
   const key = relationKey(nation.id, other.id);
   const pacts = (world.economicPacts ??= {});
