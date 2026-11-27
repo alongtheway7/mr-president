@@ -370,9 +370,11 @@ export class WorldRoom extends DurableObject {
     const returning = nation && now - nation.lastSeen > PRESENCE;
     if (returning || now - this.world.lastTick >= STATE_INTERVAL) {
       const next = structuredClone(this.world);
-      advanceWorld(next, now);
+      const notices = [];
+      advanceWorld(next, now, this.notifier(next, notices, now));
       markPresent(next, user, now);
-      this.save(next);
+      this.save(next, notices);
+      if (notices.length) this.ctx.waitUntil(this.flushMail(now));
     } else {
       // Retain concurrent heartbeat arrivals, even when another player already advanced the simulation.
       markPresent(this.world, user, now);
@@ -455,6 +457,11 @@ export class WorldRoom extends DurableObject {
     return 'pending';
   }
 
+  // How AI governments send a player the war warning. Without email delivery they leave players alone.
+  notifier(world, outbox, now) {
+    return mailReady(this.env) ? (target, data) => this.queueMail(world, outbox, target, data, now) : undefined;
+  }
+
   finishNotice(row, status, now) {
     const { warId } = JSON.parse(row.details);
     const next = this.world && structuredClone(this.world);
@@ -503,8 +510,9 @@ export class WorldRoom extends DurableObject {
     if (path === '/tick') {
       if (this.world) {
         const next = structuredClone(this.world);
-        advanceWorld(next, now);
-        this.save(next);
+        const notices = [];
+        advanceWorld(next, now, this.notifier(next, notices, now));
+        this.save(next, notices);
         this.announce();
       }
       await this.flushMail(now);
@@ -532,8 +540,8 @@ export class WorldRoom extends DurableObject {
       } else if (action) {
         if (!user) throw new ActionError('Sign in to play.', 401);
         const next = this.world && structuredClone(this.world);
-        if (next) advanceWorld(next, now);
         const notices = [];
+        if (next) advanceWorld(next, now, this.notifier(next, notices, now));
         try {
           mutate(next, user, action, now, (target, data) => this.queueMail(next, notices, target, data, now));
         } catch (error) {

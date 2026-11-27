@@ -201,7 +201,8 @@ export function upgradeContinuousCombat(world, rolloutAt) {
   return true;
 }
 
-export function advanceWorld(world, now) {
+// `queueMail` lets AI governments send a player the war warning. Without it they declare war on no player.
+export function advanceWorld(world, now, queueMail) {
   const from = world.lastTick;
   if (now <= from) return;
   const send = (kind, message) => emit(world, kind, message, now);
@@ -229,7 +230,8 @@ export function advanceWorld(world, now) {
       }
       updateHistoricalDiplomacy(world, end);
       const openWars = new Set(world.wars.filter(war => war.status !== 'ended').map(war => war.id));
-      advanceDiplomacy(world, start, end, send);
+      // Only the final step may declare on a player, so that the warning runs from the present.
+      advanceDiplomacy(world, start, end, send, end === now ? queueMail : undefined);
       for (const n of nations) {
         advanceDomestic(n, world, domesticStart, domesticEnd, active(n), send);
         if (n.owner) finishIntelMission(n, world, domesticEnd);
@@ -358,7 +360,7 @@ export function mutate(world, user, action, now, queueMail) {
 function viewWar(world, war, nation) {
   const { power, ratings, forces, casualties, dailyCost, spent, unitLosses, reportedUnitLosses,
     reportedCasualties, recon, weekly, supportActions, supportResults, supportPrecise, engagement, battles, allyCalls, pendingArrivals,
-    homeDefenseReviewed, joinedAt, intelDisruptions, initialSectorControl, finalSectorControl, supportAtEntry,
+    homeDefenseReviewed, joinedAt, intelDisruptions, initialSectorControl, finalSectorControl, supportAtEntry, coalitionJoined,
     stances, theater, ...visible } = war;
   const own = nation?.id;
   const virtualNow = domesticTime(world, world.lastTick);

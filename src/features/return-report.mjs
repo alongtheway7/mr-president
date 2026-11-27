@@ -91,6 +91,8 @@ function currentThreats(world, nation) {
     threats.push(war.status === 'warning' ? `War with ${foes} has been declared and combat has not yet begun.` : `Your country is at war with ${foes}.`);
   }
   if (nation.occupiedBy) threats.push(`${name(nation.occupiedBy)} occupies your country.`);
+  const coalition = world.coalitions?.[nation.id];
+  if (coalition) threats.push(`A coalition stands against you: ${coalition.members.map(name).join(', ')}.`);
   const sanctions = Object.values(world.sanctions ?? {}).filter(entry => entry.to === nation.id);
   if (sanctions.length) threats.push(`Sanctions in force from ${sanctions.map(entry => name(entry.from)).join(', ')}.`);
   if (nation.impeachment) threats.push('Impeachment proceedings are under way.');

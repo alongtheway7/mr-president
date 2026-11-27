@@ -48,9 +48,16 @@ export function renderWar(nation, war, detailed = false) {
   const sectorText = terms?.count ? `${name(terms.side === 'attackers' ? war.attacker : war.defender)} keeps ${terms.count} held sector${terms.count === 1 ? '' : 's'} in ${name(terms.side === 'attackers' ? war.defender : war.attacker)}.` : 'No new sectors change hands.';
   const clauseText = terms?.clause && PEACE_CLAUSES[terms.clause] ? ` Clause: ${PEACE_CLAUSES[terms.clause].name}.` : '';
   const transfer = `${sectorText}${clauseText}`;
+  // A war an AI government started against a player has a limited aim.
+  const aim = war.aim && war.status !== 'ended' && app.nations.get(war.defender)?.owner
+    ? war.aim.motive === 'coalition'
+      ? `Coalition war. If the attackers hold ${war.aim.sectors} sectors, the war ends: ${name(war.defender)} pays reparations and gives back every country it holds.`
+      : `Limited war. If ${name(war.attacker)} holds ${war.aim.sectors} sectors, the war ends: ${name(war.defender)} pays reparations and keeps its territory.`
+    : '';
   return `<article class="card"><h3>${html(name(war.attacker))} vs. ${html(name(war.defender))}</h3>
     <p class="subtle">${html(attackers.map(name).join(', '))} / ${html(defenders.map(name).join(', '))}</p>
     ${war.noticePending ? '<p>Waiting for the declaration email to send.</p>' : war.status === 'warning' ? `<p>Fighting begins in ${due(war.startsAt)} real time.</p>` : `<p>${label(war.status)} · ${percentages}% campaign progress</p><progress max="100" value="${percentages}" aria-label="Campaign progress"></progress>`}
+    ${aim ? `<p class="small">${html(aim)}</p>` : ''}
     ${Number.isFinite(war.support?.[nation.id]) ? `<p>Public support: ${amount(war.support[nation.id])}%</p>` : ''}
     ${war.peaceOfferedBy ? `<p>Peace offer from ${html(name(war.peaceOfferedBy))}. ${html(transfer)}</p>${war.peaceNote ? `<blockquote class="cable-quote">${html(war.peaceNote)}</blockquote>` : ''}` : ''}
     ${war.aidRequest ? `<p class="small">${html(name(war.aidRequest.from))} asked you to join the war.</p>` : ''}

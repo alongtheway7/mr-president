@@ -8,7 +8,7 @@ import { UNIT_NAMES } from '../battle-units.mjs';
 import { countryOverview } from '../features/agenda.mjs';
 import {
   advisorMarkup, amount, app, briefingRows, button, dateFormat, due, evidenceLink,
-  formatGameDuration, gameDate, html, label, metric, sendButton, shortDate, units,
+  featureState, formatGameDuration, gameDate, html, label, metric, sendButton, shortDate, units,
 } from './store.mjs';
 import { religionMapLabel } from './map.mjs';
 import { renderWarBriefings } from './desk-war.mjs';
@@ -157,12 +157,14 @@ export function renderBrief(country, feature, own) {
   const evidence = country.historicalEvidence;
   const population = evidence?.population;
   const incumbent = country.startingOffice && country.historicalLeader;
+  const standing = featureState('reputation')?.watched.find(entry => entry.id === country.id);
   const rows = [
     [country.leaderTitle ?? 'Leader', incumbent || country.leader],
     ['Starting officeholder', country.startingOffice ? null : country.historicalLeader],
     ['Government', country.government], ['Legislature', country.legislature], ['Court', country.court], ['Economy', country.economy],
     ['Party', country.party],
     ['National doctrine', doctrineFor(country.doctrine)?.name],
+    ['Aggressor reputation', standing && label(standing.level)],
     ['Population at start', population ? `${units(population.value)} · ${population.kind}` : 'Historical estimate unavailable'],
     ['Starting authority', country.startingAuthority],
     ['Atlas reference authority', !country.startingName && country.historicalAuthority !== historicalName ? country.historicalAuthority : null],

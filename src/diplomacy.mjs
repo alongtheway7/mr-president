@@ -1,4 +1,6 @@
 import { endShield, shieldBlocker } from './features/protection.mjs';
+import { addAggression, AI_WAR, alliancePenalty, answerToCoalition, COALITION, coalitionBlocker, declarationAggression,
+  planAiWar, reclaiming, REPUTATION, settlementAggression } from './features/reputation.mjs';
 import { treatyBlocker } from './features/treaties.mjs';
 import { clearBoost, setBoost } from './boosts.mjs';
 import { DEFAULT_SPEED, gameElapsed, gameTimeAt } from './clock.mjs';
@@ -6,6 +8,7 @@ import { BATTLE_SCALES, combatPower, computeCombinedArms, mobilizeBattle, readin
 import { economyBasis, formatDollars, strategicTraits } from './domestic.mjs';
 import { INTELLIGENCE, spyPoints } from './intelligence.mjs';
 import { battlePlace, sectorNames } from './battle-places.mjs';
+import { nearby } from './geography.mjs';
 
 const hour = 60 * 60 * 1000;
 const oneDay = 24 * 60 * 60 * 1000;
@@ -173,22 +176,11 @@ function recordRelation(world, left, right, status, now, details = {}) {
   world.relations[countries.join('|')] = { countries, status, since: now, ...details };
 }
 
-function nearby(left, right) {
-  if (Array.isArray(left.neighbors) && Array.isArray(right.neighbors)) {
-    return left.neighbors.includes(right.id) || right.neighbors.includes(left.id);
-  }
-  if (!left.centroid?.every(Number.isFinite) || !right.centroid?.every(Number.isFinite)) return false;
-  const rad = Math.PI / 180;
-  const [longitude, latitude] = left.centroid.map(coordinate => coordinate * rad);
-  const [targetLongitude, targetLatitude] = right.centroid.map(coordinate => coordinate * rad);
-  const distance = Math.sin((targetLatitude - latitude) / 2) ** 2 +
-    Math.cos(latitude) * Math.cos(targetLatitude) * Math.sin((targetLongitude - longitude) / 2) ** 2;
-  return distance <= Math.sin((11 * rad) / 2) ** 2;
-}
-
 function allianceRestriction(world, nation, other, current) {
   if (current?.status === 'allied') return 'These countries already have an alliance.';
   if (current?.status === 'proposed') return 'An alliance proposal is already on the table.';
+  const coalition = coalitionBlocker(world, nation, other);
+  if (coalition) return coalition;
   if (current?.rivalBy?.length) return 'End the rivalry before proposing an alliance.';
   const homeWar = conflict(world, nation.id);
   if (homeWar && homeWar === conflict(world, other.id)) return 'Settle your war before forming an alliance.';
@@ -241,7 +233,7 @@ function aiAlliancePreview(world, nation, other, now) {
   const goodwill = outreachGoodwill(world, key, now);
   const active = world.outreach?.[key] > now;
   const happiness = other.happiness ?? 50;
-  const score = Math.round(allianceAffinity(world, nation, other) + goodwill);
+  const score = Math.round(allianceAffinity(world, nation, other) + goodwill - alliancePenalty(world, nation, now));
   const currentScore = clamp(score + (active ? outreachRules.boost : 0), 0, 100);
   const afterScore = clamp(score + outreachRules.boost, 0, 100);
   const meetsHappiness = happiness >= outreachRules.happinessMinimum;
@@ -291,6 +283,8 @@ function tradeAction(world, nation, other, type, now, emit) {
   const rel = relation(world, nation.id, other.id);
   const homeWar = conflict(world, nation.id);
   if (homeWar && homeWar === conflict(world, other.id)) fail('Settle your war before opening trade.');
+  const coalition = coalitionBlocker(world, nation, other);
+  if (coalition) fail(coalition);
   if (rel?.rivalBy?.length) fail('End the rivalry before signing a trade agreement.');
   if (world.sanctions?.[outreachKey(nation.id, other.id)] || world.sanctions?.[outreachKey(other.id, nation.id)]) {
     fail('Lift economic sanctions before signing a trade agreement.');
@@ -390,6 +384,7 @@ function releaseOccupied(world, nation, other, now, emit) {
   }
   nation.approval = clamp((nation.approval ?? 55) + 6, 0, 100);
   nation.happiness = clamp((nation.happiness ?? 55) + 4, 0, 100);
+  addAggression(world, nation, -REPUTATION.restore, now);
   const key = outreachKey(nation.id, other.id);
   const existing = outreachGoodwill(world, key, now);
   (world.outreachGoodwill ??= {})[key] = { points: Math.min(outreachRules.goodwillCap, existing + 10), elapsed: gameElapsed(world, now) };
@@ -474,10 +469,11 @@ export function viewStatecraft(world, nation, now) {
       .filter(([key, until]) => key.startsWith(`${nation.id}|`) && until > elapsed)
       .map(([key, until]) => [key.split('|')[1], Math.ceil((until - elapsed) / oneDay)]),
   );
-  const warCosts = nation.owner ? Object.fromEntries(Object.values(world.nations)
-    .filter(other => other.id !== nation.id).map(other => [other.id, declarationCost(nation, other)])) : {};
+  const targets = nation.owner ? Object.values(world.nations).filter(other => other.id !== nation.id) : [];
+  const warCosts = Object.fromEntries(targets.map(other => [other.id, declarationCost(nation, other)]));
+  const warReputation = Object.fromEntries(targets.map(other => [other.id, declarationAggression(nation, other)]));
   return {
-    trade, sanctions, occupied, reparations, dmzs, lendLeaseCooldowns, warCosts,
+    trade, sanctions, occupied, reparations, dmzs, lendLeaseCooldowns, warCosts, warReputation,
     lendLeaseActive: (nation.lendLeaseUntil ?? 0) > elapsed,
   };
 }
@@ -496,7 +492,8 @@ function pact(world, nation, other, action, now, emit, note) {
       emit('diplomacy', `${nation.name} proposed an alliance with ${other.name}.`);
     } else {
       if (!aiAlliancePreview(world, nation, other, now).currentAccepted) {
-        fail(`${other.name} declined for now. Shared rivals, similar politics, strength, stable leadership and outreach improve your chances.`);
+        const wary = alliancePenalty(world, nation, now) ? ' Your aggressor reputation counts against you.' : '';
+        fail(`${other.name} declined for now. Shared rivals, similar politics, strength, stable leadership and outreach improve your chances.${wary}`);
       }
       recordRelation(world, nation.id, other.id, 'allied', now);
       markOutreachAlliance(world, nation, other, now);
@@ -557,19 +554,20 @@ export function declarationCost(nation, other) {
   return Math.round(WAR_DECLARATION.baseCost + Math.min(WAR_DECLARATION.maxExtra, mismatch * WAR_DECLARATION.mismatchCost));
 }
 
-function declare(world, nation, other, now, emit, queueMail) {
+// `details` marks a war an AI government chose to start against a player: its limited aim and any partners.
+function declare(world, nation, other, now, emit, queueMail, details = {}) {
   const blocked = declarationBlocker(world, nation, other, now);
   if (blocked) fail(blocked);
   const cost = nation.owner ? declarationCost(nation, other) : 0;
   if (cost && (nation.influence ?? 0) < cost) fail(`You need ${cost} influence to declare war on ${other.name}.`);
 
-  const requiresPlayerWarning = Boolean(nation.owner && other.owner);
+  const requiresPlayerWarning = Boolean(other.owner);
   const war = {
     id: crypto.randomUUID(), attacker: nation.id, defender: other.id,
     attackers: [nation.id], defenders: [other.id],
     declaredAt: now, startsAt: now + (requiresPlayerWarning ? declarationDelay : 0),
     status: requiresPlayerWarning ? 'warning' : 'active', requiresPlayerWarning,
-    progress: 0, defenseProgress: 0, battleDays: 0,
+    progress: 0, defenseProgress: 0, battleDays: 0, ...details,
   };
   if (requiresPlayerWarning) {
     if (typeof queueMail !== 'function') fail('Player war notifications are unavailable. Try again later.');
@@ -577,11 +575,15 @@ function declare(world, nation, other, now, emit, queueMail) {
     if (queued === 'pending') war.noticePending = true;
   }
   if (cost) nation.influence -= cost;
+  addAggression(world, nation, declarationAggression(nation, other), now);
   const tradeKey = relationKey(nation.id, other.id);
   if (world.economicPacts?.[tradeKey]) delete world.economicPacts[tradeKey];
   world.wars.unshift(war);
+  const headline = !details.aim ? `${nation.name} declared war on ${other.name}.`
+    : details.aim.motive === 'coalition' ? `A coalition led by ${nation.name} declared war on ${other.name}.`
+      : `${nation.name} saw an opening and declared war on ${other.name}.`;
   const warning = requiresPlayerWarning ? ' Combat may begin in 24 real hours.' : '';
-  emit('war', `${nation.name} declared war on ${other.name}.${warning}`);
+  emit('war', `${headline}${warning}`);
   endShield(world, nation, now);
 }
 
@@ -930,6 +932,9 @@ function intervene(world, nation, war, side, now, emit) {
   }
   war[side].push(nation.id);
   (war.joinedAt ??= {})[nation.id] = now;
+  if (side === 'attackers' && !reclaiming(world.nations[war.attacker], world.nations[war.defender])) {
+    addAggression(world, nation, REPUTATION.join, now);
+  }
   const timeline = war.engagement ? (war.engagement.timeline ??= []) : (war.pendingArrivals ??= []);
   timeline.push({ type: 'arrival', id: nation.id, side, at: now });
   const call = war.allyCalls?.[nation.id];
@@ -944,6 +949,24 @@ function intervene(world, nation, war, side, now, emit) {
   }
   const friend = world.nations[side === 'attackers' ? war.attacker : war.defender];
   emit('war', `${nation.name} joined the war on ${friend.name}’s side.`);
+}
+
+// A coalition marches with the leader of its war, and comes to the defence of whoever an aggressor attacks.
+function coalitionSupport(world, war, now, emit) {
+  if (war.status !== 'active' || war.noticePending || war.coalitionJoined) return;
+  const leading = war.aim?.motive === 'coalition';
+  const side = leading ? 'attackers' : 'defenders';
+  const partners = (leading ? war.supporters : world.coalitions?.[war.attacker]?.members) ?? [];
+  if (!partners.length) return;
+  war.coalitionJoined = true;
+  let places = leading ? sideLimit : COALITION.defenders;
+  for (const id of partners) {
+    const partner = world.nations[id];
+    if (places <= 0 || !partner || partner.owner || allyIneligibility(world, war, partner, side) ||
+        !canIntervene(world, partner, war[side], war[otherSide(side)])) continue;
+    intervene(world, partner, war, side, now, emit);
+    places -= 1;
+  }
 }
 
 export function sectorControllers(world, war, front) {
@@ -966,10 +989,12 @@ function sectorChanges(before, after) {
 
 function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
   const previous = sectorControllers(world, war);
-  const battleResult = endReason === 'ceasefire' ? 'ceasefire' : result === 'peace' ? 'draw' : result;
+  const dictated = endReason === 'war-aim';
+  const battleResult = endReason === 'ceasefire' ? 'ceasefire' : dictated ? 'attackers' : result === 'peace' ? 'draw' : result;
   closeEngagement(war, now, battleResult, endReason);
   const attacker = world.nations[war.attacker];
   const defender = world.nations[war.defender];
+  const reclaimed = reclaiming(attacker, defender);
   war.status = 'ended';
   war.result = result;
   war.endedAt = now;
@@ -1000,9 +1025,14 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
       setBoost(target, 'dmz', { combat: -0.15 }, { until: null, label: 'Demilitarised zone' });
       clausesText.push('a 14-day demilitarised zone');
     }
+    if (side === 'attackers' && !reclaimed) addAggression(world, victor, settlementAggression(war.settlement), now);
     const sectorPart = count > 0 ? `${victor.name} kept ${count} of ${FRONT_SECTORS} sectors in ${target.name}` : `${victor.name} and ${target.name} signed peace`;
     const clausePart = clausesText.length ? ` with ${clausesText.join(' and ')}` : '';
-    emit('war', `${sectorPart}${clausePart} under the peace agreement.`);
+    if (!dictated) emit('war', `${sectorPart}${clausePart} under the peace agreement.`);
+    else if (war.aim.motive === 'coalition') {
+      const freed = answerToCoalition(world, target, now);
+      emit('war', `The coalition led by ${victor.name} forced its terms on ${target.name}: ${freed ? `freedom for ${freed} and ` : ''}war reparations for 14 days.`);
+    } else emit('war', `${victor.name} broke through and dictated terms to ${target.name}: war reparations for 14 days, with no territory taken.`);
   } else if (result === 'attackers') {
     if (attacker.occupiedBy === defender.id) {
       delete attacker.occupiedBy;
@@ -1011,6 +1041,7 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
     } else {
       defender.occupiedBy = attacker.id;
       delete defender.territoryHoldings;
+      addAggression(world, attacker, REPUTATION.conquest, now);
       emit('victory', `${attacker.name} defeated ${defender.name} and now controls its territory on the map.`);
     }
   } else if (result === 'defenders') {
@@ -1069,8 +1100,13 @@ export function aiPeaceResponse(war, ai, terms) {
   const score = lead + Math.max(0, 55 - support) / 100 + (war.battleDays ?? 0) / 200;
   const sectorWeight = terms?.count ? .15 + .2 * terms.count : 0;
   const clauseWeight = terms?.clause ? (PEACE_CLAUSES[terms.clause]?.aiWeight ?? 0) : 0;
-  const needed = (sectorWeight || clauseWeight) ? sectorWeight + clauseWeight : -.05;
-  return { accepted: score >= needed - 1e-9, score, needed };
+  // A government that chose to attack a player holds out for a while, and for as long as it is
+  // gaining ground, unless its public support breaks.
+  const attacking = Boolean(war.aim) && aiSide === 'attackers';
+  const resolve = attacking ? Math.max(0, AI_WAR.resolve - (war.battleDays ?? 0) / 100) : 0;
+  const gaining = attacking && front > AI_WAR.gainingFront && support >= AI_WAR.breakingSupport;
+  const needed = ((sectorWeight || clauseWeight) ? sectorWeight + clauseWeight : -.05) + resolve;
+  return { accepted: !gaining && score >= needed - 1e-9, score, needed };
 }
 
 function negotiate(world, nation, war, action, now, emit) {
@@ -1110,9 +1146,11 @@ function negotiate(world, nation, war, action, now, emit) {
   const note = cleanOptionalNote(action.note);
   if (!other.owner) {
     if (!aiPeaceResponse(war, other, terms).accepted) {
-      fail(terms
-        ? `${other.name} declined the peace terms. Gain more ground, ask for less, or wait for their war support to fall.`
-        : `${other.name} believes it is winning and declined peace. Push the front back or wait for their war support to fall.`);
+      fail(war.aim && other.id === war.attacker
+        ? `${other.name} started this war and will not settle yet. Stop their advance, or wait for their war support to fall.`
+        : terms
+          ? `${other.name} declined the peace terms. Gain more ground, ask for less, or wait for their war support to fall.`
+          : `${other.name} believes it is winning and declined peace. Push the front back or wait for their war support to fall.`);
     }
     if (terms) war.settlement = terms;
     finishWar(world, war, 'peace', now, emit);
@@ -1146,6 +1184,7 @@ function skirmish(world, nation, other, now, emit) {
   other.skirmishUntil = now + skirmishCooldown;
   nation.influence = Math.max(0, (nation.influence ?? 0) - 2);
   nation.happiness = Math.max(0, (nation.happiness ?? 55) - 0.5);
+  addAggression(world, nation, REPUTATION.skirmish, now);
   if (other.owner) {
     const notices = ((world.skirmishNotices ??= {})[other.id] ??= []);
     notices.unshift({ id: crypto.randomUUID(), attacker: nation.id, owner: other.owner, at: now });
@@ -1582,7 +1621,11 @@ function advanceWarStep(world, war, from, to, emit) {
   const changes = sectorChanges(controlBefore, engagement.controlEnd);
   if (changes.length) (engagement.timeline ??= []).push({ type: 'control', at: endedAt, changes });
   recordCombat(world, war, battleDays, endedAt, previous, beforeDays, deployments, emit, { arms, phase });
-  if (nextFront >= 1 - 1e-10) finishWar(world, war, 'attackers', endedAt, emit, 'front-limit');
+  if (war.aim && world.nations[war.defender].owner && current.side === 'attackers' && current.count >= war.aim.sectors) {
+    // An attack on a player has a limited aim: once it holds enough ground, the attacker dictates terms and leaves.
+    war.settlement = { side: 'attackers', count: 0, clause: 'reparations' };
+    finishWar(world, war, 'peace', endedAt, emit, 'war-aim');
+  } else if (nextFront >= 1 - 1e-10) finishWar(world, war, 'attackers', endedAt, emit, 'front-limit');
   else if (nextFront <= -1 + 1e-10) finishWar(world, war, 'defenders', endedAt, emit, 'front-limit');
   else if (war.battleDays >= 80) {
     const result = nextFront >= 0.6 ? 'attackers' : nextFront <= -0.6 ? 'defenders' : 'peace';
@@ -1631,11 +1674,32 @@ function hash(number, value) {
   return code >>> 0;
 }
 
-function advanceAi(world, to, emit) {
+// Rarely, an AI government (or a coalition) goes to war with a player. The player always gets the 24-hour warning.
+function attackPlayer(world, now, emit, queueMail) {
+  const plan = planAiWar(world, now, (attacker, target) =>
+    Boolean(world.players?.[target.owner]?.email) && !declarationBlocker(world, attacker, target, now));
+  if (!plan) return false;
+  const { attacker, target, motive, supporters } = plan;
+  try {
+    declare(world, attacker, target, now, emit, queueMail,
+      { aim: { motive, sectors: AI_WAR.aimSectors }, ...(supporters ? { supporters } : {}) });
+  } catch (error) {
+    // A notice that cannot be queued must not stop the world clock. No war starts without one.
+    console.warn('An AI declaration was not made', error.message);
+    return false;
+  }
+  world.players[target.owner].aiWarAt = now;
+  world.nextAiPlayerWarAt = now + AI_WAR.worldCooldownDays * oneDay;
+  return true;
+}
+
+function advanceAi(world, to, emit, queueMail) {
   if ((world.activeUntil ?? 0) < to) return;
   world.nextAiDiplomacyAt ??= (world.startedAt ?? to) + 18 * hour;
   if (to < world.nextAiDiplomacyAt) return;
   world.nextAiDiplomacyAt = to + 18 * hour;
+  // Without a way to send the warning, players are left alone.
+  if (queueMail && attackPlayer(world, to, emit, queueMail)) return;
 
   const occupied = new Set(world.wars.filter(war => war.status !== 'ended').flatMap(war => [...war.attackers, ...war.defenders]));
   const unclaimed = Object.values(world.nations).filter(nation => !nation.owner && !nation.occupiedBy && !occupied.has(nation.id));
@@ -1685,12 +1749,12 @@ function advanceAi(world, to, emit) {
   }
 }
 
-export function advanceDiplomacy(world, from, to, emit) {
+export function advanceDiplomacy(world, from, to, emit, queueMail) {
   if (to <= from) return;
   const cutoff = world.continuousCombatAt;
   if (from < cutoff && cutoff < to) {
     advanceDiplomacy(world, from, cutoff, emit);
-    advanceDiplomacy(world, cutoff, to, emit);
+    advanceDiplomacy(world, cutoff, to, emit, queueMail);
     return;
   }
   world.wars ??= [];
@@ -1709,11 +1773,12 @@ export function advanceDiplomacy(world, from, to, emit) {
   for (const war of world.wars) {
     advanceWar(world, war, from, to, emit);
     if ((world.activeUntil ?? 0) >= to) reviewAllyCalls(world, war, to, emit);
+    coalitionSupport(world, war, to, emit);
   }
   const ended = world.wars.filter(war => war.status === 'ended').sort((a, b) => b.endedAt - a.endedAt);
   if (ended.length > 50) {
     const expired = new Set(ended.slice(50).filter(war => war.endedAt + returnBriefingWindow <= to).map(war => war.id));
     if (expired.size) world.wars = world.wars.filter(war => !expired.has(war.id));
   }
-  advanceAi(world, to, emit);
+  advanceAi(world, to, emit, queueMail);
 }

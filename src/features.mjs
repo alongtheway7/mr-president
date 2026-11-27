@@ -16,6 +16,7 @@
 import { pruneBoosts } from './boosts.mjs';
 import { domesticTime, realDomesticDeadline } from './clock.mjs';
 import protection from './features/protection.mjs';
+import reputation from './features/reputation.mjs';
 import queues from './features/queues.mjs';
 import dilemmas from './features/dilemmas.mjs';
 import council from './features/council.mjs';
@@ -29,7 +30,7 @@ import crises from './features/crises.mjs';
 import treaties from './features/treaties.mjs';
 
 // Order matters in advance: notifications sees finished queues; the return report comes last so that it sees everything else.
-export const FEATURES = [protection, queues, dilemmas, council, crises, treaties, espionage, legacy, seasons, agenda, notifications, returnReport];
+export const FEATURES = [protection, reputation, queues, dilemmas, council, crises, treaties, espionage, legacy, seasons, agenda, notifications, returnReport];
 
 // Built on first use, because feature modules and the core rules import each other.
 let handlers = null;

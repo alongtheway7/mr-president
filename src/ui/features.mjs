@@ -9,6 +9,7 @@
 // Controls must use sendButton() or <form data-action="...">; both post straight to the server action.
 // Existing tab ids: brief, office, council (the cabinet tab), economy (Development), foreign, intel, war-room.
 import protection from './features/protection.mjs';
+import reputation from './features/reputation.mjs';
 import queues from './features/queues.mjs';
 import dilemmas from './features/dilemmas.mjs';
 import council from './features/council.mjs';
@@ -22,7 +23,7 @@ import crises from './features/crises.mjs';
 import treaties from './features/treaties.mjs';
 
 // Order sets the order of panels on a shared tab.
-const UI_FEATURES = [returnReport, dilemmas, agenda, protection, queues, treaties, espionage, crises, council, legacy, seasons, notifications];
+const UI_FEATURES = [returnReport, dilemmas, agenda, protection, reputation, queues, treaties, espionage, crises, council, legacy, seasons, notifications];
 
 export const featureTabs = () => [...new Map(UI_FEATURES.filter(feature => feature.tab)
   .map(feature => [feature.tab[0], feature.tab])).values()];

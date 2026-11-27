@@ -1,13 +1,14 @@
 import { advisor, RULES } from './domestic.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from './civic-belief-questions.mjs';
 import { frontControl, STATECRAFT } from './diplomacy.mjs';
+import { REPUTATION } from './features/reputation.mjs';
 import {
   COVERAGE_MAX, INTEL_CATEGORIES, INTEL_MISSIONS, INTEL_PROGRAMS, INTEL_SPY_ASSIGNMENTS,
   intelligenceLevel, intelChance, intelCoverage, intelMissionDays, previewIntelProgram, spyPoints,
 } from './intelligence.mjs';
 import {
   advisorMarkup, app, button, byId, captureOpenPanels, clamp, dateFormat, drawClock,
-  ensureReference, formatGameDuration, gameDate, html, hydrateNationsFromReference, label, legends,
+  ensureReference, featureState, formatGameDuration, gameDate, html, hydrateNationsFromReference, label, legends,
   patchLiveMetrics, request, restoreOpenPanels, shortDate, stateQueryParams,
   stripLiveMetricValues, toast, warRoomWars,
 } from './ui/store.mjs';
@@ -546,7 +547,9 @@ async function handleCommand(target) {
         : 'A border skirmish is limited in scope and cannot capture territory.';
       const cost = war ? app.state.statecraft?.warCosts?.[targetCountry.id] : null;
       const price = cost ? `<p>This declaration costs <strong>${cost} influence</strong>. You have ${Math.floor(app.nations.get(app.state.nationId)?.influence ?? 0)}. Attacking a much weaker country costs more.</p>` : '';
-      openDialog(`${war ? 'Declare war on' : 'Skirmish with'} ${targetCountry.name}`, `<p class="subtle">${html(explanation)}</p>${price}`, war ? 'Declare war' : 'Begin skirmish',
+      const infamy = war ? app.state.statecraft?.warReputation?.[targetCountry.id] : REPUTATION.skirmish;
+      const standing = infamy ? `<p class="small">Adds <strong>${infamy}</strong> to your aggressor reputation (now ${featureState('reputation')?.own?.score ?? 0}). At ${REPUTATION.aggressor}, AI governments form a coalition against you.</p>` : '';
+      openDialog(`${war ? 'Declare war on' : 'Skirmish with'} ${targetCountry.name}`, `<p class="subtle">${html(explanation)}</p>${price}${standing}`, war ? 'Declare war' : 'Begin skirmish',
         () => act(war ? 'declareWar' : 'skirmish', { target: fields.target }, war ? 'Declaration issued.' : 'Skirmish recorded.'), true);
       break;
     }

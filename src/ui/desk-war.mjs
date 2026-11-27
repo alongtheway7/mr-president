@@ -76,6 +76,7 @@ function battleEndRecap(battle, sideName) {
   const winner = sideName(battle.result);
   switch (battle.endReason) {
     case 'front-limit': return `${winner} advanced to the campaign’s victory threshold.`;
+    case 'war-aim': return `${winner} took enough ground to dictate terms and end the war.`;
     case 'campaign-limit': return `The campaign reached its time limit. The final front position gave ${winner} the victory.`;
     case 'sector-change': return `${winner} gained enough ground to move the front into a different sector.`;
     case 'battle-day': return `${winner} gained enough ground to win by the end of the combat day.`;

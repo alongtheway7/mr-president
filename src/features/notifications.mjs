@@ -112,6 +112,20 @@ function checkNationAlerts(world, nation, ctx) {
     );
   }
 
+  const coalition = world.coalitions?.[nation.id];
+  if (coalition) {
+    const members = coalition.members.map(id => world.nations[id]?.name ?? id).join(', ');
+    pushAlert(
+      state,
+      `coalition:${coalition.since}`,
+      'wars',
+      'Coalition formed against you',
+      `${members} have united against ${nation.name} over its aggression. Open Diplomacy to review your reputation.`,
+      'foreign',
+      now,
+    );
+  }
+
   // 4. Queue finished (construction or research queue drained)
   const prev = state.lastQueue ?? queueSnapshot(nation);
   const curr = queueSnapshot(nation);
