@@ -1,7 +1,9 @@
 import { endShield, shieldBlocker } from './features/protection.mjs';
+import { treatyBlocker } from './features/treaties.mjs';
+import { clearBoost, setBoost } from './boosts.mjs';
 import { DEFAULT_SPEED, gameElapsed, gameTimeAt } from './clock.mjs';
 import { BATTLE_SCALES, combatPower, computeCombinedArms, mobilizeBattle, readiness, applyUnitLosses, capDeployedUnits, recordMilitaryLosses } from './battle-units.mjs';
-import { economyBasis, formatDollars } from './domestic.mjs';
+import { economyBasis, formatDollars, strategicTraits } from './domestic.mjs';
 import { INTELLIGENCE, spyPoints } from './intelligence.mjs';
 import { battlePlace, sectorNames } from './battle-places.mjs';
 
@@ -93,6 +95,33 @@ export function contestedFrontFraction(war) {
   const start = sectorThresholds[count - 1] ?? 0;
   return Math.min(1, Math.max(0, (progress - start) / (sectorThresholds[count] - start)));
 }
+
+export const PEACE_CLAUSES = {
+  reparations: {
+    id: 'reparations',
+    name: 'War reparations',
+    summary: 'The defeated side pays 10% of daily income to the victor for 14 real days.',
+    minSectors: 1,
+    aiWeight: 0.15,
+    durationMs: 14 * oneDay,
+    rate: 0.10,
+  },
+  dmz: {
+    id: 'dmz',
+    name: 'Demilitarised zone',
+    summary: 'Imposes −15% combat power and bars war declarations against the victor for 14 real days.',
+    minSectors: 1,
+    aiWeight: 0.20,
+    durationMs: 14 * oneDay,
+  },
+  puppet: {
+    id: 'puppet',
+    name: 'Puppet state',
+    summary: 'Installs a client government paying 12% income tribute and aligned in diplomacy (requires 2+ held sectors).',
+    minSectors: 2,
+    aiWeight: 0.45,
+  },
+};
 
 export const STATECRAFT = {
   tradeMaxPartners: 5,
@@ -349,9 +378,11 @@ function sanctionAction(world, nation, other, impose, now, emit) {
 
 function releaseOccupied(world, nation, other, now, emit) {
   const fullOccupation = other.occupiedBy === nation.id;
+  const isPuppet = other.puppetOf === nation.id;
   const heldSectors = Array.isArray(other.territoryHoldings) && other.territoryHoldings.includes(nation.id);
-  if (!fullOccupation && !heldSectors) fail(`Your country does not hold occupied territory in ${other.name}.`);
+  if (!fullOccupation && !heldSectors && !isPuppet) fail(`Your country does not hold occupied territory or a puppet government in ${other.name}.`);
   if (fullOccupation) delete other.occupiedBy;
+  if (isPuppet) delete other.puppetOf;
   if (heldSectors) {
     const remaining = other.territoryHoldings.map(holder => holder === nation.id ? null : holder);
     if (remaining.some(Boolean)) other.territoryHoldings = remaining;
@@ -362,7 +393,7 @@ function releaseOccupied(world, nation, other, now, emit) {
   const key = outreachKey(nation.id, other.id);
   const existing = outreachGoodwill(world, key, now);
   (world.outreachGoodwill ??= {})[key] = { points: Math.min(outreachRules.goodwillCap, existing + 10), elapsed: gameElapsed(world, now) };
-  emit('diplomacy', `${nation.name} restored sovereignty over occupied territory in ${other.name}.`);
+  emit('diplomacy', `${nation.name} restored sovereignty to ${other.name}.`);
 }
 
 function sendCable(world, nation, action, now) {
@@ -424,11 +455,20 @@ export function viewStatecraft(world, nation, now) {
   const trade = Object.values(world.economicPacts ?? {}).filter(entry => entry.countries.includes(nation.id));
   const sanctions = Object.values(world.sanctions ?? {}).filter(entry => entry.from === nation.id || entry.to === nation.id);
   const occupied = Object.values(world.nations).filter(other =>
-    other.occupiedBy === nation.id || other.territoryHoldings?.includes(nation.id),
+    other.occupiedBy === nation.id || other.territoryHoldings?.includes(nation.id) || other.puppetOf === nation.id,
   ).map(other => ({
-    id: other.id, full: other.occupiedBy === nation.id,
+    id: other.id,
+    full: other.occupiedBy === nation.id,
+    puppet: other.puppetOf === nation.id,
     sectors: (other.territoryHoldings ?? []).filter(holder => holder === nation.id).length,
+    traits: strategicTraits(other).labels,
   }));
+  const reparations = Object.values(world.reparations ?? {}).filter(rep =>
+    (!rep.until || rep.until > now) && (rep.from === nation.id || rep.to === nation.id),
+  );
+  const dmzs = Object.values(world.dmzs ?? {}).filter(entry =>
+    (!entry.until || entry.until > now) && (entry.target === nation.id || entry.by === nation.id),
+  );
   const lendLeaseCooldowns = Object.fromEntries(
     Object.entries(world.lendLeaseCooldowns ?? {})
       .filter(([key, until]) => key.startsWith(`${nation.id}|`) && until > elapsed)
@@ -437,7 +477,7 @@ export function viewStatecraft(world, nation, now) {
   const warCosts = nation.owner ? Object.fromEntries(Object.values(world.nations)
     .filter(other => other.id !== nation.id).map(other => [other.id, declarationCost(nation, other)])) : {};
   return {
-    trade, sanctions, occupied, lendLeaseCooldowns, warCosts,
+    trade, sanctions, occupied, reparations, dmzs, lendLeaseCooldowns, warCosts,
     lendLeaseActive: (nation.lendLeaseUntil ?? 0) > elapsed,
   };
 }
@@ -499,7 +539,12 @@ function pact(world, nation, other, action, now, emit, note) {
 
 export function declarationBlocker(world, nation, other, now) {
   if (conflict(world, nation.id) || conflict(world, other.id)) return 'One of these countries is already involved in a war.';
+  if (nation.puppetOf === other.id) return `A puppet government cannot declare war on ${other.name}.`;
   if (relation(world, nation.id, other.id)?.status === 'allied') return 'End the alliance before declaring war.';
+  const dmz = Object.values(world.dmzs ?? {}).find(entry => entry.target === nation.id && entry.by === other.id && entry.until > now);
+  if (dmz) return `A demilitarised zone prevents declaring war on ${other.name}.`;
+  const nap = treatyBlocker(world, nation, other, now);
+  if (nap) return nap;
   const recent = world.wars.some(war => war.status === 'ended' && war.endedAt + peaceTruce > now &&
     [war.attacker, war.defender].includes(nation.id) && [war.attacker, war.defender].includes(other.id));
   if (recent) return 'The truce remains in force for 24 real hours after peace.';
@@ -931,12 +976,33 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
   delete war.peaceOfferedBy;
   delete war.peaceTerms;
   delete war.peaceNote;
-  if (result === 'peace' && war.settlement?.count) {
-    const { side, count } = war.settlement;
+  if (result === 'peace' && (war.settlement?.count || war.settlement?.clause)) {
+    const { side, count = 0, clause } = war.settlement;
     const victor = side === 'attackers' ? attacker : defender;
     const target = side === 'attackers' ? defender : attacker;
-    target.territoryHoldings = Array.from({ length: FRONT_SECTORS }, (_, i) => i < count ? victor.id : target.territoryHoldings?.[i] ?? null);
-    emit('war', `${victor.name} kept ${count} of ${FRONT_SECTORS} sectors in ${target.name} under the peace agreement.`);
+    if (count > 0) {
+      target.territoryHoldings = Array.from({ length: FRONT_SECTORS }, (_, i) => i < count ? victor.id : target.territoryHoldings?.[i] ?? null);
+    }
+    const clausesText = [];
+    if (clause === 'reparations') {
+      const def = PEACE_CLAUSES.reparations;
+      const key = `${target.id}|${victor.id}`;
+      (world.reparations ??= {})[key] = { id: key, from: target.id, to: victor.id, rate: def.rate, since: now, until: now + def.durationMs };
+      clausesText.push('war reparations (10% income for 14 days)');
+    } else if (clause === 'puppet') {
+      target.puppetOf = victor.id;
+      recordRelation(world, victor.id, target.id, 'allied', now);
+      clausesText.push('puppet state status');
+    } else if (clause === 'dmz') {
+      const def = PEACE_CLAUSES.dmz;
+      const key = `${target.id}|${victor.id}`;
+      (world.dmzs ??= {})[key] = { id: key, target: target.id, by: victor.id, since: now, until: now + def.durationMs };
+      setBoost(target, 'dmz', { combat: -0.15 }, { until: null, label: 'Demilitarised zone' });
+      clausesText.push('a 14-day demilitarised zone');
+    }
+    const sectorPart = count > 0 ? `${victor.name} kept ${count} of ${FRONT_SECTORS} sectors in ${target.name}` : `${victor.name} and ${target.name} signed peace`;
+    const clausePart = clausesText.length ? ` with ${clausesText.join(' and ')}` : '';
+    emit('war', `${sectorPart}${clausePart} under the peace agreement.`);
   } else if (result === 'attackers') {
     if (attacker.occupiedBy === defender.id) {
       delete attacker.occupiedBy;
@@ -1001,7 +1067,9 @@ export function aiPeaceResponse(war, ai, terms) {
   const lead = aiSide === 'attackers' ? -front : front;
   const support = war.support?.[ai.id] ?? ai.happiness ?? 55;
   const score = lead + Math.max(0, 55 - support) / 100 + (war.battleDays ?? 0) / 200;
-  const needed = terms ? .15 + .2 * terms.count : -.05;
+  const sectorWeight = terms?.count ? .15 + .2 * terms.count : 0;
+  const clauseWeight = terms?.clause ? (PEACE_CLAUSES[terms.clause]?.aiWeight ?? 0) : 0;
+  const needed = (sectorWeight || clauseWeight) ? sectorWeight + clauseWeight : -.05;
   return { accepted: score >= needed - 1e-9, score, needed };
 }
 
@@ -1012,13 +1080,16 @@ function negotiate(world, nation, war, action, now, emit) {
     if (war.peaceOfferedBy !== other.id) fail('There is no peace offer from the other side.');
     if (war.peaceTerms) {
       const control = frontControl(war);
-      if (control.side !== war.peaceTerms.side || control.count < war.peaceTerms.count) fail('The front has changed. Ask the other side for a new offer.');
+      const minSectors = Math.max(war.peaceTerms.count ?? 0, war.peaceTerms.clause ? (PEACE_CLAUSES[war.peaceTerms.clause]?.minSectors ?? 1) : 0);
+      if (control.side !== war.peaceTerms.side || control.count < minSectors) fail('The front has changed. Ask the other side for a new offer.');
       war.settlement = war.peaceTerms;
     }
     finishWar(world, war, 'peace', now, emit);
     return;
   }
   const control = frontControl(war);
+  const clause = action.clause && PEACE_CLAUSES[action.clause] ? action.clause : null;
+  if (action.clause && !clause) fail('Choose a valid peace clause.');
   let terms = null;
   if (action.terms === 'frontline') {
     if (!control.count) fail('No sectors are currently held. You can offer peace without transfers.');
@@ -1028,12 +1099,19 @@ function negotiate(world, nation, war, action, now, emit) {
     }
     terms = { side: control.side, count: requested };
   }
+  if (clause) {
+    const def = PEACE_CLAUSES[clause];
+    if (control.count < def.minSectors) {
+      fail(`${def.name} requires holding at least ${def.minSectors} sector${def.minSectors === 1 ? '' : 's'} on the front.`);
+    }
+    terms = { ...(terms ?? { side: control.side, count: 0 }), clause };
+  }
   if (war.peaceOfferedBy && war.peaceOfferedBy !== nation.id) fail('The other side has an outstanding peace offer.');
   const note = cleanOptionalNote(action.note);
   if (!other.owner) {
     if (!aiPeaceResponse(war, other, terms).accepted) {
       fail(terms
-        ? `${other.name} declined the territorial terms. Gain more ground, ask for less, or wait for their war support to fall.`
+        ? `${other.name} declined the peace terms. Gain more ground, ask for less, or wait for their war support to fall.`
         : `${other.name} believes it is winning and declined peace. Push the front back or wait for their war support to fall.`);
     }
     if (terms) war.settlement = terms;
@@ -1046,13 +1124,19 @@ function negotiate(world, nation, war, action, now, emit) {
     war.peaceNote = note;
     pushCable(world, { from: nation.id, senderName: nation.name, recipients: [other.id], scope: 'peace', warId: war.id, message: `Peace offer: ${note}`, at: now });
   } else delete war.peaceNote;
-  emit('war', `${nation.name} offered peace to ${other.name}${terms ? ` with a transfer of ${terms.count} sectors` : ' without territorial transfers'}.`);
+  const parts = [];
+  if (terms?.count) parts.push(`a transfer of ${terms.count} sectors`);
+  if (terms?.clause) parts.push(PEACE_CLAUSES[terms.clause].name.toLowerCase());
+  emit('war', `${nation.name} offered peace to ${other.name}${parts.length ? ` with ${parts.join(' and ')}` : ' without territorial transfers'}.`);
 }
 
 function skirmish(world, nation, other, now, emit) {
   if (!nearby(nation, other)) fail('Skirmishes are limited to neighboring countries.');
   if (conflict(world, nation.id) || conflict(world, other.id)) fail('Skirmishes cannot take place during a declared war involving either country.');
   if (relation(world, nation.id, other.id)?.status === 'allied') fail('You cannot skirmish with an ally.');
+  if (nation.puppetOf === other.id) fail(`A puppet government cannot skirmish with ${other.name}.`);
+  const nap = treatyBlocker(world, nation, other, now);
+  if (nap) fail(nap);
   if ((nation.skirmishUntil ?? 0) > now || (other.skirmishUntil ?? 0) > now) {
     fail('Both countries need a six hour stand down after a skirmish.');
   }
@@ -1611,6 +1695,16 @@ export function advanceDiplomacy(world, from, to, emit) {
   }
   world.wars ??= [];
   world.relations ??= {};
+  for (const [key, rep] of Object.entries(world.reparations ?? {})) {
+    if (rep.until && rep.until <= to) delete world.reparations[key];
+  }
+  for (const [key, entry] of Object.entries(world.dmzs ?? {})) {
+    if (entry.until && entry.until <= to) {
+      delete world.dmzs[key];
+      const stillDmz = Object.values(world.dmzs ?? {}).some(other => other.target === entry.target && other.until > to);
+      if (!stillDmz && world.nations?.[entry.target]) clearBoost(world.nations[entry.target], 'dmz');
+    }
+  }
   settlePublicOutreach(world, to);
   for (const war of world.wars) {
     advanceWar(world, war, from, to, emit);

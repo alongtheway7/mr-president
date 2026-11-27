@@ -25,9 +25,11 @@ import seasons from './features/seasons.mjs';
 import agenda from './features/agenda.mjs';
 import notifications from './features/notifications.mjs';
 import returnReport from './features/return-report.mjs';
+import crises from './features/crises.mjs';
+import treaties from './features/treaties.mjs';
 
 // Order matters in advance: notifications sees finished queues; the return report comes last so that it sees everything else.
-export const FEATURES = [protection, queues, dilemmas, council, espionage, legacy, seasons, agenda, notifications, returnReport];
+export const FEATURES = [protection, queues, dilemmas, council, crises, treaties, espionage, legacy, seasons, agenda, notifications, returnReport];
 
 // Built on first use, because feature modules and the core rules import each other.
 let handlers = null;

@@ -1,6 +1,6 @@
 import mapCatalog from './map-catalog.generated.mjs';
 import { profileFor } from './profiles.mjs';
-import { initDomestic, advanceDomestic, civicModifiers, constitutionOf, crisisDays, domesticAction, incomeBreakdown, moodBaseline, religionPolicyLabel, takeOffice } from './domestic.mjs';
+import { initDomestic, advanceDomestic, civicModifiers, constitutionOf, crisisDays, domesticAction, incomeBreakdown, moodBaseline, occupiedManpowerBonus, religionPolicyLabel, takeOffice } from './domestic.mjs';
 import { DIPLOMACY_ACTIONS, advanceDiplomacy, allianceCloseness, coalitionAidView, declarationBlocker, diplomacyAction,
   viewCables, viewPublicOutreach, viewStatecraft } from './diplomacy.mjs';
 import { updateHistoricalDiplomacy } from './historical-diplomacy.mjs';
@@ -21,7 +21,7 @@ const HISTORICAL_PROFILE_VERSION = 1;
 const BELIEF_PROFILE_VERSION = 1;
 const BALANCE_VERSION = 1;
 const referenceFields = ['historicalName', 'historicalAuthority', 'startingName', 'startingAuthority', 'isoA3', 'centroid', 'verified', 'historicalNotes', 'historicalLeader', 'historicalEvidence'];
-const publicFields = ['id', 'name', ...referenceFields, 'leader', 'leaderTitle', 'government', 'democratic', 'economy', 'religion', 'religionPolicy', 'party', 'population', 'military', 'techLevel', 'happiness', 'approval', 'beliefs', 'occupiedBy', 'territoryHoldings', 'legislature', 'court', 'knownTech'];
+const publicFields = ['id', 'name', ...referenceFields, 'leader', 'leaderTitle', 'government', 'democratic', 'economy', 'religion', 'religionPolicy', 'party', 'population', 'military', 'techLevel', 'happiness', 'approval', 'beliefs', 'occupiedBy', 'puppetOf', 'territoryHoldings', 'legislature', 'court', 'knownTech'];
 const livePublicFields = publicFields.filter(key => !referenceFields.includes(key));
 
 export class ActionError extends Error {
@@ -222,7 +222,10 @@ export function advanceWorld(world, now) {
       const days = (domesticEnd - domesticStart) * DEFAULT_SPEED / DAY;
       const elapsedStart = gameElapsed(world, start);
       for (const n of nations) {
-        if (active(n)) replenishMilitary(n, year, days, (n.lendLeaseUntil ?? 0) > elapsedStart ? 1.5 : 1);
+        if (active(n)) {
+          const speed = ((n.lendLeaseUntil ?? 0) > elapsedStart ? 1.5 : 1) * (1 + occupiedManpowerBonus(n, world));
+          replenishMilitary(n, year, days, speed);
+        }
       }
       updateHistoricalDiplomacy(world, end);
       const openWars = new Set(world.wars.filter(war => war.status !== 'ended').map(war => war.id));

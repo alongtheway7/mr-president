@@ -506,11 +506,18 @@ async function handleCommand(target) {
           ${control.count ? '<option value="frontline">Include held frontline sectors</option>' : ''}
         </select></label>
         ${control.count ? `<label>Sectors transferred (if frontline selected)<select name="sectors">${sectorOptions}</select></label>` : ''}
+        ${control.count ? `<label>Additional peace clause<select name="clause">
+          <option value="">None</option>
+          <option value="reparations">War reparations (10% income for 14 days)</option>
+          <option value="dmz">Demilitarised zone (−15% combat, no war for 14 days)</option>
+          ${control.count >= 2 ? '<option value="puppet">Puppet state (12% tribute & diplomatic alignment)</option>' : ''}
+        </select></label>` : ''}
         <label>Optional diplomatic note<textarea name="note" maxlength="${STATECRAFT.cableNoteLength}" rows="3" placeholder="Add a message to the opposing leader…"></textarea></label>
       </div>`, 'Send peace offer', values => act('offerPeace', {
         warId: war.id,
         terms: values.terms === 'frontline' ? 'frontline' : undefined,
         sectors: values.terms === 'frontline' ? values.sectors : undefined,
+        clause: values.clause || undefined,
         note: values.note || undefined,
       }, 'Peace offer sent.'));
       break;

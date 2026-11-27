@@ -1,6 +1,6 @@
 import { TECHNOLOGIES } from './profiles.mjs';
 import { INTELLIGENCE, spyPoints, spyRate } from './intelligence.mjs';
-import { expandMilitaryPool, restoreMilitary } from './battle-units.mjs';
+import { expandMilitaryPool, hasPort, restoreMilitary } from './battle-units.mjs';
 import { boost } from './boosts.mjs';
 
 const DAY = 86_400_000;
@@ -251,6 +251,40 @@ export function takeOffice(n, now, leader, world) {
   n.impeachment = null;
 }
 
+export function territoryShare(other, holderId) {
+  if (!other || !holderId || other.id === holderId) return 0;
+  if (other.occupiedBy === holderId) return 1;
+  if (Array.isArray(other.territoryHoldings)) {
+    const held = other.territoryHoldings.filter(id => id === holderId).length;
+    if (held > 0) return held / Math.max(1, other.territoryHoldings.length);
+  }
+  return 0;
+}
+
+export function strategicTraits(nation) {
+  if (!nation) return { port: false, resources: false, manpower: false, labels: [] };
+  const port = hasPort(nation);
+  const resources = economyBasis(nation) >= 12_000_000 || /market|mixed/i.test(String(nation.economy ?? ''));
+  const manpower = (nation.population ?? 0) >= 10_000_000;
+  const labels = [];
+  if (port) labels.push('Deep-water ports');
+  if (resources) labels.push('Resource & industrial hub');
+  if (manpower) labels.push('Manpower reserve');
+  return { port, resources, manpower, labels };
+}
+
+export function occupiedManpowerBonus(n, world) {
+  if (!world?.nations || !n?.id) return 0;
+  let extraPop = 0;
+  for (const other of Object.values(world.nations)) {
+    const share = territoryShare(other, n.id);
+    if (share > 0) extraPop += (other.population ?? 0) * share * 0.1;
+  }
+  if (extraPop <= 0) return 0;
+  const ownPop = Math.max(1_000_000, n.population ?? 1_000_000);
+  return Math.min(0.4, Math.round((extraPop / ownPop) * 1000) / 1000);
+}
+
 export function occupiedCount(n, world) {
   if (!world?.nations || !n?.id) return 0;
   let count = 0;
@@ -269,6 +303,10 @@ export function incomeBreakdown(n, world) {
   let sanctionedBy = 0;
   let sanctioning = 0;
   let occupationTribute = 0;
+  let occupiedPorts = 0;
+  let puppetTribute = 0;
+  let reparationsReceived = 0;
+  let reparationsPaid = 0;
   if (world && n.id) {
     for (const pact of Object.values(world.economicPacts ?? {})) {
       if (pact.status === 'active' && pact.countries?.includes(n.id)) tradePartners += 1;
@@ -279,23 +317,50 @@ export function incomeBreakdown(n, world) {
     }
     if (world.nations) {
       for (const other of Object.values(world.nations)) {
-        if (other.occupiedBy === n.id) occupationTribute += (Number(other.income) || 0) * 0.15;
+        const share = territoryShare(other, n.id);
+        if (share > 0) {
+          const traits = strategicTraits(other);
+          const rate = traits.resources ? 0.20 : 0.15;
+          occupationTribute += (Number(other.income) || 0) * rate * share;
+          if (traits.port && share >= 0.5) occupiedPorts += 1;
+        }
+        if (other.puppetOf === n.id && other.occupiedBy !== n.id) {
+          puppetTribute += (Number(other.income) || 0) * 0.12;
+        }
       }
+    }
+    const now = world.updatedAt ?? 0;
+    for (const rep of Object.values(world.reparations ?? {})) {
+      if (rep.until && now && rep.until <= now) continue;
+      const payer = world.nations?.[rep.from];
+      const amount = (Number(payer?.income) || 0) * (rep.rate ?? 0.10);
+      if (rep.to === n.id) reparationsReceived += amount;
+      if (rep.from === n.id) reparationsPaid += amount;
     }
   }
   const tradeBonus = Math.min(0.20, tradePartners * 0.04);
+  const portBonus = Math.min(0.06, occupiedPorts * 0.02);
   const sanctionPenalty = Math.min(0.25, sanctionedBy * 0.06);
   const sanctionCost = Math.min(0.10, sanctioning * 0.02);
   const occupiedPenalty = n.occupiedBy ? 0.25 : 0;
-  const statecraftMult = Math.max(0.4, 1 + tradeBonus - sanctionPenalty - sanctionCost - occupiedPenalty);
+  const puppetBurden = n.puppetOf && !n.occupiedBy ? 0.12 : 0;
+  const statecraftMult = Math.max(0.4, 1 + tradeBonus + portBonus - sanctionPenalty - sanctionCost - occupiedPenalty - puppetBurden);
   const boostMultiplier = 1 + boost(n, 'income');
-  const effective = Math.round((Math.max(5, base * econMult * financeMult * statecraftMult * boostMultiplier) + occupationTribute) * 100) / 100;
+  const rawEffective = Math.max(5, base * econMult * financeMult * statecraftMult * boostMultiplier)
+    + occupationTribute + puppetTribute + reparationsReceived - reparationsPaid;
+  const effective = Math.round(Math.max(5, rawEffective) * 100) / 100;
   const upkeep = upkeepBreakdown(n, world);
+  const occupiedManpower = occupiedManpowerBonus(n, world);
   return {
     upkeep, net: Math.round((effective - upkeep.total) * 100) / 100,
     base, tier, economyMultiplier: econMult, financeMultiplier: financeMult,
-    tradePartners, tradeBonus, sanctionedBy, sanctionPenalty, sanctioning, sanctionCost,
-    occupiedPenalty, occupationTribute: Math.round(occupationTribute * 100) / 100, boostMultiplier, effective,
+    tradePartners, tradeBonus, portBonus, occupiedPorts, sanctionedBy, sanctionPenalty, sanctioning, sanctionCost,
+    occupiedPenalty, puppetBurden,
+    occupationTribute: Math.round(occupationTribute * 100) / 100,
+    puppetTribute: Math.round(puppetTribute * 100) / 100,
+    reparationsReceived: Math.round(reparationsReceived * 100) / 100,
+    reparationsPaid: Math.round(reparationsPaid * 100) / 100,
+    occupiedManpower, boostMultiplier, effective,
   };
 }
 

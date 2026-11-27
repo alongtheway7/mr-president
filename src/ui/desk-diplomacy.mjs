@@ -1,4 +1,4 @@
-import { ALLIANCE_OUTREACH_COST, ALLIANCE_OUTREACH_GAIN, frontControl, lendLeaseAmount, STATECRAFT } from '../diplomacy.mjs';
+import { ALLIANCE_OUTREACH_COST, ALLIANCE_OUTREACH_GAIN, frontControl, lendLeaseAmount, PEACE_CLAUSES, STATECRAFT } from '../diplomacy.mjs';
 import { formatDollars as treasury } from '../domestic.mjs';
 import {
   amount, app, button, dateFormat, due, featureState, gameDate, html, label, relation, sendButton, warsFor,
@@ -45,7 +45,9 @@ export function renderWar(nation, war, detailed = false) {
   }
   const percentages = Math.round(Math.max(war.progress ?? 0, war.defenseProgress ?? 0) * 100);
   const terms = war.peaceTerms;
-  const transfer = terms ? `${name(terms.side === 'attackers' ? war.attacker : war.defender)} keeps ${terms.count} held sector${terms.count === 1 ? '' : 's'} in ${name(terms.side === 'attackers' ? war.defender : war.attacker)}.` : 'No new sectors change hands.';
+  const sectorText = terms?.count ? `${name(terms.side === 'attackers' ? war.attacker : war.defender)} keeps ${terms.count} held sector${terms.count === 1 ? '' : 's'} in ${name(terms.side === 'attackers' ? war.defender : war.attacker)}.` : 'No new sectors change hands.';
+  const clauseText = terms?.clause && PEACE_CLAUSES[terms.clause] ? ` Clause: ${PEACE_CLAUSES[terms.clause].name}.` : '';
+  const transfer = `${sectorText}${clauseText}`;
   return `<article class="card"><h3>${html(name(war.attacker))} vs. ${html(name(war.defender))}</h3>
     <p class="subtle">${html(attackers.map(name).join(', '))} / ${html(defenders.map(name).join(', '))}</p>
     ${war.noticePending ? '<p>Waiting for the declaration email to send.</p>' : war.status === 'warning' ? `<p>Fighting begins in ${due(war.startsAt)} real time.</p>` : `<p>${label(war.status)} · ${percentages}% campaign progress</p><progress max="100" value="${percentages}" aria-label="Campaign progress"></progress>`}
@@ -68,7 +70,7 @@ function renderStatecraftControls(nation, other) {
   const targetSideInWar = targetWar && (targetWar.attackers.includes(target) ? 'attackers' : 'defenders');
   const canLendLease = Boolean(targetWar && ownSideInWar !== (targetSideInWar === 'attackers' ? 'defenders' : 'attackers'));
   const cooldownDays = sc?.lendLeaseCooldowns?.[target] ?? 0;
-  const holdsTerritory = other.occupiedBy === nation.id || other.territoryHoldings?.includes(nation.id);
+  const holdsTerritory = other.occupiedBy === nation.id || other.puppetOf === nation.id || other.territoryHoldings?.includes(nation.id);
 
   const buttons = [];
   if (trade?.status === 'active') {

@@ -115,10 +115,16 @@ function renderIncomeBreakdownDetails(nation) {
     [`Economy tier (${breakdown.tier})`, `×${breakdown.economyMultiplier.toFixed(2)}`],
     ['Finance Minister', breakdown.financeMultiplier > 1 ? '+12%' : 'Not appointed'],
     ['Trade agreements', breakdown.tradePartners ? `+${Math.round(breakdown.tradeBonus * 100)}% (${breakdown.tradePartners} active)` : 'None'],
+    ['Occupied deep-water ports', breakdown.portBonus > 0 ? `+${Math.round(breakdown.portBonus * 100)}% (${breakdown.occupiedPorts})` : null],
     ['Sanctions received', breakdown.sanctionedBy ? `−${Math.round(breakdown.sanctionPenalty * 100)}% (${breakdown.sanctionedBy})` : null],
     ['Sanctions imposed', breakdown.sanctioning ? `−${Math.round(breakdown.sanctionCost * 100)}% (${breakdown.sanctioning})` : null],
     ['Occupation penalty', breakdown.occupiedPenalty ? '−25% (occupied)' : null],
+    ['Puppet tribute paid', breakdown.puppetBurden ? '−12% (puppet state)' : null],
     ['Occupation revenue', breakdown.occupationTribute > 0 ? `+${treasury(breakdown.occupationTribute)}` : null],
+    ['Puppet tribute received', breakdown.puppetTribute > 0 ? `+${treasury(breakdown.puppetTribute)}` : null],
+    ['War reparations received', breakdown.reparationsReceived > 0 ? `+${treasury(breakdown.reparationsReceived)}` : null],
+    ['War reparations paid', breakdown.reparationsPaid > 0 ? `−${treasury(breakdown.reparationsPaid)}` : null],
+    ['Occupied manpower bonus', breakdown.occupiedManpower > 0 ? `+${Math.round(breakdown.occupiedManpower * 100)}% replenishment` : null],
     ['Effective daily income', treasury(breakdown.effective)],
     ['Army upkeep', breakdown.upkeep ? `−${treasury(breakdown.upkeep.military)}` : null],
     ['Cabinet upkeep', breakdown.upkeep?.cabinet ? `−${treasury(breakdown.upkeep.cabinet)}` : null],
@@ -198,10 +204,10 @@ export function renderOffice(nation) {
       <div class="actions">${sendButton('Sign into law', 'sign', {}, 'primary')}${sendButton('Veto', 'veto', {}, 'danger')}</div></section>` : ''}
     ${briefingRows([['Governing party', nation.party], ['Constitutional model', label(constitution.archetype)]])}
     ${renderIncomeBreakdownDetails(nation)}
-    ${occupiedList.length ? `<section class="card"><h3>Occupied territories</h3>
-      <p class="small subtle">Each full occupation yields 15% of that nation’s base income and costs treasury upkeep plus 0.35 daily influence.</p>
+    ${occupiedList.length ? `<section class="card"><h3>Occupied & client territories</h3>
+      <p class="small subtle">Occupied land provides proportional income (15–20% with resource hubs), deep-water port bonuses, and manpower for force replenishment. Puppet states pay 12% tribute.</p>
       ${occupiedList.map(item => `<div class="war-participant"><strong>${html(app.nations.get(item.id)?.name ?? item.id)}</strong>
-        <span>${item.full ? 'Full occupation' : `${item.sectors} held sectors`}</span>
+        <span>${item.full ? 'Full occupation' : item.puppet ? 'Puppet state' : `${item.sectors} held sectors`}${item.traits?.length ? ` · ${html(item.traits.join(', '))}` : ''}</span>
         ${sendButton('Restore sovereignty', 'releaseOccupied', { target: item.id })}</div>`).join('')}
     </section>` : ''}
     ${renderMilitaryPool(nation)}

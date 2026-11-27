@@ -16,7 +16,7 @@ const landlocked = new Set('AFG AND ARM AUT AZE BTN BOL BWA BFA BDI CAF TCD CZE 
 const sum = (values, fn) => kinds.reduce((total, key) => total + fn(key, values[key] ?? 0), 0);
 
 const countryCode = nation => nation.isoA3 || partyHistory.regions[nation.id] || (nation.id === 'united-states' ? 'USA' : '');
-const hasPort = nation => !landlocked.has(countryCode(nation));
+export const hasPort = nation => !landlocked.has(countryCode(nation));
 
 function estimatedFormations(nation, year) {
   const strength = Math.max(1, nation.military ?? 0);
