@@ -21,18 +21,22 @@ const blocks = list => `linear-gradient(90deg, ${list.map((c, i) => `${c} ${i * 
 export const colors = {
   open: '#415975', ai: blocks(mapTones.slice(0, 4)), held: blocks(playerColors.slice(0, 3)), mine: '#f2c14e',
   occupied: stripes('#4d6580', '#e0763a'),
-  democracy: '#388b81', republic: '#658598', monarchy: '#9166a2', centralized: '#9f604e',
-  mixed: '#6983ad', market: '#3a8b70', planned: '#a75d60', agrarian: '#8b754d',
-  christianity: '#568dbe', islam: '#37917c', buddhism: '#c99b52', hinduism: '#b37058', judaism: '#9b75ba',
-  unaffiliated: '#738fb1', otherReligion: '#ad718b', mixedReligion: '#716a7e', uninhabited: '#2b3544', noEvidence: '#414a55',
-  civicLow: '#30536d', civicLowerMiddle: '#487c9b', civicUpperMiddle: '#62a4bd', civicHigh: '#9ed1d7',
-  valley: '#434c64', middle: '#69639b', peak: '#9c73bb',
-  ally: '#3d9374', rival: '#b46265', proposal: '#a2854c', neutral: '#405676',
+  // Okabe-Ito inspired colour-blind-safe data palettes
+  democracy: '#0072b2', republic: '#56b4e9', monarchy: '#009e73', absoluteMonarchy: '#cc79a7',
+  colony: '#e69f00', oneParty: '#d55e00', military: '#b89c2e', centralized: '#6e7b8b',
+  mixed: '#56b4e9', market: '#009e73', planned: '#d55e00', agrarian: '#e69f00',
+  christianity: '#0072b2', islam: '#009e73', buddhism: '#e69f00', hinduism: '#d55e00', judaism: '#cc79a7',
+  unaffiliated: '#56b4e9', otherReligion: '#f0e442', mixedReligion: '#7e7396', uninhabited: '#2b3544', noEvidence: '#414a55',
+  civicLow: '#234663', civicLowerMiddle: '#3c78a3', civicUpperMiddle: '#56b4e9', civicHigh: '#b2e0f5',
+  valley: '#3e4c66', middle: '#7a68a6', peak: '#e69f00',
+  ally: '#009e73', rival: '#d55e00', proposal: '#e69f00', neutral: '#405676',
 };
 
 export const legends = {
   control: [['ai', 'AI nations'], ['held', 'Players'], ['mine', 'Your nation'], ['occupied', 'Occupied']],
-  government: [['democracy', 'Electoral'], ['republic', 'Other republic'], ['monarchy', 'Monarchy'], ['centralized', 'Other']],
+  government: [['democracy', 'Electoral'], ['republic', 'Other republic'], ['monarchy', 'Constitutional monarchy'],
+    ['absoluteMonarchy', 'Absolute monarchy'], ['colony', 'Colony / external'], ['oneParty', 'One-party / autocracy'],
+    ['military', 'Military'], ['centralized', 'Other'], ['noEvidence', 'Unrecorded']],
   economy: [['market', 'Market'], ['mixed', 'Mixed'], ['planned', 'State led'], ['agrarian', 'Agrarian / other']],
   religion: [['christianity', 'Christianity'], ['islam', 'Islam'], ['buddhism', 'Buddhism'], ['hinduism', 'Hinduism'],
     ['judaism', 'Judaism'], ['unaffiliated', 'Unaffiliated'], ['otherReligion', 'Other religion'],
@@ -105,6 +109,7 @@ export const app = {
   warRoomWar: '',
   tabBeforeWatch: null,
   mapView: 'control',
+  legendFilter: null,
   civicQuestion: CIVIC_BELIEF_QUESTIONS[0],
   mapSize: [920, 490],
   transform: { x: 0, y: 0, k: 1 },

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { battleUpdateText, coalitionName, groupBattleLog, mergeDispatches, movementText } from '../src/ui/war-labels.mjs';
 import { wireGroups, wireIcon } from '../src/ui/wire.mjs';
+import { BATTLE_ERAS, battleArtByEra, battleArtForYear, battleEra } from '../src/battle-art.mjs';
 
 const names = { usa: 'United States of America', russia: 'Russia', canada: 'Canada', italy: 'Italy' };
 const nameOf = id => names[id];
@@ -98,4 +99,18 @@ test('build generates quantized TopoJSON files for every atlas', async () => {
     assert.equal(topo.type, 'Topology');
     assert.ok(topo.objects?.countries?.geometries?.length > 0, `${entry.file} topo missing countries`);
   }
+});
+
+test('era sprite sets cover all four periods and all four military arms', () => {
+  assert.equal(battleEra(1805), 'early');
+  assert.equal(battleEra(1890), 'industrial');
+  assert.equal(battleEra(1938), 'worldwar');
+  assert.equal(battleEra(2026), 'modern');
+  for (const era of BATTLE_ERAS) {
+    for (const arm of ['troops', 'tanks', 'jets', 'ships']) {
+      assert.ok(Array.isArray(battleArtByEra[era][arm]) && battleArtByEra[era][arm].length > 0, `${era}.${arm} missing`);
+    }
+  }
+  assert.notEqual(battleArtForYear(1805).ships, battleArtForYear(2026).ships);
+  assert.notEqual(battleArtForYear(1938).jets, battleArtForYear(2026).jets);
 });

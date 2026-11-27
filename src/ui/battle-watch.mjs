@@ -3,7 +3,7 @@ import { BATTLE_SCALES, UNIT_NAMES } from '../battle-units.mjs';
 import { INTEL_CATEGORIES } from '../intelligence.mjs';
 import { sectorOrder } from '../sectors.mjs';
 import { frontGeometry } from './geometry.mjs';
-import { battleArt } from '../battle-art.mjs';
+import { battleArtForYear } from '../battle-art.mjs';
 import { pushBattleCallout, stopBattleFx, syncBattleFx } from './battle-fx.mjs';
 import {
   amount, app, button, byId, clamp, coalitionName, countdown, dateFormat, forceColors, gameDate, html, intelMetricNames,
@@ -22,12 +22,18 @@ export function unitIcon(kind, x, y) {
   return svg('path', { d: unitPaths[kind], transform: `translate(${x} ${y}) scale(.78)`, class: 'force-icon' });
 }
 
-export function battleSprite(kind, scale, facing = 1) {
+function currentGameYear() {
+  const date = gameDate(Date.now() + app.clockOffset);
+  return (date && Number.isFinite(+date) ? date.getUTCFullYear() : null) ?? app.state.world?.startYear ?? 2026;
+}
+
+export function battleSprite(kind, scale, facing = 1, year = currentGameYear()) {
   const flip = facing < 0 ? -1 : 1;
   const sprite = svg('g', { class: `battle-sprite sprite-${kind}`, transform: `scale(${scale * flip} ${scale})` });
-  if (battleArt[kind]) {
+  const art = battleArtForYear(year)[kind];
+  if (art) {
     const image = svg('g', { transform: 'translate(-24 -16)' });
-    for (const [d, fill] of battleArt[kind]) image.append(svg('path', { d, fill }));
+    for (const [d, fill] of art) image.append(svg('path', { d, fill }));
     sprite.append(image);
   } else {
     sprite.append(unitIcon(kind, -6, -6));
@@ -258,6 +264,29 @@ export function paintWatchOverlay(war) {
     app.watchLabels.append(dot);
     taken.push(box);
     if (index && ++shown >= NEARBY_LABELS) break;
+  }
+
+  // Pin recent completed battles on the theatre map to show the campaign trail.
+  for (const past of (war.battles ?? []).slice(0, 8)) {
+    if (!past.coordinates || past.number === battle?.number) continue;
+    const pt = app.projection(past.coordinates);
+    if (!pt || distance(pt) < 16) continue;
+    const [px, py] = screen(pt);
+    if (px < 16 || px > width - 16 || py < bounds.top || py > bounds.bottom) continue;
+    const side = ['attackers', 'defenders'].includes(past.result) ? past.result : 'neutral';
+    const pin = svg('g', {
+      class: 'watch-past-battle',
+      'data-side': side,
+      transform: `translate(${pt.join(' ')}) scale(${1 / k})`,
+    });
+    pin.append(svg('circle', { r: 7.5 }));
+    const num = svg('text', { x: 0, y: 3, 'text-anchor': 'middle' });
+    num.textContent = String(past.number ?? '');
+    const title = svg('title');
+    const winner = side === 'neutral' ? 'Inconclusive' : `${coalitionName(war, side)} victory`;
+    title.textContent = `${past.name} — ${winner}`;
+    pin.append(num, title);
+    app.watchLabels.append(pin);
   }
 }
 
@@ -741,6 +770,36 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
     centerWatch(focus, zoom);
   }
 
+  function renderBattleResultCard(war, battle) {
+    const card = byId('watch-result-card');
+    if (!card) return;
+    if (!battle || !battle.endedAt || app.watchView?.dismissedResult === battle.number) {
+      card.hidden = true;
+      card.replaceChildren();
+      return;
+    }
+    const side = ['attackers', 'defenders'].includes(battle.result) ? battle.result : null;
+    const outcome = side ? `${coalitionName(war, side)} victory`
+      : battle.result === 'ceasefire' ? 'Ceasefire' : 'Inconclusive';
+    const sectorChanges = (battle.timeline ?? []).filter(event => event.type === 'control')
+      .flatMap(event => event.changes ?? [])
+      .map(change => `${sectorName(change.region, change.sector)} captured`);
+    const totalLosses = Object.values(battle.losses ?? {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    const parts = [outcome, ...sectorChanges.slice(0, 2), ...(totalLosses > 0 ? [`${compactUnits(Math.round(totalLosses))} casualties`] : [])];
+    const markup = `<div class="watch-result-body">
+        <p class="eyebrow">Battle concluded</p>
+        <strong>${html(battle.name)}</strong>
+        <p>${html(parts.join(' · '))}</p>
+      </div>
+      <button type="button" class="quiet" data-cmd="dismiss-battle-result" data-id="${battle.number}" aria-label="Dismiss battle result">×</button>`;
+    if (app.watchView.resultMarkup !== markup) {
+      app.watchView.resultMarkup = markup;
+      card.innerHTML = markup;
+    }
+    card.dataset.side = side ?? 'neutral';
+    card.hidden = false;
+  }
+
   function closeBattleWatch(restore) {
     if (!app.watchView) return;
     const previous = app.watchView;
@@ -749,6 +808,8 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
     stopBattleFx();
     byId('battle-watch').hidden = true;
     byId('battle-watch-stats').hidden = true;
+    const resultCard = byId('watch-result-card');
+    if (resultCard) { resultCard.hidden = true; resultCard.replaceChildren(); }
     byId('watch-coalitions').replaceChildren();
     byId('watch-facts').replaceChildren();
     byId('battle-watch-feed-items').replaceChildren();
@@ -828,12 +889,17 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
       app.watchView.front = watchFront(war);
       byId('battle-watch-event').textContent = war.status === 'ended' ? 'The campaign has ended.'
         : war.status === 'paused' ? 'Combat paused.' : 'Waiting for combat to begin.';
+      if (war.status === 'ended') renderBattleResultCard(war, war.battles?.[0]);
       return;
     }
     if (app.watchView.number !== current?.number && current) {
+      if (app.watchView.number != null && war.battles?.[0]) {
+        app.watchView.shownResult = war.battles[0];
+      }
       frameWatch(war);
       app.watchView.number = current.number;
     }
+    renderBattleResultCard(war, app.watchView.shownResult);
 
     const updates = [...watchRecords(war)].filter(([key]) => !app.watchView.seen.has(key));
     for (const [key] of updates) app.watchView.seen.add(key);

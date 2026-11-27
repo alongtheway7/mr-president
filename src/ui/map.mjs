@@ -38,10 +38,18 @@ function prepareFeature(feature) {
   return feature;
 }
 
-function governmentKey(nation) {
-  if (/monarchy|kingdom|imperial|sultanate/i.test(nation.government)) return 'monarchy';
+export function governmentKey(nation) {
+  const gov = String(nation?.government ?? '');
+  if (!gov || /unavailable|unrecorded/i.test(gov)) return 'noEvidence';
+  if (/colonial|colonies|externally appointed|overseas|protection/i.test(gov)) return 'colony';
+  if (/military/i.test(gov)) return 'military';
+  if (/one-party|fascist|dictatorship|autocracy|socialist state/i.test(gov)) return 'oneParty';
+  if (/monarchy|kingdom|imperial|sultanate|emirate|shogunate|royal|chiefly/i.test(gov)) {
+    if (nation.democratic || /constitutional|parliamentary/i.test(gov)) return 'monarchy';
+    return 'absoluteMonarchy';
+  }
   if (nation.democratic) return 'democracy';
-  if (/republic/i.test(nation.government)) return 'republic';
+  if (/republic/i.test(gov)) return 'republic';
   return 'centralized';
 }
 
@@ -50,6 +58,30 @@ function economyKey(nation) {
   if (/mixed|social market/i.test(nation.economy)) return 'mixed';
   if (/market|capitalist/i.test(nation.economy)) return 'market';
   return 'agrarian';
+}
+
+function nationLegendKey(nation, view = app.mapView) {
+  if (view === 'religion') return religionMapKey(nation?.historicalEvidence?.religion);
+  if (view === 'civic') {
+    const share = civicReading(nation)?.share;
+    if (!Number.isFinite(share)) return 'noEvidence';
+    return share < 25 ? 'civicLow' : share < 50 ? 'civicLowerMiddle' : share < 75 ? 'civicUpperMiddle' : 'civicHigh';
+  }
+  if (!nation) return 'open';
+  if (view === 'government') return governmentKey(nation);
+  if (view === 'economy') return economyKey(nation);
+  if (view === 'military') {
+    const strength = nation.combatStrength ?? 0;
+    return strength >= 115 ? 'peak' : strength >= 70 ? 'middle' : 'valley';
+  }
+  if (view === 'relations') {
+    if (nation.id === app.state.nationId) return 'mine';
+    const status = relation(app.state.nationId, nation.id)?.status;
+    return { allied: 'ally', rival: 'rival', proposed: 'proposal' }[status] || 'neutral';
+  }
+  if (nation.id === app.state.nationId) return 'mine';
+  if (nation.owner) return 'held';
+  return 'ai';
 }
 
 export function religionMapKey(record) {
@@ -575,6 +607,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
         app.battlePin.append(svg('circle', { r: 7 }), name);
       }
     }
+    updateMinimap();
   }
 
   function paintMap() {
@@ -625,6 +658,10 @@ export function createMapController({ renderDesk, onWatchChange }) {
       }
       shape.classList.toggle('selected', id === app.selected);
       shape.classList.toggle('mine', id === app.state.nationId);
+      const filterKey = !watched && app.legendFilter?.view === app.mapView ? app.legendFilter.key : null;
+      const matchesFilter = !filterKey || background
+        || (filterKey === 'occupied' ? Boolean(occupier) : nationLegendKey(nation, app.mapView) === filterKey);
+      shape.classList.toggle('legend-dimmed', Boolean(filterKey && !matchesFilter));
     }
     // Countries at war are tinted by side.
     if (!watched && app.mapView === 'control') {
@@ -688,12 +725,53 @@ export function createMapController({ renderDesk, onWatchChange }) {
         + (isParticipant(watched) ? '<span>Unit bars show confirmed remaining strength</span>' : '');
       return;
     }
-    let markup = legends[app.mapView].map(([key, label]) => swatch(colors[key], label)).join('');
+    const activeKey = app.legendFilter?.view === app.mapView ? app.legendFilter.key : null;
+    const chip = (key, label) => `<button type="button" class="legend-chip" data-cmd="legend-filter" data-id="${html(key)}" aria-pressed="${activeKey === key}"><i class="swatch" style="--color:${colors[key]}" aria-hidden="true"></i>${html(label)}</button>`;
+    let markup = legends[app.mapView].map(([key, label]) => chip(key, label)).join('');
     if (mapWars.length) {
       if (app.mapView === 'control') markup += swatch(forceColors.attackers, 'War declarer’s side') + swatch(forceColors.defenders, 'Defending side');
       markup += '<span><i class="swatch battle-swatch" aria-hidden="true"></i>Contested sector</span>';
     }
     byId('legend').innerHTML = markup;
+  }
+
+  function buildMinimap() {
+    const mini = byId('minimap-svg');
+    if (!mini || !app.projection) return;
+    const [width, height] = app.mapSize;
+    mini.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    mini.replaceChildren();
+    const land = svg('g', { class: 'minimap-land' });
+    for (const shape of app.shapes.values()) {
+      const d = shape.getAttribute('d');
+      if (d) land.append(svg('path', { d }));
+    }
+    const viewport = svg('rect', { class: 'minimap-viewport', x: 0, y: 0, width, height });
+    mini.append(land, viewport);
+    app.minimapViewport = viewport;
+  }
+
+  function updateMinimap() {
+    const box = byId('map-minimap');
+    if (!box || !app.minimapViewport) return;
+    const landingVisible = !byId('landing')?.hidden;
+    const show = app.transform.k > 1.35 && !app.watchView && !landingVisible && !matchMedia('(max-width: 760px)').matches;
+    box.hidden = !show;
+    if (!show) return;
+    const [width, height] = app.mapSize;
+    const { x, y, k } = app.transform;
+    app.minimapViewport.setAttribute('x', (-x / k).toFixed(1));
+    app.minimapViewport.setAttribute('y', (-y / k).toFixed(1));
+    app.minimapViewport.setAttribute('width', (width / k).toFixed(1));
+    app.minimapViewport.setAttribute('height', (height / k).toFixed(1));
+  }
+
+  function panBy(dx, dy) {
+    if (!app.mapGroup) return;
+    app.viewTouched = true;
+    app.transform.x += dx;
+    app.transform.y += dy;
+    applyTransform();
   }
 
   watchController = createWatchController({ applyTransform, paintMap, closeForceDetail, onWatchChange });
@@ -754,6 +832,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     app.watchLabels = svg('g', { class: 'watch-overlay', 'aria-hidden': 'true' });
     app.mapGroup.append(territoryLayer, app.warLayer, app.glowLayer, app.nameLayer, app.watchLayer, app.forceLayer, app.watchLabels, app.battlePin);
     canvas.append(app.mapGroup);
+    buildMinimap();
     if (!app.viewTouched && !app.watchView) app.transform = homeView();
     applyTransform();
     paintMap();
@@ -898,7 +977,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
   }
 
   return {
-    applyTransform, paintMap, buildMap, syncMap, resetView, focusBattle, zoomAt,
+    applyTransform, paintMap, buildMap, syncMap, resetView, focusBattle, zoomAt, panBy, updateMinimap,
     selectCountry, showTooltip, openBattleWatch: watchController.openBattleWatch,
     closeBattleWatch: watchController.closeBattleWatch, frameWatch: watchController.frameWatch,
   };

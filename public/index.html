@@ -70,11 +70,12 @@
         </div>
         <aside id="landing" class="landing" aria-label="About Mr. President" hidden></aside>
         <div id="map-stage" class="map-stage">
-          <svg id="map" aria-label="Political world map"></svg>
+          <svg id="map" tabindex="0" aria-label="Political world map. Use arrow keys to pan and plus or minus to zoom."></svg>
           <canvas id="battle-fx-canvas" class="battle-fx-canvas" aria-hidden="true" hidden></canvas>
           <div id="map-status" class="map-status">Loading atlas…</div>
           <div id="map-tooltip" class="map-tooltip" role="tooltip" hidden></div>
           <aside id="map-force-detail" class="map-force-detail" aria-label="Deployed forces" hidden></aside>
+          <aside id="watch-result-card" class="watch-result-card" aria-label="Battle result" hidden></aside>
           <aside id="battle-watch" class="battle-watch" aria-label="Watch battle" hidden>
             <div class="battle-watch-heading">
               <div class="battle-watch-title-group">
@@ -104,6 +105,9 @@
             <div id="watch-domains" class="watch-domains" aria-label="Combined arms domains"></div>
             <div id="watch-stance-bar" class="watch-stance-bar" aria-label="Tactical orders" hidden></div>
           </aside>
+          <div id="map-minimap" class="map-minimap" aria-label="Map overview" hidden>
+            <svg id="minimap-svg" aria-hidden="true"></svg>
+          </div>
           <div class="zoom" aria-label="Map zoom">
             <button data-zoom="in" type="button" aria-label="Zoom in">+</button>
             <button data-zoom="out" type="button" aria-label="Zoom out">−</button>

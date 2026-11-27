@@ -527,6 +527,19 @@ async function handleCommand(target) {
     case 'close-battle-watch':
       mapController.closeBattleWatch(true);
       break;
+    case 'dismiss-battle-result':
+      if (app.watchView) {
+        app.watchView.dismissedResult = Number(id) || app.watchView.shownResult?.number;
+        app.watchView.shownResult = null;
+      }
+      byId('watch-result-card').hidden = true;
+      break;
+    case 'legend-filter': {
+      const same = app.legendFilter?.view === app.mapView && app.legendFilter?.key === id;
+      app.legendFilter = same ? null : { view: app.mapView, key: id };
+      mapController.paintMap();
+      break;
+    }
     case 'wire-toggle': {
       const open = !byId('wire').classList.contains('open');
       byId('wire').classList.toggle('open', open);
@@ -765,6 +778,7 @@ byId('country-search').addEventListener('keydown', event => {
 });
 byId('map-mode').addEventListener('change', event => {
   app.mapView = Object.hasOwn(legends, event.target.value) ? event.target.value : 'control';
+  app.legendFilter = null;
   const picker = byId('civic-question-picker');
   if (picker) picker.hidden = app.mapView !== 'civic';
   mapController.paintMap();
@@ -846,6 +860,43 @@ canvas.addEventListener('keydown', event => {
 byId('map-force-detail').addEventListener('keydown', event => {
   if (event.key === 'Escape') closeForceDetail(true);
 });
+// Keyboard map controls: arrow keys pan, +/- zoom, 0 resets view.
+document.addEventListener('keydown', event => {
+  if (!app.mapGroup || event.metaKey || event.ctrlKey || event.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement?.isContentEditable || document.querySelector('dialog[open]')) return;
+  const step = event.shiftKey ? 160 : 80;
+  if (event.key === 'ArrowLeft') { event.preventDefault(); mapController.panBy(step, 0); }
+  else if (event.key === 'ArrowRight') { event.preventDefault(); mapController.panBy(-step, 0); }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); mapController.panBy(0, step); }
+  else if (event.key === 'ArrowDown') { event.preventDefault(); mapController.panBy(0, -step); }
+  else if (event.key === '+' || event.key === '=') { event.preventDefault(); mapController.zoomAt(app.transform.k * 1.42, app.mapSize[0] / 2, app.mapSize[1] / 2); }
+  else if (event.key === '-' || event.key === '_') { event.preventDefault(); mapController.zoomAt(app.transform.k / 1.42, app.mapSize[0] / 2, app.mapSize[1] / 2); }
+  else if (event.key === '0' && document.activeElement === canvas) { event.preventDefault(); mapController.resetView(); }
+});
+const minimap = byId('map-minimap');
+if (minimap) {
+  let draggingMini = false;
+  const jumpMinimap = event => {
+    const rect = minimap.getBoundingClientRect();
+    const [width, height] = app.mapSize;
+    const mx = clamp((event.clientX - rect.left) / rect.width, 0, 1) * width;
+    const my = clamp((event.clientY - rect.top) / rect.height, 0, 1) * height;
+    app.viewTouched = true;
+    app.transform.x = width / 2 - mx * app.transform.k;
+    app.transform.y = height / 2 - my * app.transform.k;
+    mapController.applyTransform();
+  };
+  minimap.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    draggingMini = true;
+    minimap.setPointerCapture(event.pointerId);
+    jumpMinimap(event);
+  });
+  minimap.addEventListener('pointermove', event => { if (draggingMini) jumpMinimap(event); });
+  minimap.addEventListener('pointerup', () => { draggingMini = false; });
+  minimap.addEventListener('pointercancel', () => { draggingMini = false; });
+}
 byId('map-stage').addEventListener('wheel', event => {
   if (!app.mapGroup || !event.deltaY || event.target.closest('#map-force-detail')) return;
   event.preventDefault();

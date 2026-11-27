@@ -687,3 +687,29 @@ dialog::backdrop { background: #040810bb; }
   .wire.open .wire-ticker { visibility: hidden; }
   .wire.open .news { max-height: 32vh; }
 }
+
+/* Phase 5 polish: interactive legend filter, keyboard focus, mini-map, battle result card & past battle pins. */
+#map:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.territory.legend-dimmed { fill-opacity: .22; }
+.legend-chip { display: inline-flex; gap: 5px; align-items: center; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.legend-chip:hover { background: var(--lift); color: var(--text); }
+.legend-chip[aria-pressed="true"] { background: #263448; border-color: var(--gold); color: var(--gold); }
+.map-minimap { position: absolute; left: 10px; bottom: 10px; z-index: 2; width: 152px; aspect-ratio: 1.88; background: #08121fe8; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; box-shadow: 0 8px 22px #0009; cursor: crosshair; touch-action: none; }
+.map-minimap svg { display: block; width: 100%; height: 100%; }
+.minimap-land path { fill: #3c536d; stroke: none; }
+.minimap-viewport { fill: #e6c16a26; stroke: var(--gold); stroke-width: 1.8; vector-effect: non-scaling-stroke; }
+.watch-result-card { position: absolute; top: 82px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: flex-start; gap: 12px; width: min(440px, calc(100% - 28px)); padding: 11px 14px; background: #0f1b2bf2; border: 1px solid var(--gold); border-radius: 10px; box-shadow: 0 12px 30px #000b; }
+.watch-result-card[data-side="attackers"] { border-color: #ff7d63; }
+.watch-result-card[data-side="defenders"] { border-color: #5ccfff; }
+.watch-result-body { flex: 1; min-width: 0; }
+.watch-result-body .eyebrow { margin: 0 0 2px; }
+.watch-result-body strong { display: block; font: 600 1.04rem var(--serif); color: var(--text); }
+.watch-result-body p:last-child { margin: 3px 0 0; color: var(--muted); font-size: .84rem; }
+.watch-past-battle circle { fill: #122031e6; stroke: #b8c6d8; stroke-width: 1.4; }
+.watch-past-battle[data-side="attackers"] circle { stroke: #ff7d63; }
+.watch-past-battle[data-side="defenders"] circle { stroke: #5ccfff; }
+.watch-past-battle text { fill: #f3f7fc; font: 700 8.5px var(--sans); pointer-events: none; }
+@media (max-width: 760px) {
+  .map-minimap { display: none; }
+  .watch-result-card { top: 70px; }
+}
