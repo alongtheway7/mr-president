@@ -209,6 +209,7 @@ function applyState(payload, force = false) {
     if (app.referenceCache.version !== app.state.referenceVersion) app.referenceCache = { version: null, nations: {} };
     app.animatedLosses.clear();
     app.fleetProgress.clear();
+    app.viewTouched = false;
     app.selected = app.state.nationId || '';
     app.outreachTarget = '';
     app.activeTab = app.state.nationId ? 'office' : app.state.user?.admin ? 'admin' : 'brief';
@@ -422,7 +423,7 @@ async function handleCommand(target) {
       break;
     case 'force-map': {
       closeForceDetail();
-      app.forceSelection = { warId: id, side: fields.side };
+      app.forceSelection = { warId: id };
       target.setAttribute('aria-expanded', 'true');
       renderForceDetail();
       byId('map-force-detail').querySelector('button')?.focus({ preventScroll: true });
@@ -745,7 +746,7 @@ const coordinates = event => {
 };
 const distance = ([x, y], [otherX, otherY]) => Math.hypot(x - otherX, y - otherY);
 canvas.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || event.target.closest('.force-badge')) return;
+  if (event.button !== 0 || event.target.closest('.war-marker')) return;
   const point = coordinates(event);
   app.pointerPositions.set(event.pointerId, point);
   if (!app.gesture) app.gesture = { start: point, id: event.target.dataset.country, moved: false };
@@ -766,12 +767,14 @@ canvas.addEventListener('pointermove', event => {
     const oldSpan = distance(other, oldPoint);
     if (oldSpan > 10) {
       mapController.zoomAt(app.transform.k * distance(other, point) / oldSpan, (point[0] + other[0]) / 2, (point[1] + other[1]) / 2);
+      app.viewTouched = true;
       app.transform.x += (point[0] - oldPoint[0]) / 2;
       app.transform.y += (point[1] - oldPoint[1]) / 2;
       mapController.applyTransform();
     }
   } else if (app.gesture.moved || distance(app.gesture.start, point) > 5) {
     app.gesture.moved = true;
+    app.viewTouched = true;
     app.transform.x += point[0] - oldPoint[0];
     app.transform.y += point[1] - oldPoint[1];
     mapController.applyTransform();
@@ -791,7 +794,7 @@ canvas.addEventListener('pointercancel', event => finishPointer(event, false));
 canvas.addEventListener('lostpointercapture', event => finishPointer(event, false));
 canvas.addEventListener('pointerleave', () => { byId('map-tooltip').hidden = true; });
 canvas.addEventListener('keydown', event => {
-  const badge = event.target.closest('.force-badge');
+  const badge = event.target.closest('.war-marker');
   if (!badge || !['Enter', ' '].includes(event.key)) return;
   event.preventDefault();
   handleCommand(badge);

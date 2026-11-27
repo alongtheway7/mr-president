@@ -1,7 +1,7 @@
 import { gameTimeAt } from '../clock.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
-import { sectorNames } from '../battle-places.mjs';
+import { DEFAULT_SECTOR_NAMES } from '../sectors.mjs';
 import * as labels from './war-labels.mjs';
 
 export const byId = id => document.getElementById(id);
@@ -11,8 +11,16 @@ export const compact = new Intl.NumberFormat('en', { notation: 'compact', maximu
 export const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 export const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+// Muted colours for AI governments; no two neighbours share one. Players get strong ones.
+export const mapTones = ['#3f5873', '#59668c', '#3a6a70', '#6a6285', '#4d7062', '#7a6672', '#486f8c', '#66706a'];
+export const playerColors = ['#e69f00', '#c8609e', '#35a97c', '#d9c936', '#8a7be0', '#e0763a', '#4aa8d8'];
+
+const stripes = (a, b) => `repeating-linear-gradient(135deg, ${a} 0 3px, ${b} 3px 6px)`;
+const blocks = list => `linear-gradient(90deg, ${list.map((c, i) => `${c} ${i * 100 / list.length}% ${(i + 1) * 100 / list.length}%`).join(', ')})`;
+
 export const colors = {
-  open: '#415975', held: '#806739', mine: '#358b77', occupied: '#a36c51',
+  open: '#415975', ai: blocks(mapTones.slice(0, 4)), held: blocks(playerColors.slice(0, 3)), mine: '#f2c14e',
+  occupied: stripes('#4d6580', '#e0763a'),
   democracy: '#388b81', republic: '#658598', monarchy: '#9166a2', centralized: '#9f604e',
   mixed: '#6983ad', market: '#3a8b70', planned: '#a75d60', agrarian: '#8b754d',
   christianity: '#568dbe', islam: '#37917c', buddhism: '#c99b52', hinduism: '#b37058', judaism: '#9b75ba',
@@ -23,7 +31,7 @@ export const colors = {
 };
 
 export const legends = {
-  control: [['open', 'AI control'], ['held', 'Player'], ['mine', 'Your nation'], ['occupied', 'Occupied']],
+  control: [['ai', 'AI nations'], ['held', 'Players'], ['mine', 'Your nation'], ['occupied', 'Occupied']],
   government: [['democracy', 'Electoral'], ['republic', 'Other republic'], ['monarchy', 'Monarchy'], ['centralized', 'Other']],
   economy: [['market', 'Market'], ['mixed', 'Mixed'], ['planned', 'State led'], ['agrarian', 'Agrarian / other']],
   religion: [['christianity', 'Christianity'], ['islam', 'Islam'], ['buddhism', 'Buddhism'], ['hinduism', 'Hinduism'],
@@ -63,6 +71,10 @@ export const app = {
   mapFile: '',
   mapTicket: 0,
   mapGroup: null,
+  geometry: new Map(),
+  nameLayer: null,
+  glowLayer: null,
+  viewTouched: false,
   warLayer: null,
   forceLayer: null,
   watchLayer: null,
@@ -282,8 +294,10 @@ export function evidenceLink(source, url) {
   return /^https:\/\//i.test(url ?? '') ? `<a href="${html(url)}" target="_blank" rel="noopener">${html(source)}</a>` : html(source);
 }
 
+export const sectorName = (region, sector) => app.geometry.get(region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector];
+
 export function battleTerritoryName(change) {
-  return `${sectorNames[change.sector]}, ${app.nations.get(change.region)?.name ?? change.region}`;
+  return `${sectorName(change.region, change.sector)}, ${app.nations.get(change.region)?.name ?? change.region}`;
 }
 
 export function battleControllerName(id) {

@@ -228,12 +228,3 @@ export function stopBattleFx() {
   }
 }
 
-// The direction from the attacker's heartland to the defender's, in screen space.
-export function computeBattleBearing(war) {
-  const att = app.features.get(war.attacker)?.properties?.centroid;
-  const def = app.features.get(war.defender)?.properties?.centroid;
-  if (!att || !def || !app.projection) return 0;
-  const [ax, ay] = app.projection(att);
-  const [dx, dy] = app.projection(def);
-  return Math.hypot(dx - ax, dy - ay) < 1 ? 0 : Math.atan2(dy - ay, dx - ax);
-}

@@ -1,6 +1,12 @@
 import mapCatalog from './map-catalog.generated.mjs';
+import { DEFAULT_SECTOR_NAMES, sectorOrder } from './sectors.mjs';
 
-export const sectorNames = ['Western sector', 'West-central sector', 'East-central sector', 'Eastern sector'];
+const geometryOf = (world, id) => mapCatalog.find(map => map.file === world.map?.file)?.geometry[id];
+
+export const sectorName = (world, region, sector) => geometryOf(world, region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector];
+
+// The order in which `advancer` takes the sectors of `target`.
+export const frontOrder = (world, target, advancer) => sectorOrder(geometryOf(world, target), geometryOf(world, advancer));
 
 export function regionalBattlePlaces(world, regions) {
   const catalog = mapCatalog.find(map => map.file === world.map?.file)?.placesByNation;
@@ -28,9 +34,10 @@ export function battlePlace(world, region, sector, number) {
 
 export function locateLegacyBattle(world, war, battle) {
   if (battle.coordinates || !battle.location) return null;
-  const sector = sectorNames.findIndex(name => battle.location.startsWith(`${name}, `));
+  // Older saves named a battle only by one of the original west-to-east sectors.
+  const sector = DEFAULT_SECTOR_NAMES.findIndex(name => battle.location.startsWith(`${name}, `));
   if (sector < 0) return null;
-  const country = battle.location.slice(sectorNames[sector].length + 2);
+  const country = battle.location.slice(DEFAULT_SECTOR_NAMES[sector].length + 2);
   const region = [war.attacker, war.defender].find(id => {
     const nation = world.nations[id];
     return nation && [nation.name, nation.historicalName].includes(country);

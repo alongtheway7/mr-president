@@ -7,10 +7,12 @@ function neighbors(index, columns, size) {
   ];
 }
 
-function largestWaterRegion(water, columns) {
+const MIN_SEA = 12;
+
+function waterRegions(water, columns) {
   const seen = new Uint8Array(water.length);
   const queue = new Int32Array(water.length);
-  let largest = [];
+  const regions = [];
   for (let tile = 0; tile < water.length; tile++) {
     if (!water[tile] || seen[tile]) continue;
     let tail = 1;
@@ -23,12 +25,14 @@ function largestWaterRegion(water, columns) {
         queue[tail++] = next;
       }
     }
-    if (tail > largest.length) largest = queue.slice(0, tail);
+    regions.push(queue.slice(0, tail));
   }
-  return largest;
+  return regions;
 }
 
-export function waterGrid(width, height, rgba, cell = 6) {
+// With `every`, each stretch of water of a useful size counts, not only the largest. A close view
+// often shows seas that connect somewhere out of frame.
+export function waterGrid(width, height, rgba, cell = 6, { every = false } = {}) {
   const columns = Math.floor(width / cell);
   const rows = Math.floor(height / cell);
   if (!columns || !rows) return null;
@@ -50,20 +54,25 @@ export function waterGrid(width, height, rgba, cell = 6) {
       water[row * columns + column] = Number(clear);
     }
   }
-  const ocean = largestWaterRegion(water, columns);
+  const regions = waterRegions(water, columns);
+  const largest = regions.reduce((best, region) => region.length > best.length ? region : best, []);
+  const ocean = every ? regions.filter(region => region.length >= MIN_SEA).flatMap(region => [...region]) : largest;
   const allowed = new Uint8Array(water.length);
+  const region = new Int32Array(water.length).fill(-1);
+  regions.forEach((cells, id) => { for (const index of cells) region[index] = id; });
   for (const index of ocean) allowed[index] = 1;
-  return { ocean, allowed, columns, cell };
+  return { ocean, allowed, columns, cell, region };
 }
 
 function center(grid, index) {
   return [((index % grid.columns) + .5) * grid.cell, (Math.floor(index / grid.columns) + .5) * grid.cell];
 }
 
-function nearestWater(grid, point) {
+function nearestWater(grid, point, usable = () => true) {
   let result = -1;
   let closest = Infinity;
   for (const index of grid.ocean) {
+    if (!usable(index)) continue;
     const [x, y] = center(grid, index);
     const distance = (x - point[0]) ** 2 + (y - point[1]) ** 2;
     if (distance >= closest) continue;
@@ -96,6 +105,20 @@ export function waterRoute(grid, origin, destination) {
     points.push(center(grid, index));
   }
   return points.reverse();
+}
+
+// A fleet's approach to a berth near `target`, entering from the side facing `origin` and keeping
+// `spacing` clear of berths already taken.
+export function berthRoute(grid, origin, target, taken = [], spacing = 70) {
+  if (!grid?.ocean.length) return null;
+  const clear = index => taken.every(([x, y]) => {
+    const [cx, cy] = center(grid, index);
+    return Math.hypot(cx - x, cy - y) >= spacing;
+  });
+  const berth = nearestWater(grid, target, clear);
+  if (berth < 0) return null;
+  const entry = nearestWater(grid, origin, index => grid.region[index] === grid.region[berth]);
+  return waterRoute(grid, center(grid, entry), center(grid, berth));
 }
 
 export function routePosition(route, progress) {

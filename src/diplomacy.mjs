@@ -7,7 +7,7 @@ import { DEFAULT_SPEED, gameElapsed, gameTimeAt } from './clock.mjs';
 import { BATTLE_SCALES, combatPower, computeCombinedArms, mobilizeBattle, readiness, applyUnitLosses, capDeployedUnits, recordMilitaryLosses } from './battle-units.mjs';
 import { economyBasis, formatDollars, strategicTraits } from './domestic.mjs';
 import { INTELLIGENCE, spyPoints } from './intelligence.mjs';
-import { battlePlace, sectorNames } from './battle-places.mjs';
+import { battlePlace, frontOrder, sectorName } from './battle-places.mjs';
 import { nearby } from './geography.mjs';
 
 const hour = 60 * 60 * 1000;
@@ -973,10 +973,11 @@ function coalitionSupport(world, war, now, emit) {
 export function sectorControllers(world, war, front) {
   const invader = front?.side === 'attackers' ? war.attacker : war.defender;
   const target = front?.side === 'attackers' ? war.defender : war.attacker;
+  const taken = new Set(front?.count ? frontOrder(world, target, invader).slice(0, front.count) : []);
   return Object.fromEntries([war.attacker, war.defender].map(id => {
     const nation = world.nations[id];
     const sectors = Array.from({ length: FRONT_SECTORS }, (_, sector) =>
-      front && id === target && sector < front.count ? invader : nation.territoryHoldings?.[sector] ?? nation.occupiedBy ?? id);
+      id === target && taken.has(sector) ? invader : nation.territoryHoldings?.[sector] ?? nation.occupiedBy ?? id);
     return [id, sectors];
   }));
 }
@@ -1007,7 +1008,8 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
     const victor = side === 'attackers' ? attacker : defender;
     const target = side === 'attackers' ? defender : attacker;
     if (count > 0) {
-      target.territoryHoldings = Array.from({ length: FRONT_SECTORS }, (_, i) => i < count ? victor.id : target.territoryHoldings?.[i] ?? null);
+      const taken = new Set(frontOrder(world, target.id, victor.id).slice(0, count));
+      target.territoryHoldings = Array.from({ length: FRONT_SECTORS }, (_, i) => taken.has(i) ? victor.id : target.territoryHoldings?.[i] ?? null);
     }
     const clausesText = [];
     if (clause === 'reparations') {
@@ -1065,8 +1067,9 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
 function openEngagement(world, war, now, beforeDays, front, startFront, controlStart) {
   if (war.engagement) return war.engagement;
   const region = front.side === 'defenders' ? war.attacker : war.defender;
-  const sectorIndex = Math.min(front.count, sectorNames.length - 1);
-  const sector = sectorNames[sectorIndex];
+  const advancer = front.side === 'defenders' ? war.defender : war.attacker;
+  const sectorIndex = frontOrder(world, region, advancer)[Math.min(front.count, FRONT_SECTORS - 1)];
+  const sector = sectorName(world, region, sectorIndex);
   const location = `${sector}, ${world.nations[region].name}`;
   war.engagementCount = (war.engagementCount ?? 0) + 1;
   const place = battlePlace(world, region, sectorIndex, war.engagementCount);
@@ -1370,11 +1373,12 @@ function territoryBalance(world, war) {
   const control = frontControl(war);
   const holder = control.side === 'attackers' ? war.attacker : war.defender;
   const contested = control.side === 'attackers' ? war.defender : war.attacker;
+  const taken = new Set(control.count ? frontOrder(world, contested, holder).slice(0, control.count) : []);
   for (const nation of Object.values(world.nations)) {
     const frontline = nation.id === contested && control.count > 0;
     if (!frontline && !nation.occupiedBy && !nation.territoryHoldings) continue;
     for (let sector = 0; sector < FRONT_SECTORS; sector++) {
-      const ruler = frontline && sector < control.count ? holder : nation.occupiedBy || nation.territoryHoldings?.[sector];
+      const ruler = frontline && taken.has(sector) ? holder : nation.occupiedBy || nation.territoryHoldings?.[sector];
       if (!ruler || ruler === nation.id) continue;
       balance[ruler] = (balance[ruler] ?? 0) + 1;
       balance[nation.id] = (balance[nation.id] ?? 0) - 1;

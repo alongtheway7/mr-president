@@ -1,13 +1,13 @@
-import { geoContains, geoPath } from 'd3-geo';
 import { BATTLE_STANCES, contestedFrontFraction, ENGAGEMENT_DAYS, frontControl, FRONT_SECTORS, sectorThresholds } from '../diplomacy.mjs';
 import { BATTLE_SCALES, UNIT_NAMES } from '../battle-units.mjs';
 import { INTEL_CATEGORIES } from '../intelligence.mjs';
-import { sectorNames } from '../battle-places.mjs';
+import { sectorOrder } from '../sectors.mjs';
+import { frontGeometry } from './geometry.mjs';
 import { battleArt } from '../battle-art.mjs';
-import { computeBattleBearing, pushBattleCallout, stopBattleFx, syncBattleFx } from './battle-fx.mjs';
+import { pushBattleCallout, stopBattleFx, syncBattleFx } from './battle-fx.mjs';
 import {
   amount, app, button, byId, clamp, coalitionName, countdown, dateFormat, forceColors, gameDate, html, intelMetricNames,
-  isParticipant, movementText, shortDate, svg, unitPaths, units as compactUnits, watchSide,
+  isParticipant, movementText, sectorName, shortDate, svg, unitPaths, units as compactUnits, watchSide,
 } from './store.mjs';
 import { joinButtons } from './desk-diplomacy.mjs';
 import { battleUpdateText, groupBattleLog } from './war-labels.mjs';
@@ -39,20 +39,16 @@ export function fixedForceMarker([x, y], attributes = {}) {
   return svg('g', { ...attributes, 'data-map-x': x, 'data-map-y': y });
 }
 
-export function warAnchor(war, front) {
-  const id = front.side === 'defenders' ? war.attacker : war.defender;
-  const point = war.engagement?.coordinates;
-  if (point && (!war.engagement.region || war.engagement.region === id)) return app.projection(point);
-  const centroid = app.features.get(id)?.properties.centroid;
-  if (!centroid) return null;
-  const [x, y] = app.projection(centroid);
-  const bounds = app.shapes.get(id)?.getBBox();
-  if (!bounds?.width || !war.fightingSince) return [x, y];
-  return [bounds.x + bounds.width * (Math.min(front.count, FRONT_SECTORS - 1) + .5) / FRONT_SECTORS, y];
+// Where the war is being fought: on the front inside the contested sector, or the attacked country.
+export function warFront(war) {
+  const { region, holder, order, count, fraction } = contestedFront(war);
+  return frontGeometry({ region, order, count, advancer: holder, fraction });
 }
 
-export function watchBadgeOffset() {
-  return Math.min(115, app.mapSize[0] * .34);
+export function warAnchor(war, front = war.fightingSince ? warFront(war) : null) {
+  if (front) return front.point;
+  const centroid = app.features.get(war.defender)?.properties.centroid;
+  return centroid && app.projection ? app.projection(centroid) : null;
 }
 
 export function watchFormationFrame() {
@@ -121,8 +117,8 @@ export function watchRecords(war) {
           const name = app.nations.get(change.to)?.name ?? change.to;
           records.set(`control:${event.at}:${change.region}:${change.sector}`, {
             at: event.at, kind: 'front', side,
-            text: `${name} took control of the ${sectorNames[change.sector].toLowerCase()}.`,
-            callout: `${sectorNames[change.sector]} captured`,
+            text: `${name} took control of the ${sectorName(change.region, change.sector).toLowerCase()}.`,
+            callout: `${sectorName(change.region, change.sector)} captured`,
           });
         }
       }
@@ -188,7 +184,7 @@ export function paintWatchOverlay(war) {
     return;
   }
   const battle = watchBattle(war);
-  const target = battle?.coordinates ? app.projection(battle.coordinates) : warAnchor(war, frontControl(war));
+  const target = battle?.coordinates ? app.projection(battle.coordinates) : warAnchor(war);
   if (!target) {
     stopBattleFx();
     return;
@@ -196,19 +192,17 @@ export function paintWatchOverlay(war) {
 
   const { k, x, y } = app.transform;
   const screen = ([a, b]) => [a * k + x, b * k + y];
-  const [width, height] = app.mapSize;
+  const [width] = app.mapSize;
   const frame = fixedForceMarker(target, { class: 'watch-regional-frame', transform: `translate(${target.join(' ')}) scale(${1 / k})` });
   app.watchLayer.append(frame);
 
-  const front = frontControl(war);
-  const counter = front.side === 'defenders';
-  const contestedRegion = counter ? war.attacker : war.defender;
-  const advancingId = counter ? war.defender : war.attacker;
+  const front = contestedFront(war);
+  const captured = new Set(front.order.slice(0, front.count));
   const townSide = place => {
     if (!place.region) return null;
     const nation = app.nations.get(place.region);
-    const controller = place.region === contestedRegion && Number.isInteger(place.sector) && place.sector < front.count
-      ? advancingId
+    const controller = place.region === front.region && captured.has(place.sector)
+      ? front.holder
       : nation?.territoryHoldings?.[place.sector] ?? nation?.occupiedBy ?? place.region;
     return watchSide(war, controller);
   };
@@ -541,21 +535,22 @@ export function renderWatchScore(war) {
 export function contestedFront(war) {
   const { side, count } = frontControl(war);
   const counter = side === 'defenders';
+  const region = counter ? war.attacker : war.defender;
+  const holder = counter ? war.defender : war.attacker;
+  const order = war.sectorOrder?.[region] ?? sectorOrder(app.geometry.get(region), app.geometry.get(holder));
   return {
-    side, count,
-    region: counter ? war.attacker : war.defender,
-    holder: counter ? war.defender : war.attacker,
+    side, count, region, holder, order,
+    sector: count < FRONT_SECTORS ? order[count] : null,
     fraction: contestedFrontFraction(war),
   };
 }
 
 function frontCaption(war) {
-  const { side, count, region, fraction } = contestedFront(war);
+  const { side, count, region, sector, fraction } = contestedFront(war);
   const target = app.nations.get(region)?.name ?? region;
   if (!side) return 'No ground has changed hands.';
   if (count >= FRONT_SECTORS) return `${coalitionName(war, side)} holds all of ${target}.`;
-  const sector = sectorNames[count].toLowerCase();
-  const progress = `${target}’s ${sector} is ${Math.round((fraction ?? 0) * 100)}% captured.`;
+  const progress = `${target}’s ${sectorName(region, sector).toLowerCase()} is ${Math.round((fraction ?? 0) * 100)}% captured.`;
   return count ? `${coalitionName(war, side)} holds ${count} of ${FRONT_SECTORS} sectors. ${progress}` : progress;
 }
 
@@ -579,14 +574,15 @@ function renderRound(war) {
 
 // Public facts about the battle, and the ways a country outside it can take part.
 export function renderWatchFacts(war) {
-  const { count, region, holder } = contestedFront(war);
+  const { count, region, holder, order } = contestedFront(war);
   const name = id => app.nations.get(id)?.name ?? id;
   const nation = app.nations.get(region);
-  const sectors = war.fightingSince ? Array.from({ length: FRONT_SECTORS }, (_, index) => {
-    const controller = index < count ? holder : nation?.territoryHoldings?.[index] ?? nation?.occupiedBy ?? region;
-    const contested = war.status !== 'ended' && index === count;
+  // Listed in the order the advance takes them.
+  const sectors = war.fightingSince ? order.map((index, position) => {
+    const controller = position < count ? holder : nation?.territoryHoldings?.[index] ?? nation?.occupiedBy ?? region;
+    const contested = war.status !== 'ended' && position === count;
     return `<li data-side="${watchSide(war, controller) ?? ''}"${contested ? ' class="contested"' : ''}>
-      <span>${sectorNames[index]}</span><strong>${html(name(controller))}${contested ? ' · contested' : ''}</strong></li>`;
+      <span>${html(sectorName(region, index))}</span><strong>${html(name(controller))}${contested ? ' · contested' : ''}</strong></li>`;
   }).join('') : '';
   const history = (war.battles ?? []).slice(0, 6).map(battle => {
     const result = ['attackers', 'defenders'].includes(battle.result) ? `${coalitionName(war, battle.result)} won`
@@ -615,11 +611,12 @@ export function renderWatchFacts(war) {
   }
 }
 
-export function paintWatchSprites(war, anchor, formations) {
-  const region = war.engagement?.region ?? (frontControl(war).side === 'defenders' ? war.attacker : war.defender);
-  const bearing = computeBattleBearing(war);
-  const cos = Math.cos(bearing);
-  const sin = Math.sin(bearing);
+export function paintWatchSprites(war, anchor, formations, front) {
+  const contested = contestedFront(war);
+  // The direction from the attackers' side of the line to the defenders'.
+  const sign = contested.side === 'defenders' ? -1 : 1;
+  const [cos, sin] = front ? [front.dir[0] * sign, front.dir[1] * sign] : [1, 0];
+  const region = contested.region;
   const perpX = -sin;
   const perpY = cos;
   // Determine horizontal facing so attackers always face defenders across the battle line
@@ -635,8 +632,8 @@ export function paintWatchSprites(war, anchor, formations) {
       // Each unit type has its own place along the front: infantry and armor side by side, aircraft behind.
       const spread = { troops: -44, tanks: 44 }[item.type] ?? 0;
       const depth = air ? 146 : 84;
-      const ox = cos * (sideDir * depth + app.watchView.offset) + perpX * spread;
-      const oy = sin * (sideDir * depth + app.watchView.offset) + perpY * spread;
+      const ox = cos * sideDir * depth + perpX * spread;
+      const oy = sin * sideDir * depth + perpY * spread;
       const marker = fixedForceMarker(anchor, {
         color: forceColors[side], class: `watch-formation watch-ground${air ? ' watch-air' : ''}`, 'aria-hidden': 'true',
         'data-watch-side': side, 'data-unit-type': item.type, 'data-unconfirmed': String(unknown),
@@ -667,21 +664,6 @@ export function paintWatchSprites(war, anchor, formations) {
       }
       marker.append(pill);
       app.forceLayer.append(marker);
-    }
-  }
-}
-
-export function animateWatchExchange() {
-  if (!app.watchView || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const shift = app.watchView.previousOffset - app.watchView.offset;
-  if (!shift) return;
-  for (const side of ['attackers', 'defenders']) {
-    const groups = [...app.forceLayer.querySelectorAll(`.watch-ground[data-watch-side="${side}"]`)]
-      .filter(group => group.style.display !== 'none');
-    for (const group of groups) {
-      for (const sprite of group.querySelectorAll('.battle-sprite')) {
-        sprite.animate([{ translate: `${shift}px 0` }, { translate: '0 0' }], { duration: 520, easing: 'ease-out' });
-      }
     }
   }
 }
@@ -728,27 +710,35 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
     // Unit markers keep their places while the player pans. A new framing places them afresh.
     for (const node of app.forceLayer?.children ?? []) delete node.dataset.positionZoom;
     applyTransform();
+    // Fleets are placed on water found within this view.
+    const framing = { ...app.transform };
+    const moved = JSON.stringify(app.watchView.framing) !== JSON.stringify(framing);
+    app.watchView.framing = framing;
+    if (moved && app.watchView.painted) paintMap();
   }
 
   function frameWatch(war) {
     const battle = watchBattle(war);
-    const anchor = battle?.coordinates ? app.projection(battle.coordinates) : warAnchor(war, frontControl(war));
+    const front = war.fightingSince ? warFront(war) : null;
+    const objective = battle?.coordinates ? app.projection(battle.coordinates) : null;
+    const anchor = warAnchor(war, front) ?? objective;
     if (!anchor) return;
     const [width, height] = app.mapSize;
-    // Frame the regional theater so nearby towns, cities, and surrounding borders are clearly visible
-    const nearby = (war.battlePlaces ?? [])
-      .filter(place => !battle?.region || place.region === battle.region)
-      .map(({ coordinates }) => app.projection(coordinates))
-      .map(([x, y]) => Math.max(Math.abs(x - anchor[0]) / (width * .36), Math.abs(y - anchor[1]) / (height * .32)))
-      .filter(distance => distance > .003).sort((a, b) => a - b);
-    const regionalSpan = nearby[4] ?? nearby[2] ?? nearby[0] ?? 1 / 7;
-    const zoom = clamp(1.4 / regionalSpan, 6, 15);
-    const polygons = app.features.get(battle?.region)?.geometry.coordinates ?? [];
-    const land = battle?.coordinates && polygons.map(coordinates => ({ type: 'Polygon', coordinates }))
-      .find(polygon => geoContains(polygon, battle.coordinates));
-    const bounds = land && geoPath(app.projection).bounds(land);
-    const span = bounds && Math.min(bounds[1][0] - bounds[0][0], bounds[1][1] - bounds[0][1]);
-    centerWatch(anchor, span > 0 ? clamp(Math.max(zoom, 85 / span), 6, 18) : zoom);
+    const [left, top, right, bottom] = front?.bounds ?? [...anchor, ...anchor];
+    // Close enough that the sector fills much of the view, with room for units beside the front.
+    let zoom = clamp(Math.min(width * .6 / Math.max(right - left, .1), height * .5 / Math.max(bottom - top, .1)), 5, 20);
+    let focus = anchor;
+    if (objective) {
+      const dx = Math.abs(objective[0] - anchor[0]);
+      const dy = Math.abs(objective[1] - anchor[1]);
+      const both = Math.min(width * .45 / Math.max(dx, .01), height * .35 / Math.max(dy, .01));
+      // A distant objective is only pulled into view while the map can stay reasonably close.
+      if (both >= 4.5) {
+        zoom = Math.min(zoom, both);
+        focus = [(anchor[0] + objective[0]) / 2, (anchor[1] + objective[1]) / 2];
+      }
+    }
+    centerWatch(focus, zoom);
   }
 
   function closeBattleWatch(restore) {
@@ -779,14 +769,14 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
 
   function openBattleWatch(id) {
     const war = app.state.world?.wars.find(item => item.id === id && item.status !== 'ended');
-    const anchor = war && app.projection && warAnchor(war, frontControl(war));
+    const anchor = war && app.projection && warAnchor(war);
     if (!anchor) return;
     if (app.watchView?.warId !== id) {
       if (app.watchView) closeBattleWatch(true);
       app.watchView = {
         warId: id, remembered: { ...app.transform }, pin: app.focusedBattle, opener: document.activeElement,
-        number: watchBattle(war)?.number, front: watchFront(war), anchorFront: watchFront(war),
-        reportAt: war.reports?.[0]?.at, offset: 0,
+        number: watchBattle(war)?.number, front: watchFront(war),
+        reportAt: war.reports?.[0]?.at,
         battleDays: war.battleDays,
         advancing: war.frontMovement === 'holding' ? null : war.frontMovement,
         seen: new Set(watchRecords(war).keys()), queue: [],
@@ -804,6 +794,7 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
       byId('battle-watch-event').textContent = war.theater?.summary ?? '';
       onWatchChange(true);
       paintMap();
+      app.watchView.painted = true;
     }
     byId('map-stage').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     byId('battle-watch').querySelector('button')?.focus({ preventScroll: true });
@@ -827,7 +818,6 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
     const reportAt = war.reports?.[0]?.at;
     app.watchView.exchange = Boolean(war.status === 'active' && reportAt && reportAt > (app.watchView.reportAt ?? 0));
     app.watchView.reportAt = reportAt;
-    app.watchView.previousOffset = app.watchView.offset;
     byId('battle-watch-title').textContent = current?.name ?? (war.status === 'ended' ? 'War concluded' : 'Watching the front');
     if (war.status !== 'active') {
       clearTimeout(app.watchView.timer);
@@ -843,8 +833,6 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
     if (app.watchView.number !== current?.number && current) {
       frameWatch(war);
       app.watchView.number = current.number;
-      app.watchView.anchorFront = watchFront(war);
-      app.watchView.previousOffset = 0;
     }
 
     const updates = [...watchRecords(war)].filter(([key]) => !app.watchView.seen.has(key));
@@ -856,7 +844,6 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
     }
     app.watchView.battleDays = war.battleDays;
     app.watchView.front = front;
-    app.watchView.offset = clamp((front - app.watchView.anchorFront) * 320, -24, 24);
     app.watchView.queue.push(...updates.map(([, event]) => event).sort((a, b) => a.at - b.at));
     if (app.watchView.queue.length > 16) app.watchView.queue.splice(0, app.watchView.queue.length - 16);
     if (!app.watchView.timer && !app.watchView.queue.length) {

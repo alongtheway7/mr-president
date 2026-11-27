@@ -26,6 +26,7 @@ This folder is ready to open in Google Antigravity in Local mode. Mr. President 
 - `src/features.mjs` registers the idle-loop, legacy, season, espionage, protection, and World Council systems in `src/features/`; their screens are in `src/ui/features/`.
 - `src/world.mjs`, `src/domestic.mjs`, and `src/diplomacy.mjs` own game state and actions.
 - `src/features/reputation.mjs` holds aggressor reputation, AI coalitions and the rare AI wars against players. AI governments declare on a player only through the `queueMail` callback passed to `advanceWorld`, so the 24-hour email warning is always sent.
+- `scripts/geometry.mjs` computes each country's home territory, four sectors, label point and map colour at build time into `public/data/geometry/` and the server catalog. `src/sectors.mjs` orders a front's sectors by distance from the advancing side; saved holdings refer to sector numbers, so keep their west-to-east numbering stable.
 - `src/programs.mjs` defines the research branches, repeatable national programs and national doctrines. Their rules run in `src/domestic.mjs`.
 - `src/client.mjs`, `public/index.html`, and `public/style.css` own the browser interface.
 - `src/profiles.mjs` and the historical data modules provide dated starting conditions. Keep measured records distinct from game estimates.

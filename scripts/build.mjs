@@ -1,12 +1,12 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
-import { geoContains, geoNaturalEarth1, geoPath } from 'd3-geo';
+import { geoNaturalEarth1 } from 'd3-geo';
+import { colourMap, countryGeometry, inPolygon } from './geometry.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = async file => JSON.parse(await readFile(new URL(file, root), 'utf8'));
 const index = await read('public/data/index.json');
 const project = geoNaturalEarth1();
-const path = geoPath(project);
 const places = (await read('scripts/battle-places.json')).map(([name, longitude, latitude, population]) => {
   const coordinates = [longitude, latitude];
   return { name, coordinates, population, point: project(coordinates) };
@@ -29,23 +29,28 @@ function selectSpread(list, limit, minDist) {
   return picked;
 }
 
-function battlePlaces(feature) {
-  const [[left, top], [right, bottom]] = path.bounds(feature);
-  if (!(right > left)) return null;
-  const local = places.filter(({ point: [x, y], coordinates }) =>
-    x >= left && x <= right && y >= top && y <= bottom && geoContains(feature, coordinates));
+// Battle locations for each sector of a country's home territory.
+function battlePlaces(feature, geometry) {
+  const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+  // Each landmass with its bounding box, so that most places are ruled out at once.
+  const home = geometry.home.map(index => {
+    const lons = polygons[index][0].map(p => p[0]);
+    const lats = polygons[index][0].map(p => p[1]);
+    return { rings: polygons[index], box: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] };
+  });
+  const local = places.filter(({ coordinates: [lon, lat] }) => home.some(({ rings, box }) =>
+    lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3] && inPolygon([lon, lat], rings)));
   if (!local.length) return null;
-  const width = (right - left) / 4;
-  const height = Math.max(1, bottom - top);
-  const minDist = Math.min(width, height) * 0.16;
-  return Array.from({ length: 4 }, (_, sector) => {
-    const start = left + sector * width;
-    const end = start + width;
-    const within = local.filter(({ point: [x] }) => x >= start && (sector === 3 ? x <= end : x < end));
-    const byDistance = place => Math.max(0, start - place.point[0], place.point[0] - end);
-    const candidates = within.length ? within.sort((a, b) => b.population - a.population)
-      : [...local].sort((a, b) => byDistance(a) - byDistance(b));
-    const chosen = within.length ? selectSpread(candidates, 16, minDist) : candidates.slice(0, 1);
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const seeds = geometry.seedPoints;
+  const sectorOf = point => seeds.reduce((best, seed, i) => distance(point, seed) < distance(point, seeds[best]) ? i : best, 0);
+  const xs = geometry.flat.flatMap(rings => rings[0].map(p => p[0]));
+  const ys = geometry.flat.flatMap(rings => rings[0].map(p => p[1]));
+  const minDist = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.06;
+  return seeds.map((seed, sector) => {
+    const within = local.filter(({ point }) => sectorOf(point) === sector);
+    const chosen = within.length ? selectSpread(within.sort((a, b) => b.population - a.population), 16, minDist)
+      : [local.reduce((best, place) => distance(place.point, seed) < distance(best.point, seed) ? place : best)];
     return chosen.map(({ name, coordinates, population }) => [name, coordinates, !within.length, population || 0]);
   });
 }
@@ -75,6 +80,7 @@ function borderNeighbors(features) {
   }
   return neighbors;
 }
+await mkdir(new URL('public/data/geometry/', root), { recursive: true });
 const catalogs = await Promise.all(index.map(async entry => {
   const collection = await read(`public/data/${entry.file}`);
   const neighbors = borderNeighbors(collection.features);
@@ -85,12 +91,23 @@ const catalogs = await Promise.all(index.map(async entry => {
   if (!nations.length || new Set(nations.map(n => n.id)).size !== nations.length) {
     throw new Error(`Missing or duplicate regions in ${entry.file}`);
   }
-  const placesByNation = Object.fromEntries(collection.features.flatMap(feature => {
-    if (!feature.properties.playable) return [];
-    const locations = battlePlaces(feature);
-    return locations ? [[feature.properties.id, locations]] : [];
-  }));
-  return { ...entry, nations, placesByNation };
+  const tones = colourMap(neighbors);
+  const placesByNation = {};
+  const geometry = {};
+  const atlas = {};
+  for (const feature of collection.features) {
+    const { id, playable } = feature.properties;
+    if (!playable) continue;
+    const shape = countryGeometry(feature.geometry);
+    const locations = battlePlaces(feature, shape);
+    if (locations) placesByNation[id] = locations;
+    const { home, seeds, names, label, area, outline } = shape;
+    // The server orders fronts by distance; the browser draws sectors, labels and colours.
+    geometry[id] = { seeds, names, outline };
+    atlas[id] = { home, seeds, names, label, area, outline, tone: tones.get(id) };
+  }
+  await writeFile(new URL(`public/data/geometry/${entry.file.replace('.geojson', '.json')}`, root), JSON.stringify(atlas));
+  return { ...entry, nations, placesByNation, geometry };
 }));
 await writeFile(new URL('src/map-catalog.generated.mjs', root), `export default ${JSON.stringify(catalogs)};\n`);
 if (!process.argv.includes('--data-only')) {

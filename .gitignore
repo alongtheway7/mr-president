@@ -6,4 +6,5 @@ node_modules/
 public/app.js
 public/app.js.map
 src/map-catalog.generated.mjs
+public/data/geometry/
 *.log

@@ -9,7 +9,7 @@ import { canReadWarIntel, counterIntelligence, finishIntelMission, hasIntelAdvis
   seedNationalIntelligence, setIntelAgencyFocus, startIntelMission } from './intelligence.mjs';
 import { archiveWarIntelligence, intelligenceAction, viewIntelligence } from './intel-reports.mjs';
 import { initializeWarBriefings, readWarBriefing, recordWarPresence, viewWarBriefings } from './war-briefings.mjs';
-import { locateLegacyBattle, regionalBattlePlaces } from './battle-places.mjs';
+import { frontOrder, locateLegacyBattle, regionalBattlePlaces } from './battle-places.mjs';
 import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
 import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
 
@@ -41,7 +41,8 @@ export function historicalAtlasForYear(year) {
 
 export function makeWorld(year, now, maxYear = new Date(now).getUTCFullYear()) {
   if (!Number.isInteger(year) || year < 1800 || year > maxYear) throw new ActionError(`Choose a whole starting year from 1800 through ${maxYear}.`);
-  const { nations: regions, placesByNation, ...map } = historicalAtlasForYear(year);
+  // The saved campaign keeps only the atlas description; battle places and geometry stay in the catalog.
+  const { nations: regions, placesByNation, geometry, ...map } = historicalAtlasForYear(year);
   const nations = Object.fromEntries(regions.map(region => {
     const profile = profileFor(region, year);
     return [region.id, {
@@ -401,6 +402,11 @@ function viewWar(world, war, nation) {
   };
   return {
     ...visible, ...coalitionAidView(world, war, own), advantage, frontMovement,
+    // For each of the two leaders' countries, the order in which the other side takes its sectors.
+    sectorOrder: war.status === 'ended' ? undefined : {
+      [war.defender]: frontOrder(world, war.defender, war.attacker),
+      [war.attacker]: frontOrder(world, war.attacker, war.defender),
+    },
     theater: visibleTheater,
     ownStance: inWar ? (stances?.[own] ?? 'balanced') : null,
     ratings: Object.fromEntries(Object.entries(filter(ratings, 'readiness')).map(([id, rating]) =>
