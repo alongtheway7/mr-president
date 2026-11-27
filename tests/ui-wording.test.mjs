@@ -16,10 +16,12 @@ test('sides are named after their leaders', () => {
   assert.equal(coalitionName({ ...war, defenders: ['russia', 'italy'] }, 'defenders', nameOf), 'Russia-led coalition');
 });
 
-test('movement is advancing, counter-attacking or holding', () => {
+test('movement is advancing, counter-attacking, driving back, or holding', () => {
   assert.equal(movementText(war, nameOf), 'Front holding');
   assert.equal(movementText({ ...war, frontMovement: 'attackers' }, nameOf), 'US-led coalition advancing');
   assert.equal(movementText({ ...war, frontMovement: 'defenders' }, nameOf), 'Russia counter-attacking');
+  assert.equal(movementText({ ...war, frontMovement: 'attackers', progress: 0, defenseProgress: .04 }, nameOf), 'US-led coalition driving Russia back');
+  assert.equal(movementText({ ...war, frontMovement: 'defenders', progress: .12, defenseProgress: 0 }, nameOf), 'Russia driving US-led coalition back');
   assert.equal(movementText({ ...war, status: 'paused' }, nameOf), 'Combat paused');
   assert.equal(movementText({ ...war, fightingSince: null }, nameOf), 'Combat pending');
 });

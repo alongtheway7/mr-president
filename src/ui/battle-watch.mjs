@@ -1,21 +1,21 @@
 import { BATTLE_STANCES, contestedFrontFraction, ENGAGEMENT_DAYS, frontControl, FRONT_SECTORS, sectorThresholds } from '../diplomacy.mjs';
 import { BATTLE_SCALES, UNIT_NAMES } from '../battle-units.mjs';
 import { INTEL_CATEGORIES } from '../intelligence.mjs';
-import { sectorOrder } from '../sectors.mjs';
+import { sectorOrder, sectorUnit } from '../sectors.mjs';
 import { frontGeometry } from './geometry.mjs';
 import { battleArtForYear } from '../battle-art.mjs';
 import { pushBattleCallout, stopBattleFx, syncBattleFx } from './battle-fx.mjs';
 import {
   amount, app, button, byId, clamp, coalitionName, countdown, dateFormat, forceColors, gameDate, html, intelMetricNames,
-  isParticipant, movementText, sectorName, shortDate, svg, unitPaths, units as compactUnits, watchSide,
+  isParticipant, movementText, sectorCountOf, sectorName, shortDate, svg, unitPaths, units as compactUnits, watchSide,
 } from './store.mjs';
 import { joinButtons } from './desk-diplomacy.mjs';
 import { battleUpdateText, groupBattleLog } from './war-labels.mjs';
 
 export const watchTerritoryColor = (war, id, captured = false) => {
   const side = watchSide(war, id);
-  if (captured) return side === 'attackers' ? '#8a444d' : side === 'defenders' ? '#2e6c8c' : '#2c3b4f';
-  return side === 'attackers' ? '#4c242b' : side === 'defenders' ? '#193b50' : '#1b2634';
+  if (captured) return side === 'attackers' ? '#7a2f3b' : side === 'defenders' ? '#1f5e82' : '#263447';
+  return side === 'attackers' ? '#3a2029' : side === 'defenders' ? '#163044' : '#182332';
 };
 
 export function unitIcon(kind, x, y) {
@@ -562,25 +562,32 @@ export function renderWatchScore(war) {
 
 // Which country's ground is being fought over, and by whom.
 export function contestedFront(war) {
-  const { side, count } = frontControl(war);
+  const { side, count, total: controlTotal } = frontControl(war);
   const counter = side === 'defenders';
   const region = counter ? war.attacker : war.defender;
   const holder = counter ? war.defender : war.attacker;
   const order = war.sectorOrder?.[region] ?? sectorOrder(app.geometry.get(region), app.geometry.get(holder));
+  const total = war.sectorCounts?.[region] ?? order?.length ?? sectorCountOf(region) ?? controlTotal ?? FRONT_SECTORS;
   return {
-    side, count, region, holder, order,
-    sector: count < FRONT_SECTORS ? order[count] : null,
-    fraction: contestedFrontFraction(war),
+    side, count, total, region, holder, order,
+    sector: count < total ? order[count] : null,
+    fraction: contestedFrontFraction(war, total),
   };
 }
 
 function frontCaption(war) {
-  const { side, count, region, sector, fraction } = contestedFront(war);
+  const { side, count, total, region, sector, fraction } = contestedFront(war);
   const target = app.nations.get(region)?.name ?? region;
   if (!side) return 'No ground has changed hands.';
-  if (count >= FRONT_SECTORS) return `${coalitionName(war, side)} holds all of ${target}.`;
-  const progress = `${target}’s ${sectorName(region, sector).toLowerCase()} is ${Math.round((fraction ?? 0) * 100)}% captured.`;
-  return count ? `${coalitionName(war, side)} holds ${count} of ${FRONT_SECTORS} sectors. ${progress}` : progress;
+  if (count >= total) return `${coalitionName(war, side)} holds all of ${target}.`;
+  const pct = Math.round((fraction ?? 0) * 100);
+  const rawName = sectorName(region, sector);
+  const label = total === 50 ? rawName : rawName.toLowerCase();
+  const unit = sectorUnit(total);
+  const progress = pct > 0
+    ? `${coalitionName(war, side)} holds ${pct}% of ${total === 50 ? `${label} (${target})` : `${target}’s ${label}`}.`
+    : `Fighting in ${total === 50 ? `${label} (${target})` : `${target}’s ${label}`}.`;
+  return count ? `${coalitionName(war, side)} holds ${count} of ${total} ${unit}. ${progress}` : progress;
 }
 
 function renderRound(war) {
@@ -603,16 +610,26 @@ function renderRound(war) {
 
 // Public facts about the battle, and the ways a country outside it can take part.
 export function renderWatchFacts(war) {
-  const { count, region, holder, order } = contestedFront(war);
+  const { count, total, region, holder, order } = contestedFront(war);
   const name = id => app.nations.get(id)?.name ?? id;
   const nation = app.nations.get(region);
-  // Listed in the order the advance takes them.
-  const sectors = war.fightingSince ? order.map((index, position) => {
+  const activeSectorSet = new Set((war.engagements ?? []).filter(e => e.region === region && Number.isInteger(e.sectorIndex)).map(e => e.sectorIndex));
+  if (war.status !== 'ended' && order[count] !== undefined) activeSectorSet.add(order[count]);
+  // For 50 US states, show captured states + active fronts + next upcoming states so the list stays focused.
+  const visibleOrder = total > 8
+    ? order.slice(Math.max(0, count - 4), Math.min(order.length, count + Math.max(6, activeSectorSet.size + 3)))
+    : order;
+  const sectors = war.fightingSince ? visibleOrder.map(index => {
+    const position = order.indexOf(index);
     const controller = position < count ? holder : nation?.territoryHoldings?.[index] ?? nation?.occupiedBy ?? region;
-    const contested = war.status !== 'ended' && position === count;
+    const contested = war.status !== 'ended' && activeSectorSet.has(index);
     return `<li data-side="${watchSide(war, controller) ?? ''}"${contested ? ' class="contested"' : ''}>
       <span>${html(sectorName(region, index))}</span><strong>${html(name(controller))}${contested ? ' · contested' : ''}</strong></li>`;
   }).join('') : '';
+  const activeFronts = (war.engagements ?? []).length > 1 ? `<h3>Active fronts (${war.engagements.length} / ${war.frontCapacity ?? war.engagements.length} capacity)</h3>
+    <ul class="watch-sector-list">${war.engagements.map(eng => `<li class="contested">
+      <span>${html(eng.sectorName || eng.name)}</span>
+      <strong>${Math.round((eng.forceShare ?? 0) * 100)}% force · ${Math.round((eng.progress ?? 0) * 100)}%</strong></li>`).join('')}</ul>` : '';
   const history = (war.battles ?? []).slice(0, 6).map(battle => {
     const result = ['attackers', 'defenders'].includes(battle.result) ? `${coalitionName(war, battle.result)} won`
       : battle.result === 'ceasefire' ? 'Ceasefire' : 'No decisive winner';
@@ -631,8 +648,10 @@ export function renderWatchFacts(war) {
       actions = `<p class="small subtle">${app.state.user ? 'Take office in a nation to take a side.' : 'Sign in and take office to take a side.'}</p>`;
     }
   }
+  const unitHeading = total === 50 ? `States (${count}/${total} taken)` : 'Sectors';
   const markup = `${actions ? `<div class="actions">${actions}</div>` : ''}
-    ${sectors ? `<h3>Sectors · ${html(name(region))}</h3><ul class="watch-sector-list">${sectors}</ul>` : ''}
+    ${activeFronts}
+    ${sectors ? `<h3>${html(unitHeading)} · ${html(name(region))}</h3><ul class="watch-sector-list">${sectors}</ul>` : ''}
     ${history ? `<h3>Earlier battles</h3><ul class="watch-history">${history}</ul>` : ''}`;
   if (markup !== app.watchView.factsMarkup) {
     byId('watch-facts').innerHTML = markup;

@@ -24,8 +24,15 @@ export function movementText(war, nameOf) {
   if (war.status === 'ended') return 'Campaign ended';
   if (war.status === 'paused') return 'Combat paused';
   if (!war.fightingSince) return 'Combat pending';
-  if (war.frontMovement === 'attackers') return `${coalitionName(war, 'attackers', nameOf)} advancing`;
-  if (war.frontMovement === 'defenders') return `${coalitionName(war, 'defenders', nameOf)} counter-attacking`;
+  const front = (war.progress ?? 0) - (war.defenseProgress ?? 0);
+  if (war.frontMovement === 'attackers') {
+    if (front < -1e-4) return `${coalitionName(war, 'attackers', nameOf)} driving ${coalitionName(war, 'defenders', nameOf)} back`;
+    return `${coalitionName(war, 'attackers', nameOf)} advancing`;
+  }
+  if (war.frontMovement === 'defenders') {
+    if (front > 1e-4) return `${coalitionName(war, 'defenders', nameOf)} driving ${coalitionName(war, 'attackers', nameOf)} back`;
+    return `${coalitionName(war, 'defenders', nameOf)} counter-attacking`;
+  }
   return 'Front holding';
 }
 

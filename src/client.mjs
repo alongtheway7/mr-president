@@ -355,6 +355,19 @@ async function answerAdvice(accept, warId, adviceId) {
   byId('advice-heading')?.focus({ preventScroll: true });
 }
 
+async function answerDeskAdvice(accept, tab, adviceId) {
+  if (!await act(accept ? 'acceptDeskAdvice' : 'denyDeskAdvice', { tab, adviceId })) {
+    poll();
+    return;
+  }
+  const entry = featureState('deskAdvisors')?.tabs?.[tab]?.log?.[0];
+  if (entry?.id === adviceId) {
+    if (entry.result === 'failed') toast(entry.message, true);
+    else toast(accept ? 'Advice accepted.' : 'Advice denied.');
+  }
+  byId(`desk-advice-heading-${tab}`)?.focus({ preventScroll: true });
+}
+
 function openDialog(title, markup, submit, onSubmit, danger = false) {
   const dialog = byId('dialog');
   app.dialogAction = onSubmit;
@@ -483,6 +496,15 @@ async function handleCommand(target) {
       app.adviceShown[fields.warId] = id;
       renderDesk(true);
       document.querySelector('#desk [data-cmd="advice-next"]')?.focus({ preventScroll: true });
+      break;
+    case 'accept-desk-advice':
+    case 'deny-desk-advice':
+      await answerDeskAdvice(cmd === 'accept-desk-advice', fields.tab, id);
+      break;
+    case 'desk-advice-next':
+      app.deskAdviceShown[fields.tab] = id;
+      renderDesk(true);
+      document.querySelector('#desk [data-cmd="desk-advice-next"]')?.focus({ preventScroll: true });
       break;
     case 'intel-file':
       app.intelTarget = id;

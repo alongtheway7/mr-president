@@ -348,9 +348,11 @@ dialog::backdrop { background: #040810bb; }
 .watching .territory { stroke: #405b78; stroke-width: 1.25px; }
 .watching .territory:hover { stroke: #e4bd79; stroke-width: 1.8px; }
 .watch-overlay { pointer-events: none; }
-.watch-control-edge { stroke: rgba(235, 212, 168, 0.5); stroke-width: 1.2; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
-.watch-front-line-glow { fill: none; stroke: rgba(255, 214, 140, 0.4); stroke-width: 14; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.watch-front-line { fill: none; stroke: #fff0c4; stroke-width: 4.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-control-edge { stroke: rgba(235, 212, 168, 0.28); stroke-width: 0.9; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.watch-front-line-glow { fill: none; stroke: rgba(255, 196, 112, 0.32); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line-edge { fill: none; stroke: rgba(9, 18, 32, 0.85); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line { fill: none; stroke: #ffe8b3; stroke-width: 2.6; stroke-dasharray: 7 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-chevron { fill: none; stroke: #ffe8b3; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 
 .watch-formation { pointer-events: none; }
 .watch-formation[data-unconfirmed="true"] { opacity: .78; }
@@ -598,6 +600,21 @@ dialog::backdrop { background: #040810bb; }
 .war-strip p { margin: 0; }
 .war-front-bar { width: 100%; height: 12px; accent-color: var(--green); }
 .war-front-bar.theirs { accent-color: var(--red); }
+.war-tug { display: grid; gap: 4px; margin-bottom: 4px; }
+.war-tug-sides { display: flex; justify-content: space-between; gap: 8px; font-size: .78rem; font-weight: 700; }
+.war-tug-sides [data-side="attackers"] { color: #ff8e70; }
+.war-tug-sides [data-side="defenders"] { color: #63d2ff; text-align: right; }
+.war-tug-bar { position: relative; height: 12px; margin: 2px 6px; border-radius: 6px; background: #2b8eb8; }
+.war-tug-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: #ffffffaa; }
+.war-tug-fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px 0 0 6px; background: #d9614c; transition: width .65s ease-out; }
+.war-tug-marker { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #0d1623; border: 2px solid #f6e7c1; color: #f6e7c1; font-size: 9px; line-height: 1; z-index: 2; }
+.war-tug-marker[data-motion="attackers"] { border-color: #ff9c80; color: #ff9c80; }
+.war-tug-marker[data-motion="defenders"] { border-color: #7ad9ff; color: #7ad9ff; }
+.advisor-time { display: inline-block; margin-top: 2px; font-size: .75rem; }
+.subdivision-border { fill: none; stroke: rgba(236, 244, 255, 0.24); stroke-width: 0.7; vector-effect: non-scaling-stroke; }
+.war-fronts-box { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+.war-fronts-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; font-size: .82rem; }
+.war-fronts-list li { display: flex; justify-content: space-between; gap: 8px; }
 .advice-card { border-color: var(--gold); background: #e4bd790d; }
 .advice-card h3 { font-size: 1.15rem; }
 #advice-heading { margin-bottom: 6px; }

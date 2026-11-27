@@ -1,7 +1,9 @@
 // The War Room: where each war stands, what the advisor recommends, and manual orders for when the player disagrees.
-import { BATTLE_STANCES, frontControl, FRONT_SECTORS } from '../diplomacy.mjs';
+import { BATTLE_STANCES, contestedFrontFraction, frontControl, FRONT_SECTORS } from '../diplomacy.mjs';
+import { sectorUnit } from '../sectors.mjs';
 import {
-  amount, app, battleControllerName, battleTerritoryName, button, coalitionName, due, html, sendButton, warRoomWars,
+  amount, app, battleControllerName, battleTerritoryName, button, clamp, coalitionName, due, html, movementText,
+  sectorName, sendButton, warRoomWars,
 } from './store.mjs';
 import { joinButtons, peaceTermsText, warAimText } from './desk-diplomacy.mjs';
 import { renderAdvice, renderAdviceLog } from './features/war-advisor.mjs';
@@ -33,18 +35,45 @@ function renderFront(nation, war) {
   if (!war.fightingSince) return '<p>Waiting for combat.</p>';
   const control = frontControl(war);
   const own = sideOf(war, nation.id);
-  const lead = (war.progress ?? 0) - (war.defenseProgress ?? 0);
+  const front = clamp((war.progress ?? 0) - (war.defenseProgress ?? 0), -1, 1);
   const ahead = control.side;
   const holder = ahead === 'attackers' ? war.attacker : war.defender;
   const ground = ahead === 'attackers' ? war.defender : war.attacker;
-  let text = lead ? `${coalitionName(war, lead > 0 ? 'attackers' : 'defenders')} is advancing. No sector has fallen.` : 'The front is even.';
+  const motion = war.status === 'active' && ['attackers', 'defenders'].includes(war.frontMovement) ? war.frontMovement : 'holding';
+  const arrow = motion === 'attackers' ? '▶' : motion === 'defenders' ? '◀' : '‖';
+  const position = `${50 + front * 50}%`;
+  const heading = movementText(war);
+  const total = control.total ?? war.sectorCounts?.[ground] ?? FRONT_SECTORS;
+  const unit = sectorUnit(total);
+  const unitSingular = sectorUnit(total, false);
+  let territory = `The front is at the border. No ${unitSingular} has fallen.`;
   if (control.count) {
-    const who = own === ahead ? leads(war, nation.id) ? 'You hold' : 'Your side holds' : `${name(holder)} holds`;
-    text = `${who} ${control.count} of ${FRONT_SECTORS} sectors in ${ground === nation.id ? 'your country' : name(ground)}.`;
+    const who = own === ahead ? leads(war, nation.id) ? 'You hold' : 'Your side holds' : `${coalitionName(war, ahead)} holds`;
+    territory = `${who} ${control.count} of ${total} ${unit} in ${ground === nation.id ? 'your country' : name(ground)}.`;
+  } else if (ahead && Math.abs(front) > 1e-4) {
+    const pct = Math.round((contestedFrontFraction(war, total) ?? 0) * 100);
+    const order = war.sectorOrder?.[ground];
+    const rawLabel = order ? sectorName(ground, order[0]) : `border ${unitSingular}`;
+    const sectorLabel = total === 50 ? rawLabel : rawLabel.toLowerCase();
+    const groundLabel = total === 50 ? `${sectorLabel} (${ground === nation.id ? 'your country' : name(ground)})`
+      : `${ground === nation.id ? 'your' : `${name(ground)}’s`} ${sectorLabel}`;
+    territory = pct > 0
+      ? `No ${unitSingular} has fallen — ${coalitionName(war, ahead)} holds ${pct}% of ${groundLabel}.`
+      : `No ${unitSingular} has fallen — fighting in ${groundLabel}.`;
   }
-  const theirs = own && lead && (lead > 0 ? 'attackers' : 'defenders') !== own;
-  return `<progress class="war-front-bar${theirs ? ' theirs' : ''}" max="100" value="${Math.round(Math.abs(lead) * 100)}" aria-label="Front advance"></progress>
-    <p><strong>${html(text)}</strong>${war.status === 'paused' ? ' Combat is paused.' : ''}</p>`;
+  const summary = war.status === 'active' && war.theater?.summary ? `<p class="small subtle">${html(war.theater.summary)}</p>` : '';
+  const activeFronts = (war.engagements ?? []).length > 1
+    ? `<div class="war-fronts-box"><p class="small"><strong>Active fronts (${war.engagements.length} of ${war.frontCapacity ?? war.engagements.length} capacity)</strong></p>
+      <ul class="war-fronts-list">${war.engagements.map(eng => `<li><span>${html(eng.sectorName || eng.name)}</span><span class="subtle">${Math.round((eng.forceShare ?? 0) * 100)}% force</span></li>`).join('')}</ul></div>`
+    : '';
+  return `<div class="war-tug">
+      <div class="war-tug-sides"><span data-side="attackers">${html(coalitionName(war, 'attackers'))}</span><span data-side="defenders">${html(coalitionName(war, 'defenders'))}</span></div>
+      <div class="war-tug-bar" role="img" aria-label="${html(`${heading}. ${territory}`)}">
+        <div class="war-tug-fill" style="width:${position}"></div>
+        <span class="war-tug-marker" data-motion="${motion}" style="left:${position}" aria-hidden="true">${arrow}</span>
+      </div>
+    </div>
+    <p><strong>${html(heading)}.</strong> ${html(territory)}</p>${summary}${activeFronts}`;
 }
 
 function renderSupport(nation, war) {

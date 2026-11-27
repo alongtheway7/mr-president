@@ -1,5 +1,5 @@
 // The War Room's advice card and advisor log. The suggestions come from src/features/war-advisor.mjs.
-import { app, button, due, featureState, html } from '../store.mjs';
+import { app, button, due, featureState, formatAdvisorTime, html } from '../store.mjs';
 
 const RESULTS = { accepted: ['✓', 'accepted'], denied: ['✗', 'denied'], failed: ['!', 'failed'] };
 
@@ -35,8 +35,9 @@ export function renderAdviceLog(war) {
   if (!log.length) return '';
   return `<section class="card"><h3>Advisor log</h3><ul class="advisor-log">${log.map(entry => {
     const [mark, result] = RESULTS[entry.result] ?? ['·', entry.result];
+    const stamp = formatAdvisorTime(entry.at);
     return `<li data-result="${html(entry.result)}"><span class="advisor-mark" aria-hidden="true">${mark}</span>
-      <span>${html(entry.title)} <span class="subtle">(${html(result)}${entry.auto ? ' automatically' : ''})</span>${entry.message ? `<br><span class="subtle">${html(entry.message)}</span>` : ''}</span></li>`;
+      <span>${html(entry.title)} <span class="subtle">(${html(result)}${entry.auto ? ' automatically' : ''})</span>${stamp ? `<br><time class="advisor-time small subtle" datetime="${html(new Date(entry.at).toISOString())}">${html(stamp)}</time>` : ''}${entry.message ? `<br><span class="subtle">${html(entry.message)}</span>` : ''}</span></li>`;
   }).join('')}</ul></section>`;
 }
 

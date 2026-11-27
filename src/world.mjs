@@ -2,14 +2,14 @@ import mapCatalog from './map-catalog.generated.mjs';
 import { profileFor } from './profiles.mjs';
 import { initDomestic, advanceDomestic, civicModifiers, constitutionOf, crisisDays, domesticAction, incomeBreakdown, moodBaseline, occupiedManpowerBonus, religionPolicyLabel, takeOffice } from './domestic.mjs';
 import { DIPLOMACY_ACTIONS, advanceDiplomacy, allianceCloseness, coalitionAidView, declarationBlocker, diplomacyAction,
-  viewCables, viewPublicOutreach, viewStatecraft } from './diplomacy.mjs';
+  viewCables, viewPublicOutreach, viewStatecraft, warFrontCapacity } from './diplomacy.mjs';
 import { updateHistoricalDiplomacy } from './historical-diplomacy.mjs';
 import { DEFAULT_SPEED, GAME_SPEEDS, domesticTime, gameElapsed, gameTimeAt, realDomesticDeadline } from './clock.mjs';
 import { canReadWarIntel, counterIntelligence, finishIntelMission, hasIntelAdvisor, hasWarRecon, intelDisruption, intelEstimateMargin, intelligenceLevel, publishWeeklyIntelligence,
   seedNationalIntelligence, setIntelAgencyFocus, startIntelMission } from './intelligence.mjs';
 import { archiveWarIntelligence, intelligenceAction, viewIntelligence } from './intel-reports.mjs';
 import { recordWarPresence, viewWarSince } from './war-presence.mjs';
-import { frontOrder, locateLegacyBattle, regionalBattlePlaces } from './battle-places.mjs';
+import { frontOrder, locateLegacyBattle, regionalBattlePlaces, sectorCountOf } from './battle-places.mjs';
 import { viewWarAdvice } from './features/war-advisor.mjs';
 import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
 import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
@@ -358,7 +358,7 @@ export function mutate(world, user, action, now, queueMail) {
 
 function viewWar(world, war, nation) {
   const { power, ratings, forces, casualties, dailyCost, spent, unitLosses, reportedUnitLosses,
-    reportedCasualties, recon, weekly, supportActions, supportResults, supportPrecise, engagement, battles, allyCalls, pendingArrivals,
+    reportedCasualties, recon, weekly, supportActions, supportResults, supportPrecise, engagement, engagements, battles, allyCalls, pendingArrivals,
     homeDefenseReviewed, joinedAt, intelDisruptions, initialSectorControl, finalSectorControl, supportAtEntry, coalitionJoined,
     stances, theater, advice, ...visible } = war;
   const own = nation?.id;
@@ -402,6 +402,11 @@ function viewWar(world, war, nation) {
     ...visible, ...coalitionAidView(world, war, own), advantage, frontMovement,
     advice: viewWarAdvice(world, war, nation),
     warSince: viewWarSince(world, war, nation),
+    sectorCounts: {
+      [war.attacker]: sectorCountOf(world, war.attacker),
+      [war.defender]: sectorCountOf(world, war.defender),
+    },
+    frontCapacity: warFrontCapacity(world, war),
     // For each of the two leaders' countries, the order in which the other side takes its sectors.
     sectorOrder: war.status === 'ended' ? undefined : {
       [war.defender]: frontOrder(world, war.defender, war.attacker),
@@ -414,6 +419,7 @@ function viewWar(world, war, nation) {
     casualties: filter(casualties, 'losses'), dailyCost: filter(dailyCost), spent: filter(spent),
     unitLosses: filter(unitLosses, 'losses'),
     engagement: engagement ? battleView(engagement) : null,
+    engagements: (engagements ?? (engagement ? [engagement] : [])).map(battleView),
     battles: (battles ?? []).map(battleView),
     battlePlaces: war.status === 'ended' ? [] : regionalBattlePlaces(world, [...new Set([
       war.attacker, war.defender,

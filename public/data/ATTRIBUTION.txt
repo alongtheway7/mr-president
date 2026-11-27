@@ -21,3 +21,5 @@ The 1:50m edition retains those playable regions and adds the smaller Natural Ea
 Coordinates and properties were normalized for gameplay.
 
 Maps are generalized, sometimes approximate and disputed. A map snapshot is not an exact history for every year.
+
+US state boundaries (us-states.geojson / topo/us-states.json): U.S. Census Bureau cartographic state boundaries (public domain), filtered to the 50 states for gameplay.

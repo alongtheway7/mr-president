@@ -76,6 +76,7 @@ export const app = {
   mapTicket: 0,
   mapGroup: null,
   geometry: new Map(),
+  subdivisions: new Map(),
   nameLayer: null,
   glowLayer: null,
   viewTouched: false,
@@ -107,6 +108,7 @@ export const app = {
   landingMarkup: '',
   warRoomWar: '',
   adviceShown: {},
+  deskAdviceShown: {},
   tabBeforeWatch: null,
   mapView: 'control',
   legendFilter: null,
@@ -310,7 +312,8 @@ export function evidenceLink(source, url) {
   return /^https:\/\//i.test(url ?? '') ? `<a href="${html(url)}" target="_blank" rel="noopener">${html(source)}</a>` : html(source);
 }
 
-export const sectorName = (region, sector) => app.geometry.get(region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector];
+export const sectorName = (region, sector) => app.geometry.get(region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector] ?? `Sector ${sector + 1}`;
+export const sectorCountOf = region => app.geometry.get(region)?.names?.length ?? DEFAULT_SECTOR_NAMES.length;
 
 export function battleTerritoryName(change) {
   return `${sectorName(change.region, change.sector)}, ${app.nations.get(change.region)?.name ?? change.region}`;
@@ -346,6 +349,17 @@ export function restoreOpenPanels(root, openKeys) {
   for (const el of root.querySelectorAll('details[data-panel-key]')) {
     if (openKeys.has(el.dataset.panelKey)) el.open = true;
   }
+}
+
+export const realTimeFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+export function formatAdvisorTime(at) {
+  const ms = Number(at);
+  if (!Number.isFinite(ms)) return '';
+  const gDate = gameDate(ms);
+  const gameText = gDate && Number.isFinite(+gDate) ? dateFormat.format(gDate) : '';
+  const realText = realTimeFormat.format(new Date(ms));
+  return gameText ? `${gameText} · ${realText}` : realText;
 }
 
 export const featureState = id => app.state.features?.[id];

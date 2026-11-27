@@ -3,7 +3,9 @@ import { DEFAULT_SECTOR_NAMES, sectorOrder } from './sectors.mjs';
 
 const geometryOf = (world, id) => mapCatalog.find(map => map.file === world.map?.file)?.geometry[id];
 
-export const sectorName = (world, region, sector) => geometryOf(world, region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector];
+export const sectorName = (world, region, sector) => geometryOf(world, region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector] ?? `Sector ${sector + 1}`;
+
+export const sectorCountOf = (world, region) => geometryOf(world, region)?.names?.length ?? DEFAULT_SECTOR_NAMES.length;
 
 // The order in which `advancer` takes the sectors of `target`.
 export const frontOrder = (world, target, advancer) => sectorOrder(geometryOf(world, target), geometryOf(world, advancer));

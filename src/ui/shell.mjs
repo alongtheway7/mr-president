@@ -95,7 +95,7 @@ export function renderLanding() {
 
 // Desk tabs that run long show their first section and fold the rest under their headings.
 const FOLDING_TABS = new Set(['office', 'council', 'economy', 'foreign', 'intel', 'legacy', 'world-council']);
-const KEEP_OPEN = '.office-decisions, .return-briefings, .agenda-card';
+const KEEP_OPEN = '.office-decisions, .return-briefings, .agenda-card, .advice-card, .advisor-log-card';
 
 export function foldSections(root, tab) {
   if (!FOLDING_TABS.has(tab)) return;

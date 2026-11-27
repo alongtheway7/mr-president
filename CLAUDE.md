@@ -5,7 +5,7 @@ See `AGENTS.md` for the full codebase map, local development setup, and Cloudfla
 
 ## Deployment & GitHub Versioning (Required)
 
-**Whenever making changes to the app, deploy them live to Cloudflare Workers** (`https://mr-president.example.com/`) as part of completing the task, unless the user explicitly asks to keep changes local or skip deployment.
+**Always deploy once you are done working.** Whenever you finish making changes to the app, automatically commit, push to GitHub, and deploy live to Cloudflare Workers (`https://mr-president.example.com/`) as the final step of your work—do not stop and ask whether to deploy unless the user explicitly asked to keep changes local or skip deployment.
 
 **Every production deployment to Cloudflare Workers must be committed and pushed to GitHub so all deployed versions are tracked and recoverable.** Never run `npm run deploy` or `wrangler deploy` from uncommitted or unpushed code.
 

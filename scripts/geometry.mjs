@@ -233,6 +233,34 @@ export function countryGeometry(geometry) {
   };
 }
 
+// 50 US states as fightable territories: one stable seed & name per state.
+export function subdivisionGeometry(collection) {
+  const lonLat = point => projection.invert(point).map(value => round(value));
+  const states = collection.features.map(feature => {
+    const polygons = polygonsOf(feature.geometry);
+    const largest = polygons.reduce((best, poly) => ringArea(poly[0]) > ringArea(best[0]) ? poly : best, polygons[0]);
+    const flatRings = largest.map(ring => spread(ring, RING_POINTS).map(point => projection(point)));
+    const seedPoint = poleOfInaccessibility(flatRings);
+    const boxes = polygons.map(rings => {
+      const lons = rings[0].map(p => p[0]);
+      const lats = rings[0].map(p => p[1]);
+      return { rings, box: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] };
+    });
+    return {
+      name: feature.properties.name,
+      seed: lonLat(seedPoint),
+      seedPoint,
+      boxes,
+    };
+  });
+  return {
+    names: states.map(s => s.name),
+    seeds: states.map(s => s.seed),
+    seedPoints: states.map(s => s.seedPoint),
+    states,
+  };
+}
+
 // Greedy colouring of the border graph, most-connected countries first.
 export function colourMap(neighbors) {
   const tones = new Map();

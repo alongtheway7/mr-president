@@ -3,11 +3,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { geoNaturalEarth1 } from 'd3-geo';
 import { topology } from 'topojson-server';
-import { colourMap, countryGeometry, inPolygon } from './geometry.mjs';
+import { colourMap, countryGeometry, inPolygon, subdivisionGeometry } from './geometry.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = async file => JSON.parse(await readFile(new URL(file, root), 'utf8'));
 const index = await read('public/data/index.json');
+const usStatesCollection = await read('public/data/us-states.geojson');
+const usStatesSubdivisions = subdivisionGeometry(usStatesCollection);
 const project = geoNaturalEarth1();
 const places = (await read('scripts/battle-places.json')).map(([name, longitude, latitude, population]) => {
   const coordinates = [longitude, latitude];
@@ -56,6 +58,21 @@ function battlePlaces(feature, geometry) {
     return chosen.map(({ name, coordinates, population }) => [name, coordinates, !within.length, population || 0]);
   });
 }
+// Battle locations for each state/subdivision of a subdivided country (e.g., 50 US states).
+function subdivisionBattlePlaces(subdivisions) {
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  return subdivisions.states.map(state => {
+    const within = places.filter(({ coordinates: [lon, lat] }) => state.boxes.some(({ rings, box }) =>
+      lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3] && inPolygon([lon, lat], rings)));
+    if (within.length) {
+      return selectSpread(within.sort((a, b) => b.population - a.population), 6, 4)
+        .map(({ name, coordinates, population }) => [name, coordinates, false, population || 0]);
+    }
+    const nearest = places.reduce((best, place) => distance(place.point, state.seedPoint) < distance(best.point, state.seedPoint) ? place : best);
+    return [[nearest.name, nearest.coordinates, true, nearest.population || 0]];
+  });
+}
+
 function borderNeighbors(features) {
   const edges = new Map();
   const neighbors = new Map();
@@ -88,6 +105,11 @@ await mkdir(new URL('public/data/topo/', root), { recursive: true });
 const versions = [];
 // Coordinates are quantised to about 400 m, finer than a screen pixel at the closest zoom.
 const QUANTIZATION = 1e5;
+const usStatesTopo = JSON.stringify(topology({ states: usStatesCollection }, QUANTIZATION));
+await writeFile(new URL('public/data/topo/us-states.json', root), usStatesTopo);
+versions.push(createHash('sha256').update(usStatesTopo).digest('hex'));
+const usStatePlaces = subdivisionBattlePlaces(usStatesSubdivisions);
+const isModernUs = (year, id) => year >= 1959 && ['united-states', 'united-states-of-america'].includes(id);
 const catalogs = await Promise.all(index.map(async entry => {
   const collection = await read(`public/data/${entry.file}`);
   const neighbors = borderNeighbors(collection.features);
@@ -106,12 +128,15 @@ const catalogs = await Promise.all(index.map(async entry => {
     const { id, playable } = feature.properties;
     if (!playable) continue;
     const shape = countryGeometry(feature.geometry);
-    const locations = battlePlaces(feature, shape);
+    const subdivided = isModernUs(entry.year, id);
+    const seeds = subdivided ? usStatesSubdivisions.seeds : shape.seeds;
+    const names = subdivided ? usStatesSubdivisions.names : shape.names;
+    const locations = subdivided ? usStatePlaces : battlePlaces(feature, shape);
     if (locations) placesByNation[id] = locations;
-    const { home, seeds, names, label, area, outline } = shape;
+    const { home, label, area, outline } = shape;
     // The server orders fronts by distance; the browser draws sectors, labels and colours.
     geometry[id] = { seeds, names, outline };
-    atlas[id] = { home, seeds, names, label, area, outline, tone: tones.get(id) };
+    atlas[id] = { home, seeds, names, label, area, outline, tone: tones.get(id), ...(subdivided ? { subdivisions: 'us-states' } : {}) };
   }
   const file = entry.file.replace('.geojson', '.json');
   const files = [['geometry', JSON.stringify(atlas)], ['topo', JSON.stringify(topology({ countries: collection }, QUANTIZATION))]];

@@ -3,17 +3,25 @@
 export const battleArt = {
   troops: [
     // Ground shadow
-    ['M6 27h34a2 2 0 0 1 0 3H6a2 2 0 0 1 0-3z', '#071019'],
-    // Rear rifleman
-    ['M13 10a2.6 2.6 0 1 1 0-5.2A2.6 2.6 0 0 1 13 10z', 'currentColor'],
-    ['M9.5 11.5h6.5l2.5 5.5-1.6 1-1.9-3.3v5.8l2 6.5h-2.5l-1.5-5-1.5 5H9l1.8-6.5V15l-1.8 2.2-1.4-1.2z', 'currentColor'],
-    ['M15.5 13.5l8.5-1.5v1.6l-8.5 1.5z', '#dce7f5'],
-    // Lead point infantry
-    ['M28 11a2.8 2.8 0 1 1 0-5.6A2.8 2.8 0 0 1 28 11z', 'currentColor'],
-    ['M24 12.5h7.2l3.4 4.2-1.4 1.3-2.4-2.5v5.8l2.5 6.7h-2.8l-1.9-5.1-1.9 5.1h-2.8l2.1-6.7v-5l-2 2.4-1.5-1.3z', 'currentColor'],
-    ['M31 14.5l11-1.2v1.8l-11 1.2z', '#f4f8ff'],
-    // Helmet highlight accents
-    ['M11.4 6.5h3.2v1.2h-3.2zM26.2 7.2h3.6v1.3h-3.6z', '#ffffff'],
+    ['M9 28.2h26a1.8 1.8 0 0 1 0 2.6H9a1.8 1.8 0 0 1 0-2.6z', '#071019'],
+    // Tactical rucksack / pack
+    ['M10.5 11.2h4.6c1 0 1.6.7 1.6 1.6v6.6c0 .9-.7 1.6-1.6 1.6h-3.8c-.8 0-1.4-.6-1.4-1.4v-7c0-.8.6-1.4 1.4-1.4z', '#1c2f44'],
+    // Helmet dome & tactical visor
+    ['M16.5 6.4c0-2.5 2.1-4.2 4.8-4.2 2.4 0 4.3 1.4 4.8 3.6l1.3.7-.4 1.3-2.2.2c-.5 1.3-1.8 2.2-3.4 2.2-2.7 0-4.9-1.6-4.9-3.8z', 'currentColor'],
+    ['M18 4.4c1.3-.8 3.4-.9 5.2-.1l-.6 1.2c-1.5-.6-3.1-.6-4.4.1z', '#ffffff66'],
+    ['M23.2 6.8h3.1l-.4 1.1h-2.7z', '#d8e8f8'],
+    // Advancing torso, plate carrier, and legs in tactical stride
+    ['M15.4 11.4c.5-.8 1.5-1.2 2.6-1.2h5.2c1.4 0 2.5.8 3.1 2l2.1 2.2-1.4 1.7-2.6-1.8v4.8l4.4 9.1h-3.6l-3.4-6.9-2.8 6.9h-3.6l2.5-8.9v-4.2l-2.3 1.6-1.2-1.5z', 'currentColor'],
+    // Plate carrier chest rig detail
+    ['M17.5 11.6h5.4v5.2h-5.4z', '#ffffff24'],
+    // Boots
+    ['M15.1 26.8h3.8l.9 1.6h-4.7zM25.2 26.8h3.8l1.2 1.6h-5z', '#152536'],
+    // Assault rifle: stock, receiver, optic, magazine, barrel
+    ['M21.2 14.2h15.2v2.1H21.2z', '#e6f0fb'],
+    ['M36.2 14.7h6.6v1.1h-6.6z', '#f5f9ff'],
+    ['M28.6 16.2h2.2l1 3.2h-2.1z', '#b9cee3'],
+    ['M25.6 12.6h4.2v1.6h-4.2z', '#c8dcf0'],
+    ['M19 14.5h2.8v2.4H19z', '#1d3247'],
   ],
   tanks: [
     // Track base & lower hull
@@ -81,20 +89,18 @@ export function battleEra(year) {
 export const battleArtByEra = {
   early: {
     troops: [
-      ['M6 27h34a2 2 0 0 1 0 3H6a2 2 0 0 1 0-3z', '#071019'],
-      // Tall shako hats with plumes
-      ['M10.8 2.2h4.4v4.2h-4.4zM25.6 2.6h4.6v4.4h-4.6z', '#1c2b3c'],
-      ['M12.4 1h1.2v1.6h-1.2zM27.3 1.2h1.2v1.8h-1.2z', '#f4d58d'],
-      // Rear & lead line infantry in coats
-      ['M13 10.4a2.3 2.3 0 1 1 0-4.6 2.3 2.3 0 0 1 0 4.6z', 'currentColor'],
-      ['M9.8 11.4h6.2l1.6 8.6h-2l.8 7h-2.3l-1.1-6-1.1 6H9.6l.8-7H8.8z', 'currentColor'],
-      ['M28 11.2a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z', 'currentColor'],
-      ['M24.2 12.2h7l2 8.4h-2.1l.9 6.6h-2.4l-1.6-5.8-1.6 5.8H24l1-6.6h-1.8z', 'currentColor'],
-      // Long muskets & fixed bayonets
-      ['M14.5 14l10.5-3.2v1.3L14.5 15.3zM24.8 10.6l3.2-1v.8l-3.2 1z', '#dce7f5'],
-      ['M29.5 14.5l12.5-3.2v1.4l-12.5 3.2zM41.8 11.1l3.6-1v.9l-3.6 1z', '#f4f8ff'],
+      ['M9 28.2h26a1.8 1.8 0 0 1 0 2.6H9a1.8 1.8 0 0 1 0-2.6z', '#071019'],
+      // Tall shako & brass plume
+      ['M17.2 1.6h6.4v4.8h-6.4z', '#1b2b3d'],
+      ['M19.8.4h1.4v1.6h-1.4z', '#f4d58d'],
+      // Advancing line infantryman in coat
+      ['M17.4 8.2a3.2 3.2 0 1 1 6.4 0 3.2 3.2 0 0 1-6.4 0z', 'currentColor'],
+      ['M15.2 11.4h10.2l2.4 8.8h-2.8l2.6 8h-3.4l-2.8-6.8-2.6 6.8h-3.4l2.1-8h-2.3z', 'currentColor'],
       // Cross-belt sash
-      ['M25.5 13l4.5 5.2-1 .9-4.5-5.2z', '#ffffff88'],
+      ['M17.2 12l6.2 6.8-1.2 1.1-6.2-6.8z', '#ffffff77'],
+      // Long musket & fixed bayonet
+      ['M19.5 16l17.5-3.4.4 1.6-17.5 3.4z', '#dce7f5'],
+      ['M36.8 12.5l6.8-1.4.3 1-6.8 1.4z', '#f5f9ff'],
     ],
     tanks: [
       // Field artillery carriage (fallback if armor appears early)
@@ -131,16 +137,15 @@ export const battleArtByEra = {
   },
   industrial: {
     troops: [
-      ['M6 27h34a2 2 0 0 1 0 3H6a2 2 0 0 1 0-3z', '#071019'],
-      // Kepi / peaked caps
-      ['M10.5 4.8h5.2l1.6 1.4h-6.8zM25.4 5.2h5.5l1.7 1.5h-7.2z', '#1c2b3c'],
-      ['M13 10.2a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z', 'currentColor'],
-      ['M9.5 11.4h6.6l2.4 5.2-1.5 1-1.8-3v6l1.8 6.4h-2.4l-1.4-5.2-1.4 5.2H9.4l1.6-6.4V15l-1.6 2.1-1.4-1.1z', 'currentColor'],
-      ['M28 11a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4z', 'currentColor'],
-      ['M24 12.4h7.2l3.2 4.2-1.4 1.3-2.3-2.5v5.8l2.3 6.6h-2.7l-1.8-5.1-1.8 5.1h-2.7l2-6.6v-5l-1.9 2.3-1.4-1.2z', 'currentColor'],
-      // Bolt-action rifles with long bayonets
-      ['M15.2 13.6l10.5-1.6v1.4l-10.5 1.6z', '#dce7f5'],
-      ['M30.5 14.4l13-1.4v1.6l-13 1.4z', '#f4f8ff'],
+      ['M9 28.2h26a1.8 1.8 0 0 1 0 2.6H9a1.8 1.8 0 0 1 0-2.6z', '#071019'],
+      // Peaked kepi cap & pack
+      ['M11 11.6h4.2v8.2H11z', '#1d3045'],
+      ['M16.8 4.4h7.2l2.2 1.8h-9.4z', '#1c2c3e'],
+      ['M17.2 8.2a3.3 3.3 0 1 1 6.6 0 3.3 3.3 0 0 1-6.6 0z', 'currentColor'],
+      ['M15.4 11.4h9.6l2.6 4.4-1.6 1.4-2.2-2.2v5l3.6 8.2h-3.4l-2.8-6.6-2.8 6.6H15l2.4-8.4v-4.6l-2.1 1.6-1.1-1.4z', 'currentColor'],
+      // Bolt-action rifle & bayonet
+      ['M20 15.2l18.5-2 .2 1.7-18.5 2z', '#e6f0fb'],
+      ['M38.4 13.1l5-.6.2 1-5 .6z', '#f5f9ff'],
     ],
     tanks: [
       // Early rhomboid landship / armored car

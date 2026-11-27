@@ -9,19 +9,22 @@ import { makeWorld, mutate, viewWorld, advanceWorld } from '../src/world.mjs';
 const start = Date.UTC(2026, 0, 1);
 const atlas = async file => JSON.parse(await readFile(new URL(`../public/data/geometry/${file}`, import.meta.url), 'utf8'));
 
-test('sectors cover the home territory, not remote islands across the whole bounding box', async () => {
+test('sectors cover the home territory (and all 50 states for the modern US)', async () => {
   const geometry = await atlas('world-modern-expanded.json');
   const usa = geometry['united-states-of-america'];
-  // The Pacific territories and Hawaii lie outside the home sectors.
+  // All 50 US states, including Alaska and Hawaii, lie within US bounds.
+  assert.equal(usa.seeds.length, 50);
+  assert.equal(new Set(usa.names).size, 50);
   for (const [longitude, latitude] of usa.seeds) {
-    assert.ok(longitude < -60 && longitude > -175 && latitude > 25, `${longitude}, ${latitude}`);
+    assert.ok(longitude < -60 && longitude > -175 && latitude > 18, `${longitude}, ${latitude}`);
   }
   for (const [longitude, latitude] of geometry.france.seeds) {
     assert.ok(longitude > -6 && longitude < 10 && latitude > 41 && latitude < 52, `${longitude}, ${latitude}`);
   }
-  for (const country of Object.values(geometry)) {
-    assert.equal(country.seeds.length, 4);
-    assert.equal(new Set(country.names).size, 4);
+  for (const [id, country] of Object.entries(geometry)) {
+    const expected = id === 'united-states-of-america' ? 50 : 4;
+    assert.equal(country.seeds.length, expected);
+    assert.equal(new Set(country.names).size, expected);
     assert.ok(country.home.length >= 1 && country.tone >= 0 && country.tone < 8);
   }
 });

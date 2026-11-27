@@ -154,13 +154,17 @@ function occupantColor(id) {
   return `hsl(${hash(id) % 360} 64% 62%)`;
 }
 
-// Occupied land keeps its own colour, striped with the occupier's.
+// Occupied land blends toward the occupier's colour with a fine diagonal accent instead of harsh stripes.
 function hatch(base, stripe) {
   const id = `hatch-${hash(`${base}|${stripe}`)}`;
   if (!byId(id)) {
-    const pattern = svg('pattern', { id, class: 'hatch', width: 8, height: 8, patternUnits: 'userSpaceOnUse',
+    const pattern = svg('pattern', { id, class: 'hatch', width: 9, height: 9, patternUnits: 'userSpaceOnUse',
       patternTransform: `rotate(45) scale(${1 / app.transform.k})` });
-    pattern.append(svg('rect', { width: 8, height: 8, fill: base }), svg('rect', { width: 3.5, height: 8, fill: stripe }));
+    pattern.append(
+      svg('rect', { width: 9, height: 9, fill: base }),
+      svg('rect', { width: 9, height: 9, fill: stripe, 'fill-opacity': '0.32' }),
+      svg('rect', { width: 1.5, height: 9, fill: stripe, 'fill-opacity': '0.72' }),
+    );
     app.mapDefs.append(pattern);
   }
   return `url(#${id})`;
@@ -259,8 +263,8 @@ function updateForceTransforms() {
   }
 }
 
-// Paints the sectors of one country that someone else holds, and the one being fought over.
-function paintSectors(id, sectors, front, watched) {
+// Paints the sectors of one country that someone else holds, and all sectors/states currently being fought over.
+function paintSectors(id, sectors, front, watched, extraContested = []) {
   const shapes = sectorShapes(id);
   if (!shapes) return;
   const nation = app.nations.get(id);
@@ -272,16 +276,44 @@ function paintSectors(id, sectors, front, watched) {
       add(shape.d, { class: 'watch-control-edge', fill: 'none' });
     } else if (owner && owner !== id) add(shape.d, { fill: hatch(controlColor(nation), occupantColor(owner)) });
   });
+  for (const sectorIdx of extraContested) {
+    if (front && sectorIdx === front.sector) continue;
+    const extra = shapes[sectorIdx];
+    if (extra?.d) add(extra.d, { fill: watched ? 'url(#watch-stripes)' : 'url(#battle-stripes)' });
+  }
   if (!front) return;
   const contested = shapes[front.sector];
+  if (!contested) return;
   if (!watched) {
     add(contested.d, { fill: 'url(#battle-stripes)' });
     return;
   }
   add(ringPath(front.captured), { fill: watchTerritoryColor(watched, front.advancer, true) });
   add(contested.d, { fill: 'url(#watch-stripes)' });
-  const d = front.segments.map(([[ax, ay], [bx, by]]) => `M${ax.toFixed(2)},${ay.toFixed(2)}L${bx.toFixed(2)},${by.toFixed(2)}`).join('');
-  const strokes = ['watch-front-line-glow', 'watch-front-line'].map(name => svg('path', { d, class: name, 'pointer-events': 'none' }));
+  const d = front.frontPath || front.segments.map(([[ax, ay], [bx, by]]) => `M${ax.toFixed(2)},${ay.toFixed(2)}L${bx.toFixed(2)},${by.toFixed(2)}`).join('');
+  const strokes = ['watch-front-line-glow', 'watch-front-line-edge', 'watch-front-line'].map(name => svg('path', { d, class: name, 'pointer-events': 'none' }));
+  // Draw subtle directional push chevrons along the curved front line when one side is advancing.
+  const pushSide = watched.status === 'active' && ['attackers', 'defenders'].includes(watched.frontMovement) ? watched.frontMovement : null;
+  if (pushSide && front.curves?.length) {
+    const pushDir = (front.advancer === watched.attacker ? pushSide === 'attackers' : pushSide === 'defenders') ? 1 : -1;
+    const dx = front.dir[0] * pushDir;
+    const dy = front.dir[1] * pushDir;
+    const px = -dy;
+    const py = dx;
+    const size = Math.max(0.45, Math.min(2.2, Math.hypot(front.bounds[2] - front.bounds[0], front.bounds[3] - front.bounds[1]) * 0.03));
+    const chevronParts = [];
+    for (const curve of front.curves) {
+      if (curve.length < 4) continue;
+      for (const frac of [0.3, 0.5, 0.7]) {
+        const pt = curve[Math.floor(frac * (curve.length - 1))];
+        const tip = [pt[0] + dx * size * 1.1, pt[1] + dy * size * 1.1];
+        const left = [pt[0] - dx * size * 0.5 + px * size * 0.8, pt[1] - dy * size * 0.5 + py * size * 0.8];
+        const right = [pt[0] - dx * size * 0.5 - px * size * 0.8, pt[1] - dy * size * 0.5 - py * size * 0.8];
+        chevronParts.push(`M${left[0].toFixed(2)},${left[1].toFixed(2)}L${tip[0].toFixed(2)},${tip[1].toFixed(2)}L${right[0].toFixed(2)},${right[1].toFixed(2)}`);
+      }
+    }
+    if (chevronParts.length) strokes.push(svg('path', { d: chevronParts.join(''), class: 'watch-front-chevron', 'pointer-events': 'none' }));
+  }
   app.warLayer.append(...strokes);
   // The line slides from where it last stood, so a gain or a loss can be seen happening.
   const before = app.watchView.frontLine;
@@ -626,10 +658,14 @@ export function createMapController({ renderDesk, onWatchChange }) {
       const state = contestedFront(war);
       const geometry = warFront(war);
       fronts.set(war.id, geometry);
-      const current = state.count < FRONT_SECTORS && geometry ? { ...geometry, advancer: state.holder } : null;
-      const entry = app.contestedSectors.get(state.region) ?? { war, taken: new Map(), front: null };
+      const total = state.total ?? FRONT_SECTORS;
+      const current = state.count < total && geometry ? { ...geometry, advancer: state.holder } : null;
+      const entry = app.contestedSectors.get(state.region) ?? { war, taken: new Map(), front: null, extra: new Set() };
       for (const index of state.order.slice(0, state.count)) entry.taken.set(index, state.holder);
       if (current && !entry.front) Object.assign(entry, { war, front: current });
+      for (const eng of war.engagements ?? []) {
+        if (eng.region === state.region && Number.isInteger(eng.sectorIndex)) entry.extra.add(eng.sectorIndex);
+      }
       app.contestedSectors.set(state.region, entry);
     }
     app.warLayer.replaceChildren();
@@ -650,11 +686,14 @@ export function createMapController({ renderDesk, onWatchChange }) {
       if (nation && (watched || app.mapView === 'control')) {
         const contest = app.contestedSectors.get(id);
         const holdings = nation.territoryHoldings ?? [];
+        const total = app.geometry.get(id)?.names?.length ?? FRONT_SECTORS;
         const sectors = watched && (contest || holdings.some(Boolean))
-          ? Array.from({ length: FRONT_SECTORS }, (_, sector) => holdings[sector] ?? nation.occupiedBy ?? id) : [...holdings];
+          ? Array.from({ length: total }, (_, sector) => holdings[sector] ?? nation.occupiedBy ?? id) : [...holdings];
         for (const [sector, holder] of contest?.taken ?? []) sectors[sector] = holder;
         if (contest?.front) contest.heldBy = sectors[contest.front.sector] || nation.occupiedBy || id;
-        if (sectors.some(Boolean) || contest?.front) paintSectors(id, sectors, contest?.front, watched);
+        if (sectors.some(Boolean) || contest?.front || contest?.extra?.size) {
+          paintSectors(id, sectors, contest?.front, watched, [...(contest?.extra ?? [])]);
+        }
       }
       shape.classList.toggle('selected', id === app.selected);
       shape.classList.toggle('mine', id === app.state.nationId);
@@ -804,10 +843,12 @@ export function createMapController({ renderDesk, onWatchChange }) {
     const path = geoPath(app.projection).digits(1);
     canvas.replaceChildren();
     const defs = svg('defs');
-    const stripes = svg('pattern', { id: 'battle-stripes', width: '6', height: '6', patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(35)' });
-    stripes.append(svg('path', { d: 'M 1 0 V 6', stroke: '#ffdaab', 'stroke-opacity': '.85', 'stroke-width': '2' }));
-    const watchStripes = svg('pattern', { id: 'watch-stripes', width: 12, height: 12, patternUnits: 'userSpaceOnUse' });
-    watchStripes.append(svg('path', { d: 'M 1 0 V 12', stroke: '#ffab85', 'stroke-opacity': '.32', 'stroke-width': 3 }));
+    const stripes = svg('pattern', { id: 'battle-stripes', width: '6', height: '6', patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+    stripes.append(svg('rect', { width: '6', height: '6', fill: '#e8b66c', 'fill-opacity': '.14' }));
+    stripes.append(svg('path', { d: 'M 0 0 V 6', stroke: '#f5d496', 'stroke-opacity': '.48', 'stroke-width': '1' }));
+    const watchStripes = svg('pattern', { id: 'watch-stripes', width: '9', height: '9', patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+    watchStripes.append(svg('rect', { width: '9', height: '9', fill: '#f0c478', 'fill-opacity': '.06' }));
+    watchStripes.append(svg('path', { d: 'M 0 0 V 9', stroke: '#f3d299', 'stroke-opacity': '.2', 'stroke-width': '1' }));
     defs.append(stripes, watchStripes);
     app.mapDefs = defs;
     canvas.append(defs);
@@ -815,6 +856,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     app.mapGroup.append(svg('path', { d: path(globe), class: 'ocean' }));
     app.mapGroup.append(svg('path', { d: path(geoGraticule10()), class: 'graticule' }));
     const territoryLayer = svg('g');
+    const subdivisionLayer = svg('g', { class: 'subdivision-borders', 'aria-hidden': 'true' });
     app.warLayer = svg('g', { 'aria-hidden': 'true' });
     app.shapes = new Map();
     for (const [id, feature] of app.features) {
@@ -823,6 +865,16 @@ export function createMapController({ renderDesk, onWatchChange }) {
       if (playable) shape.setAttribute('aria-label', feature.properties.historicalName);
       territoryLayer.append(shape);
       app.shapes.set(id, shape);
+      const subKey = app.geometry.get(id)?.subdivisions;
+      const subFeatures = subKey ? app.subdivisions.get(subKey) : null;
+      if (subFeatures?.length) {
+        for (const sub of subFeatures) {
+          subdivisionLayer.append(svg('path', {
+            d: path(sub), class: 'subdivision-border', 'pointer-events': 'none',
+            'data-subdivision': sub.properties?.name ?? '',
+          }));
+        }
+      }
     }
     app.glowLayer = svg('g', { 'aria-hidden': 'true' });
     app.nameLayer = svg('g', { 'aria-hidden': 'true', class: 'country-names' });
@@ -830,7 +882,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     app.forceLayer = svg('g', { class: 'force-layer' });
     app.watchLayer = svg('g', { class: 'watch-overlay', 'aria-hidden': 'true' });
     app.watchLabels = svg('g', { class: 'watch-overlay', 'aria-hidden': 'true' });
-    app.mapGroup.append(territoryLayer, app.warLayer, app.glowLayer, app.nameLayer, app.watchLayer, app.forceLayer, app.watchLabels, app.battlePin);
+    app.mapGroup.append(territoryLayer, subdivisionLayer, app.warLayer, app.glowLayer, app.nameLayer, app.watchLayer, app.forceLayer, app.watchLabels, app.battlePin);
     canvas.append(app.mapGroup);
     buildMinimap();
     if (!app.viewTouched && !app.watchView) app.transform = homeView();
@@ -860,6 +912,14 @@ export function createMapController({ renderDesk, onWatchChange }) {
       const file = next.replace('.geojson', '.json');
       const [topology, geometry] = await Promise.all(['topo', 'geometry'].map(folder => load(`/data/${folder}/${file}?v=${DATA_VERSION}`)));
       const data = topoFeatures(topology, topology.objects.countries);
+      const subKeys = [...new Set(Object.values(geometry).map(g => g?.subdivisions).filter(Boolean))];
+      for (const key of subKeys) {
+        if (!app.subdivisions.has(key)) {
+          const subTopo = await load(`/data/topo/${key}.json?v=${DATA_VERSION}`);
+          const objKey = Object.keys(subTopo.objects)[0];
+          app.subdivisions.set(key, topoFeatures(subTopo, subTopo.objects[objKey]).features);
+        }
+      }
       if (ticket !== app.mapTicket) return;
       app.mapFile = next;
       app.geometry = new Map(Object.entries(geometry));

@@ -85,19 +85,37 @@ export function countryShape(id) {
   return shape;
 }
 
-// Each sector is the part of the home territory nearer its own seed than any other.
+// Each sector is either a real subdivision polygon (e.g. 50 US states) or the Voronoi part of home territory
+// nearer its own seed than any other.
 export function sectorShapes(id) {
   const shape = countryShape(id);
   if (!shape) return null;
-  shape.sectors ??= shape.seeds.map((seed, index) => {
-    let rings = shape.rings;
-    shape.seeds.forEach((other, i) => {
-      if (i === index) return;
-      const normal = [other[0] - seed[0], other[1] - seed[1]];
-      rings = clipRings(rings, normal, dot(normal, mix(seed, other, 0.5)));
-    });
-    return { rings, d: ringPath(rings), bounds: ringBounds(rings) ?? [...seed, ...seed], center: middle(rings, seed) };
-  });
+  if (!shape.sectors) {
+    const geo = app.geometry.get(id);
+    const subFeatures = geo?.subdivisions ? app.subdivisions?.get(geo.subdivisions) : null;
+    if (subFeatures?.length) {
+      shape.sectors = subFeatures.map((feature, index) => {
+        const { type, coordinates } = feature.geometry;
+        const polygons = type === 'Polygon' ? [coordinates] : coordinates;
+        const rings = polygons.flatMap(poly => poly.map(ring => ring.map(pt => app.projection(pt)).filter(Boolean)));
+        const seed = shape.seeds[index] ?? middle(rings, [0, 0]);
+        return {
+          rings, d: ringPath(rings), bounds: ringBounds(rings) ?? [...seed, ...seed],
+          center: middle(rings, seed), name: feature.properties?.name,
+        };
+      });
+    } else {
+      shape.sectors = shape.seeds.map((seed, index) => {
+        let rings = shape.rings;
+        shape.seeds.forEach((other, i) => {
+          if (i === index) return;
+          const normal = [other[0] - seed[0], other[1] - seed[1]];
+          rings = clipRings(rings, normal, dot(normal, mix(seed, other, 0.5)));
+        });
+        return { rings, d: ringPath(rings), bounds: ringBounds(rings) ?? [...seed, ...seed], center: middle(rings, seed) };
+      });
+    }
+  }
   return shape.sectors;
 }
 
@@ -115,18 +133,61 @@ export function sectorAt(id, [x, y]) {
   }
   if (!inside) return -1;
   const distance = seed => (seed[0] - x) ** 2 + (seed[1] - y) ** 2;
-  return Array.from({ length: SECTORS }, (_, i) => i).reduce((best, i) => distance(shape.seeds[i]) < distance(shape.seeds[best]) ? i : best, 0);
+  return shape.seeds.reduce((best, _, i) => distance(shape.seeds[i]) < distance(shape.seeds[best]) ? i : best, 0);
+}
+
+function hashSeed(text) {
+  let h = 2166136261;
+  for (const ch of String(text ?? '')) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+  return (h >>> 0) / 0xffffffff;
+}
+
+// Turns a straight front-line chord into a smooth, organic military front curve that stays anchored
+// at both border endpoints and bulges naturally in the middle.
+function organicCurvePoints([a, b], dir, seed, maxAmp) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < 1e-3) return [a, b];
+  const steps = Math.max(6, Math.min(18, Math.round(len / 4)));
+  const amp = Math.min(maxAmp, len * 0.085);
+  const p1 = seed * Math.PI * 2;
+  const p2 = ((seed * 7.31) % 1) * Math.PI * 2;
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const envelope = Math.sin(t * Math.PI);
+    const wave = 0.65 * Math.sin(t * Math.PI * 3 + p1) + 0.35 * Math.sin(t * Math.PI * 5 + p2);
+    const offset = envelope * wave * amp;
+    pts.push([
+      a[0] + (b[0] - a[0]) * t + dir[0] * offset,
+      a[1] + (b[1] - a[1]) * t + dir[1] * offset,
+    ]);
+  }
+  return pts;
+}
+
+function smoothPath(points) {
+  if (points.length < 2) return '';
+  let d = `M${points[0][0].toFixed(2)},${points[0][1].toFixed(2)}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const midX = (points[i][0] + points[i + 1][0]) / 2;
+    const midY = (points[i][1] + points[i + 1][1]) / 2;
+    d += `Q${points[i][0].toFixed(2)},${points[i][1].toFixed(2)} ${midX.toFixed(2)},${midY.toFixed(2)}`;
+  }
+  const last = points[points.length - 1];
+  return `${d}L${last[0].toFixed(2)},${last[1].toFixed(2)}`;
 }
 
 // The front inside the contested sector. The advance comes from the last sector taken, or from the
 // nearest part of the advancing country, and `fraction` of the sector lies behind the line.
 export function frontGeometry({ region, order, count, advancer, fraction }) {
   const sectors = sectorShapes(region);
-  if (!sectors) return null;
-  const sector = order[Math.min(count, SECTORS - 1)];
+  if (!sectors?.length) return null;
+  const total = sectors.length;
+  const sector = order[Math.min(count, total - 1)];
   const target = sectors[sector];
-  let from = count > 0 ? sectors[order[Math.min(count, SECTORS) - 1]].center : null;
-  if (!from || count >= SECTORS) {
+  if (!target) return null;
+  let from = count > 0 ? sectors[order[Math.min(count, total) - 1]]?.center : null;
+  if (!from || count >= total) {
     const source = countryShape(advancer);
     const distance = p => (p[0] - target.center[0]) ** 2 + (p[1] - target.center[1]) ** 2;
     from = source ? [...source.seeds, source.label].reduce((near, p) => distance(p) < distance(near) ? p : near) : null;
@@ -137,8 +198,9 @@ export function frontGeometry({ region, order, count, advancer, fraction }) {
   const along = target.rings.flatMap(ring => ring.map(point => dot(point, dir)));
   const low = along.length ? Math.min(...along) : dot(target.center, dir);
   const high = along.length ? Math.max(...along) : low;
+  const span = Math.max(1e-3, high - low);
   // The line stays just inside the sector, so that it is always visible.
-  const cut = low + Math.min(0.94, Math.max(0.06, fraction ?? 1)) * (high - low);
+  const cut = low + Math.min(0.94, Math.max(0.06, fraction ?? 1)) * span;
   const across = [-dir[1], dir[0]];
   const crossings = target.rings.flatMap(ring => ring.flatMap((a, i) => {
     const b = ring[(i + 1) % ring.length];
@@ -148,11 +210,21 @@ export function frontGeometry({ region, order, count, advancer, fraction }) {
   })).sort((a, b) => dot(a, across) - dot(b, across));
   const segments = [];
   for (let i = 0; i + 1 < crossings.length; i += 2) segments.push([crossings[i], crossings[i + 1]]);
-  const longest = segments.reduce((best, s) => !best || Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]) >
-    Math.hypot(best[1][0] - best[0][0], best[1][1] - best[0][1]) ? s : best, null);
+  const seed = hashSeed(`${region}|${sector}`);
+  const maxAmp = span * 0.09;
+  const curves = segments.map((seg, i) => organicCurvePoints(seg, dir, (seed + i * 0.17) % 1, maxAmp));
+  const longestIndex = segments.reduce((bestIdx, s, i) => {
+    if (bestIdx < 0) return i;
+    const prev = segments[bestIdx];
+    return Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]) > Math.hypot(prev[1][0] - prev[0][0], prev[1][1] - prev[0][1]) ? i : bestIdx;
+  }, -1);
+  const longestCurve = longestIndex >= 0 ? curves[longestIndex] : null;
+  const midPoint = longestCurve ? longestCurve[Math.floor(longestCurve.length / 2)] : target.center;
   return {
-    region, sector, dir, cut, segments, bounds: target.bounds, rings: target.rings,
-    point: longest ? mix(longest[0], longest[1], 0.5) : target.center,
+    region, sector, dir, cut, segments, curves,
+    frontPath: curves.map(smoothPath).join(''),
+    bounds: target.bounds, rings: target.rings,
+    point: midPoint,
     captured: clipRings(target.rings, dir, cut),
   };
 }
