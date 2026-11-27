@@ -9,6 +9,7 @@ import { seedNationalIntelligence } from './intelligence.mjs';
 import { upgradeFeatures } from './features.mjs';
 import { makeDelta } from './live-protocol.mjs';
 import { fromRows, toRows } from './storage.mjs';
+import { upgradeWarPresence } from './war-presence.mjs';
 
 const SESSION = 'mr_session';
 const NONCE = 'mr_nonce';
@@ -162,10 +163,8 @@ export class WorldRoom extends DurableObject {
       id TEXT PRIMARY KEY, recipient TEXT NOT NULL, details TEXT NOT NULL, due INTEGER NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0
     )`);
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS war_return_briefings (
-      player TEXT NOT NULL, id TEXT NOT NULL, observed INTEGER NOT NULL, details TEXT NOT NULL,
-      PRIMARY KEY (player, id)
-    )`);
+    // Earlier releases kept war briefings here. The War Room no longer has them.
+    this.sql.exec('DROP TABLE IF EXISTS war_return_briefings');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS ended_wars (
       id TEXT PRIMARY KEY, ended_at INTEGER NOT NULL, details TEXT NOT NULL
     )`);
@@ -182,23 +181,11 @@ export class WorldRoom extends DurableObject {
     this.held = new WeakMap();
     this.revision = 0;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    this.savedBriefingIds = new Map();
     this.savedEndedWarIds = new Set();
     this.savedIntelIds = new Map();
     this.savedCableIds = new Set();
     let migratedNormalized = restored;
     if (this.world) {
-      // Hydrate war_return_briefings (deduplicating against any legacy inline copy).
-      for (const player of Object.values(this.world.players ?? {})) {
-        if (player.warBriefings?.length) migratedNormalized = true;
-      }
-      for (const row of this.sql.exec('SELECT player, id, details FROM war_return_briefings ORDER BY observed DESC, id').toArray()) {
-        const player = this.world.players[row.player] ??= {};
-        const list = (player.warBriefings ??= []);
-        if (!list.some(item => item.id === row.id)) list.push(JSON.parse(row.details));
-        if (!this.savedBriefingIds.has(row.player)) this.savedBriefingIds.set(row.player, new Set());
-        this.savedBriefingIds.get(row.player).add(row.id);
-      }
       // Hydrate ended_wars alongside active wars.
       const existingWarIds = new Set((this.world.wars ??= []).map(war => war.id));
       if (this.world.wars.some(war => war.status === 'ended')) migratedNormalized = true;
@@ -239,11 +226,12 @@ export class WorldRoom extends DurableObject {
     const diplomacyUpdated = updateHistoricalDiplomacy(this.world, this.world?.lastTick);
     const balanceUpdated = upgradeBalance(this.world);
     const featuresUpdated = upgradeFeatures(this.world);
+    const briefingsCleared = upgradeWarPresence(this.world);
     const now = Date.now();
     const combatUpdated = upgradeContinuousCombat(this.world, now);
     const warsUpdated = startWaitingAiWars(this.world, now, id =>
       this.sql.exec("SELECT 1 FROM mail WHERE json_extract(details, '$.warId') = ? LIMIT 1", id).toArray().length > 0);
-    if (migratedNormalized || usUpdated || partiesUpdated || beliefsUpdated || profilesUpdated || poolsUpdated || diplomacyUpdated || warsUpdated || intelligenceUpdated || combatUpdated || balanceUpdated || featuresUpdated) this.save(this.world);
+    if (migratedNormalized || usUpdated || partiesUpdated || beliefsUpdated || profilesUpdated || poolsUpdated || diplomacyUpdated || warsUpdated || intelligenceUpdated || combatUpdated || balanceUpdated || featuresUpdated || briefingsCleared) this.save(this.world);
   }
 
   // Reads the campaign. Returns true when the rows need to be written again.
@@ -263,11 +251,6 @@ export class WorldRoom extends DurableObject {
 
   // `decision` marks a change made by a person, which the rollback snapshot should include at once.
   save(world, outbox = [], resetting = false, extraOps = null, decision = false) {
-    const briefings = new Map();
-    const players = Object.fromEntries(Object.entries(world.players).map(([id, { warBriefings, ...player }]) => {
-      if (warBriefings?.length) briefings.set(id, new Map(warBriefings.map(report => [report.id, report])));
-      return [id, player];
-    }));
     const activeWars = [];
     const endedWars = new Map();
     for (const war of world.wars ?? []) {
@@ -280,7 +263,7 @@ export class WorldRoom extends DurableObject {
     }
     const cables = new Map((world.cables ?? []).map(cable => [cable.id, cable]));
     const { intelArchives: _archives, cables: _cables, ...baseWorld } = world;
-    const state = { ...baseWorld, players, wars: activeWars };
+    const state = { ...baseWorld, wars: activeWars };
     const rows = toRows(state);
     let snapshot = null;
     if (resetting || decision || !this.snapshotTick || world.lastTick - this.snapshotTick >= SNAPSHOT_INTERVAL) {
@@ -299,16 +282,10 @@ export class WorldRoom extends DurableObject {
       if (snapshot) this.sql.exec('INSERT INTO world (id, state) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state', snapshot);
       if (resetting) {
         this.sql.exec('DELETE FROM mail');
-        this.sql.exec('DELETE FROM war_return_briefings');
         this.sql.exec('DELETE FROM ended_wars');
         this.sql.exec('DELETE FROM intel_archives');
         this.sql.exec('DELETE FROM diplomatic_cables');
       } else {
-        for (const [player, ids] of this.savedBriefingIds) {
-          for (const id of ids) {
-            if (!briefings.get(player)?.has(id)) this.sql.exec('DELETE FROM war_return_briefings WHERE player = ? AND id = ?', player, id);
-          }
-        }
         for (const id of this.savedEndedWarIds) {
           if (!endedWars.has(id)) this.sql.exec('DELETE FROM ended_wars WHERE id = ?', id);
         }
@@ -319,14 +296,6 @@ export class WorldRoom extends DurableObject {
         }
         for (const id of this.savedCableIds) {
           if (!cables.has(id)) this.sql.exec('DELETE FROM diplomatic_cables WHERE id = ?', id);
-        }
-      }
-      for (const [player, reports] of briefings) {
-        for (const [id, report] of reports) {
-          if (resetting || !this.savedBriefingIds.get(player)?.has(id)) {
-            this.sql.exec('INSERT OR REPLACE INTO war_return_briefings (player, id, observed, details) VALUES (?, ?, ?, ?)',
-              player, id, report.to, JSON.stringify(report));
-          }
         }
       }
       for (const [id, war] of endedWars) {
@@ -354,7 +323,6 @@ export class WorldRoom extends DurableObject {
       }
       extraOps?.();
     });
-    this.savedBriefingIds = new Map([...briefings].map(([player, reports]) => [player, new Set(reports.keys())]));
     this.savedEndedWarIds = new Set(endedWars.keys());
     this.savedIntelIds = new Map([...intel].map(([nationId, reports]) => [nationId, new Set(reports.keys())]));
     this.savedCableIds = new Set(cables.keys());

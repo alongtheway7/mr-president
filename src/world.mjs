@@ -8,7 +8,7 @@ import { DEFAULT_SPEED, GAME_SPEEDS, domesticTime, gameElapsed, gameTimeAt, real
 import { canReadWarIntel, counterIntelligence, finishIntelMission, hasIntelAdvisor, hasWarRecon, intelDisruption, intelEstimateMargin, intelligenceLevel, publishWeeklyIntelligence,
   seedNationalIntelligence, setIntelAgencyFocus, startIntelMission } from './intelligence.mjs';
 import { archiveWarIntelligence, intelligenceAction, viewIntelligence } from './intel-reports.mjs';
-import { initializeWarBriefings, readWarBriefing, recordWarPresence, viewWarBriefings } from './war-briefings.mjs';
+import { recordWarPresence, viewWarSince } from './war-presence.mjs';
 import { frontOrder, locateLegacyBattle, regionalBattlePlaces } from './battle-places.mjs';
 import { viewWarAdvice } from './features/war-advisor.mjs';
 import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
@@ -199,7 +199,6 @@ export function upgradeContinuousCombat(world, rolloutAt) {
   if (!world || Number.isFinite(world.continuousCombatAt)) return false;
   world.continuousCombatAt = Math.max(world.lastTick, rolloutAt);
   advanceWorld(world, world.continuousCombatAt);
-  initializeWarBriefings(world, world.continuousCombatAt);
   return true;
 }
 
@@ -314,8 +313,6 @@ export function mutate(world, user, action, now, queueMail) {
     if (!officeDecisions(world, nation, now).some(alert => alert.id === action.alertId)) throw new ActionError('Office decision not found.', 404);
     const player = world.players[user.id] ||= {};
     player.officeRead = [...(player.officeRead ?? []), action.alertId].slice(-200);
-  } else if (action.type === 'readWarBriefing') {
-    readWarBriefing(world, user, nation, action.briefingId);
   } else if (action.type === 'claim') {
     const next = Object.hasOwn(world.nations, action.country) && world.nations[action.country];
     if (!next) throw new ActionError('Select a country on the map.');
@@ -404,6 +401,7 @@ function viewWar(world, war, nation) {
   return {
     ...visible, ...coalitionAidView(world, war, own), advantage, frontMovement,
     advice: viewWarAdvice(war, nation),
+    warSince: viewWarSince(world, war, nation),
     // For each of the two leaders' countries, the order in which the other side takes its sectors.
     sectorOrder: war.status === 'ended' ? undefined : {
       [war.defender]: frontOrder(world, war.defender, war.attacker),
@@ -477,7 +475,6 @@ export function viewWorld(world, user, options = {}) {
     referenceVersion: referenceVersion(world),
     compact: Boolean(compact),
     officeDecisions: officeDecisions(world, nation, world.lastTick),
-    warBriefings: viewWarBriefings(world, user, nation),
     intelligence: viewIntelligence(world, nation, domesticTime(world, world.lastTick)),
     cables: viewCables(world, nation),
     features: featureViews(world, nation, world.lastTick),

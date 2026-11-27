@@ -6,7 +6,6 @@ const map = (keys = {}) => ({ kind: 'map', keys });
 
 // Containers that are cut into smaller parts. Everything else travels whole.
 const SHAPE = map({
-  warBriefings: list(),
   intelligence: map(),
   features: map(),
   publicOutreach: map({ targets: list() }),

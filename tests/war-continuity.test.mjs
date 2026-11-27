@@ -7,7 +7,7 @@ const user = { id: 'president', email: 'president@example.test' };
 const country = 'united-states-of-america';
 const realCombatDay = 7_200_000;
 
-test('rollout preserves prior pauses, then saves one return briefing across reloads', () => {
+test('rollout preserves prior pauses, then keeps one return summary across reloads', () => {
   let world = makeWorld(2026, start);
   const action = (type, at, fields = {}) => mutate(world, user, { worldId: world.id, type, ...fields }, at);
   const rollout = start + 2 * realCombatDay;
@@ -20,25 +20,21 @@ test('rollout preserves prior pauses, then saves one return briefing across relo
   assert.equal(world.wars[0].status, 'paused');
   const beforeRolloutDays = world.wars[0].battleDays;
   delete world.continuousCombatAt;
-  delete world.players[user.id].warBriefingBaseline;
+  delete world.players[user.id].warVisit;
   assert.equal(upgradeContinuousCombat(world, rollout), true);
   assert.equal(world.wars[0].battleDays, beforeRolloutDays);
   assert.equal(upgradeContinuousCombat(world, rollout + 1), false);
-  assert.deepEqual(viewWorld(world, user).warBriefings, []);
+  markPresent(world, user, rollout);
+  assert.equal(viewWorld(world, user).world.wars[0].warSince, undefined);
   const returned = rollout + 2 * realCombatDay;
   advanceWorld(world, returned);
   assert.equal(world.wars[0].status, 'active');
   assert.ok(world.wars[0].battleDays >= 2);
-  assert.deepEqual(viewWorld(world, null).warBriefings, []);
+  assert.equal(viewWorld(world, null).world.wars[0].warSince, undefined);
   markPresent(world, user, returned);
-  const [briefing] = viewWorld(world, user).warBriefings;
-  assert.equal(briefing.warId, world.wars[0].id);
-  assert.equal(briefing.from, rollout);
-  assert.ok(briefing.own.losses.troops > 0);
-  assert.ok(briefing.spending > 0);
+  const since = viewWorld(world, user).world.wars[0].warSince;
+  assert.ok(since.troops > 0);
   world = JSON.parse(JSON.stringify(world));
   markPresent(world, user, returned);
-  assert.deepEqual(viewWorld(world, user).warBriefings, [briefing]);
-  action('readWarBriefing', returned, { briefingId: briefing.id });
-  assert.deepEqual(viewWorld(world, user).warBriefings, []);
+  assert.deepEqual(viewWorld(world, user).world.wars[0].warSince, since);
 });

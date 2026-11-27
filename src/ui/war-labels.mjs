@@ -36,30 +36,6 @@ export function battleUpdateText({ message, detail }) {
   return message === 'Battle update: The front is holding.' ? `Battle update: ${detail}` : `${message} ${detail}`;
 }
 
-// The War Room's dispatch list, newest first. Consecutive reports saying the same thing become one
-// row that totals their losses.
-export function mergeDispatches(reports) {
-  const rows = [];
-  for (const report of [...reports].sort((a, b) => b.at - a.at)) {
-    const text = battleUpdateText(report);
-    const last = rows.at(-1);
-    if (last?.text === text && last.scale === report.scale) {
-      last.from = report.at;
-      last.count += 1;
-      addTally(last.losses, report.losses);
-      for (const [id, tally] of Object.entries(report.unitLosses ?? {})) addTally(last.unitLosses[id] ??= {}, tally);
-    } else {
-      rows.push({ ...report, text, from: report.at, count: 1, losses: { ...report.losses },
-        unitLosses: Object.fromEntries(Object.entries(report.unitLosses ?? {}).map(([id, tally]) => [id, { ...tally }])) });
-    }
-  }
-  return rows;
-}
-
-function addTally(total, more) {
-  for (const [key, count] of Object.entries(more ?? {})) total[key] = (total[key] ?? 0) + count;
-}
-
 // Collapses a battle log so that it records changes. Repeats of the same status update, and one
 // country's successive losses, join the row they continue. Anything else that happens ends those runs.
 export function groupBattleLog(records) {

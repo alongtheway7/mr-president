@@ -146,7 +146,7 @@ export function watchRecords(war) {
   return records;
 }
 
-export function battleIntel(war) {
+function battleIntel(war) {
   const own = app.state.nationId;
   const opponents = war.attackers.includes(own) ? war.defenders : war.defenders.includes(own) ? war.attackers : [];
   const intelligence = app.state.intelligence;
@@ -163,7 +163,7 @@ export function battleIntel(war) {
   });
 }
 
-export function renderBattleIntel(report) {
+function renderBattleIntel(report) {
   const country = app.nations.get(report.target)?.name ?? report.target;
   const fields = Object.entries(report.fields).map(([category, data]) => {
     const heading = category === 'losses' ? 'Campaign losses' : INTEL_CATEGORIES[category];

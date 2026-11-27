@@ -105,8 +105,8 @@ export const app = {
   wireFilter: 'all',
   landingDismissed: false,
   landingMarkup: '',
-  warTab: 'overview',
   warRoomWar: '',
+  adviceShown: {},
   tabBeforeWatch: null,
   mapView: 'control',
   legendFilter: null,
@@ -270,10 +270,15 @@ export function warsFor(id) {
 }
 
 export function warRoomWars(id) {
-  const recent = (app.state.world?.wars ?? []).filter(war => war.status === 'ended' && war.battles?.length &&
+  const wars = app.state.world?.wars ?? [];
+  // An ally's request for help is answered in the War Room too.
+  const asked = wars.filter(war => war.status !== 'ended' && war.aidRequest && id === app.state.nationId);
+  const recent = wars.filter(war => war.status === 'ended' && war.battles?.length &&
     (war.attackers.includes(id) || war.defenders.includes(id))).sort((a, b) => b.endedAt - a.endedAt)[0];
-  return [...warsFor(id), ...(recent ? [recent] : [])];
+  return [...warsFor(id), ...asked, ...(recent ? [recent] : [])];
 }
+
+export const pendingAdvice = id => id ? warRoomWars(id).reduce((total, war) => total + (war.advice?.items.length ?? 0), 0) : 0;
 
 export function button(text, command, fields = {}, variant = '', disabled = false) {
   const attributes = Object.entries(fields).map(([key, value]) => ` data-${key}="${html(value)}"`).join('');

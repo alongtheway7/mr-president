@@ -2,11 +2,11 @@ export const INTELLIGENCE = { initial: 6, cap: 60, outreachCost: 6, pressureCost
 export const INTEL_DAY = 7_200_000;
 export const INTEL_CATEGORIES = { troops: 'Troops', equipment: 'Equipment', losses: 'Losses', reinforcements: 'Reinforcements', readiness: 'Readiness' };
 export const INTEL_SPY_ASSIGNMENTS = {
-  troops: { operation: 'Roll Call', objective: 'Estimate the troops deployed by the rival.', use: 'Check troop strength in the War Room and the opposing coalition’s Watch Battle card.' },
-  equipment: { operation: 'Iron Ledger', objective: 'Find out how many tanks, aircraft, and ships the rival still has deployed.', use: 'Check equipment in the opposing coalition’s Watch Battle card and the War Room.' },
+  troops: { operation: 'Roll Call', objective: 'Estimate the troops deployed by the rival.', use: 'Check troop strength on the opposing coalition’s Watch Battle card.' },
+  equipment: { operation: 'Iron Ledger', objective: 'Find out how many tanks, aircraft, and ships the rival still has deployed.', use: 'Check equipment on the opposing coalition’s Watch Battle card.' },
   losses: { operation: 'Aftermath', objective: 'Find out what the rival has lost in combat.', use: 'Read confirmed losses in battle reports and Watch Battle as coverage improves.' },
   reinforcements: { operation: 'New Arrivals', objective: 'Report reinforcing formations and ships still on the way.', use: 'See reported reinforcements alongside the rival’s battle figures.' },
-  readiness: { operation: 'Readiness Check', objective: 'Assess the rival’s effective power and unit readiness.', use: 'Compare battle power in the War Room and readiness in Watch Battle.' },
+  readiness: { operation: 'Readiness Check', objective: 'Assess the rival’s effective power and unit readiness.', use: 'Compare battle power and readiness in Watch Battle.' },
   recon: { operation: 'Field Report', objective: 'Investigate all five wartime categories during a temporary assignment.' },
 };
 export const COVERAGE_MAX = 3;

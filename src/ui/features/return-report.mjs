@@ -1,5 +1,5 @@
 import { formatDollars } from '../../domestic.mjs';
-import { amount, app, briefingRows, button, featureState, html, metric, sendButton } from '../store.mjs';
+import { amount, app, briefingRows, button, featureState, html, metric, pendingAdvice, sendButton } from '../store.mjs';
 
 function duration(ms) {
   const minutes = Math.round(ms / 60_000);
@@ -20,7 +20,7 @@ function renderReport(nation) {
   const report = featureState('returnReport');
   if (!report) return '';
   const messages = entries => entries.map(entry => entry.message);
-  const briefings = app.state.warBriefings?.length;
+  const advice = pendingAdvice(nation.id);
   const atWar = (app.state.world?.wars ?? []).some(war => war.status !== 'ended' &&
     (war.attackers.includes(nation.id) || war.defenders.includes(nation.id)));
   return `<section class="card return-briefings" aria-label="While you were away">
@@ -40,8 +40,8 @@ function renderReport(nation) {
     ${list('Notable events', messages(report.events))}
     ${list('Threats', [...report.standing, ...messages(report.threats)], 'Nothing urgent.')}
     ${report.omitted ? `<p class="small subtle">${amount(report.omitted)} older entries are not shown.</p>` : ''}
-    ${briefings ? '<p class="small">Battle losses and ground changes are in your war briefing.</p>' : ''}
-    ${briefings || atWar ? `<div class="actions">${button('Open the War Room', 'tab', { id: 'war-room' })}</div>` : ''}
+    ${advice ? `<p class="small">Your war advisor has ${advice} recommendation${advice === 1 ? '' : 's'}.</p>` : ''}
+    ${advice || atWar ? `<div class="actions">${button('Open the War Room', 'tab', { id: 'war-room' })}</div>` : ''}
     <h4>Suggested next actions</h4>
     ${report.next.map(item => `<article class="office-decision"><p class="small">${html(item.text)}</p>
       ${item.tab === 'office' || item.tab === 'war-room' ? '' : `<div class="actions">${button({ council: 'Open Council', economy: 'Open Development', foreign: 'Open Diplomacy', intel: 'Open Intelligence' }[item.tab] ?? 'Open', 'tab', { id: item.tab })}</div>`}</article>`).join('')}

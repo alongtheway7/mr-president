@@ -1,5 +1,5 @@
 // "While you were away": a ledger of what happens to a player's country between visits, turned into a report
-// after a real absence and kept until the player dismisses it. War losses stay in the war briefings.
+// after a real absence and kept until the player dismisses it. The War Room sums up war losses.
 import { constitutionOf, economyBasis, incomeBreakdown, projectCost, projectMaxed, researchCost, RULES } from '../domestic.mjs';
 import { gameTimeAt } from '../clock.mjs';
 import { programLevel, PROGRAMS } from '../programs.mjs';
@@ -21,7 +21,7 @@ function startWatch(world, nation, from) {
 }
 
 function categoryOf({ kind, message }, name) {
-  // Battles and war outcomes belong to the war briefing.
+  // Battles and war outcomes belong to the War Room.
   if (['battle', 'victory', 'world', 'announcement'].includes(kind)) return null;
   if (['construction', 'research', 'reform'].includes(kind) || (kind === 'law' && message.includes(' enacted the '))) return 'done';
   if (['war', 'impeachment', 'revolution'].includes(kind) || message.includes('vote of no confidence against') ||
@@ -113,7 +113,7 @@ function suggestions(world, nation, ctx) {
   if (nation.dilemma?.expiresAt > ctx.virtualNow) add('office', `Answer “${dilemmaTitle(nation.dilemma.key)}” before the window closes.`);
   if (nation.bill?.stage === 'review' && constitution.executiveReview) add('office', `Sign or veto the ${nation.bill.name}.`);
   if (nation.impeachment || nation.confidenceMotion) add('council', 'Rally institutional backing before the vote.');
-  if (wars.length) add('war-room', 'Review your fronts, tactical orders and public support.');
+  if (wars.length) add('war-room', 'Answer your war advisor in the War Room.');
   if (nation.democratic && nation.nextElectionAt && !nation.candidate && nation.influence >= RULES.campaignCost &&
     nation.nextElectionAt - ctx.virtualNow < 24 * 7_200_000) add('office', 'Declare your candidacy for the coming election.');
   const free = RULES.projects.filter(project => !nation.projects.some(item => item.id === project.id) &&

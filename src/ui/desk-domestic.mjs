@@ -12,7 +12,6 @@ import {
 } from './store.mjs';
 import { religionMapLabel } from './map.mjs';
 import { compactCount } from './shell.mjs';
-import { renderWarBriefings } from './desk-war.mjs';
 
 function renderReligion(country) {
   const record = country.historicalEvidence?.religion;
@@ -63,7 +62,7 @@ function renderHistorySources(evidence) {
     ${links.length ? `<p class="small">${links.join(' · ')}</p>` : ''}</details>`;
 }
 
-export function renderMilitaryPool(nation) {
+function renderMilitaryPool(nation) {
   const pool = nation.militaryPool;
   if (!pool) return '';
   const startYear = app.state.world.startYear;
@@ -194,7 +193,6 @@ export function renderOffice(nation) {
   const displayName = alreadyTitled ? leader : `${leaderTitle} ${leader}`;
   const occupiedList = app.state.statecraft?.occupied ?? [];
   return `<div class="nation-head"><p class="eyebrow">YOUR OFFICE</p><h2>${html(nation.name)}</h2><p class="subtle">${html(displayName)}</p></div>
-    ${renderWarBriefings()}
     ${renderOfficeDecisions()}
     <div class="metric-grid">
       ${metric('Happiness', `${amount(nation.happiness)}%`, 'happiness')}

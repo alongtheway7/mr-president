@@ -106,7 +106,7 @@ function checkNationAlerts(world, nation, ctx) {
       'War declared',
       war.status === 'warning'
         ? `War has been declared with ${foes}. Review your defenses before combat begins.`
-        : `Your country is at war with ${foes}. Open the War Room.`,
+        : `Your country is at war with ${foes}. Your war advisor has a recommendation.`,
       'war-room',
       now,
     );

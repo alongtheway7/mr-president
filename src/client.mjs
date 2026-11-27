@@ -9,7 +9,7 @@ import {
 import {
   advisorMarkup, app, button, byId, captureOpenPanels, clamp, dateFormat, drawClock,
   ensureReference, featureState, formatGameDuration, gameDate, html, hydrateNationsFromReference, label, legends,
-  patchLiveMetrics, request, restoreOpenPanels, shortDate, stateQueryParams,
+  patchLiveMetrics, pendingAdvice, request, restoreOpenPanels, shortDate, stateQueryParams,
   stripLiveMetricValues, toast, warRoomWars,
 } from './ui/store.mjs';
 import { foldSections, renderLanding, renderNationBar, renderNavigation } from './ui/shell.mjs';
@@ -35,7 +35,7 @@ function allTabs(own) {
   const tabs = [['brief', 'Briefing']];
   if (own) tabs.push(['office', 'Office'], ['council', 'Council'], ['economy', 'Development'], ['foreign', 'Diplomacy'], ['intel', 'Intelligence Center'], ...featureTabs());
   if (app.state.user?.admin) tabs.push(['admin', 'Admin']);
-  if (own && (warRoomWars(own.id).length || app.state.warBriefings?.length)) tabs.push(['war-room', 'War Room']);
+  if (own && warRoomWars(own.id).length) tabs.push(['war-room', 'War Room']);
   if (app.watchView) tabs.unshift(['battle', 'Battle']);
   return tabs;
 }
@@ -65,12 +65,12 @@ function renderDesk(force = false) {
   const attention = app.state.officeDecisions?.length ?? 0;
   const unreadCables = app.state.cables?.unread ?? 0;
   const unreadIntel = app.state.intelligence?.unread ?? 0;
-  const unreadWar = app.state.warBriefings?.length ?? 0;
+  const advice = pendingAdvice(own?.id);
   const unread = {
     office: [attention, 'awaiting attention'],
     foreign: [unreadCables, unreadCables === 1 ? 'unread diplomatic cable' : 'unread diplomatic cables'],
     intel: [unreadIntel, unreadIntel === 1 ? 'nation with unread intelligence' : 'nations with unread intelligence'],
-    'war-room': [unreadWar, 'unread war briefings'],
+    'war-room': [advice, advice === 1 ? 'war advisor recommendation' : 'war advisor recommendations'],
   };
   const badges = Object.fromEntries(tabs.map(([id]) => {
     const [count, description] = unread[id] ?? [0, 'awaiting attention'];
@@ -183,14 +183,10 @@ async function renderGoogle(key) {
 
 function renderNotices() {
   const announcements = app.state.world?.announcements ?? app.state.announcements ?? [];
-  const briefingCount = app.state.warBriefings?.length ?? 0;
-  const key = JSON.stringify([announcements, briefingCount]);
+  const key = JSON.stringify(announcements);
   if (key === app.lastNoticesKey) return;
   app.lastNoticesKey = key;
-  const returnNotice = briefingCount ? `<div class="notice war-return-notice">
-    <div><h3>${briefingCount === 1 ? 'War briefing ready' : `${briefingCount} war briefings ready`}</h3><p>Catch up on what changed while you were away.</p></div>
-    ${button(briefingCount === 1 ? 'Review briefing' : 'Review briefings', 'review-war-briefings', {}, 'primary')}</div>` : '';
-  byId('notices').innerHTML = returnNotice + announcements.map(note => `<div class="notice"><div><h3>World announcement</h3><p>${html(note.message)}</p></div><button type="button" class="quiet" data-cmd="dismiss" data-id="${html(note.id)}">Mark read</button></div>`).join('');
+  byId('notices').innerHTML = announcements.map(note => `<div class="notice"><div><h3>World announcement</h3><p>${html(note.message)}</p></div><button type="button" class="quiet" data-cmd="dismiss" data-id="${html(note.id)}">Mark read</button></div>`).join('');
 }
 
 function renderNews() {
@@ -345,6 +341,20 @@ function act(type, fields = {}, message) {
   return post('/api/action', { type, ...fields, worldId: app.state.world?.id ?? null }, message);
 }
 
+// A refused step is saved in the advisor log rather than returned as an error.
+async function answerAdvice(accept, warId, adviceId) {
+  if (!await act(accept ? 'acceptAdvice' : 'denyAdvice', { warId, adviceId })) {
+    poll();
+    return;
+  }
+  const entry = app.state.world?.wars.find(war => war.id === warId)?.advice?.log[0];
+  if (entry?.id === adviceId) {
+    if (entry.result === 'failed') toast(entry.message, true);
+    else toast(accept ? 'Advice accepted.' : 'Advice denied.');
+  }
+  byId('advice-heading')?.focus({ preventScroll: true });
+}
+
 function openDialog(title, markup, submit, onSubmit, danger = false) {
   const dialog = byId('dialog');
   app.dialogAction = onSubmit;
@@ -465,17 +475,14 @@ async function handleCommand(target) {
       renderDesk(true);
       if (id === 'intel' && !app.state.publicOutreach && app.state.nationId) poll();
       break;
-    case 'review-war-briefings':
-      if (app.watchView && phoneScreen.matches) mapController.closeBattleWatch(true);
-      app.activeTab = 'war-room';
-      app.warTab = 'overview';
-      renderDesk(true);
-      byId('return-briefings-heading')?.focus();
+    case 'accept-advice':
+    case 'deny-advice':
+      await answerAdvice(cmd === 'accept-advice', fields.warId, id);
       break;
-    case 'read-war-briefing':
-      if (await act('readWarBriefing', { briefingId: id }, 'Briefing marked read.')) {
-        (byId('return-briefings-heading') ?? document.querySelector('#desk-nav button.active'))?.focus();
-      }
+    case 'advice-next':
+      app.adviceShown[fields.warId] = id;
+      renderDesk(true);
+      document.querySelector('#desk [data-cmd="advice-next"]')?.focus({ preventScroll: true });
       break;
     case 'intel-file':
       app.intelTarget = id;
@@ -504,7 +511,6 @@ async function handleCommand(target) {
     case 'intel-war':
       app.activeTab = 'war-room';
       app.warRoomWar = id;
-      app.warTab = 'battles';
       renderDesk(true);
       byId('desk').scrollIntoView({ block: 'start' });
       break;
@@ -560,11 +566,6 @@ async function handleCommand(target) {
       break;
     case 'watch-sheet':
       setWatchSheet(!byId('watch-panel').classList.contains('expanded'));
-      break;
-    case 'war-tab':
-      app.warTab = id;
-      renderDesk(true);
-      document.querySelector(`#desk [data-cmd="war-tab"][data-id="${id}"]`)?.focus({ preventScroll: true });
       break;
     case 'war-pick':
       app.warRoomWar = id;

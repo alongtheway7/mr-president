@@ -61,8 +61,8 @@ function nationalIntelMilestone(nation, current) {
   });
   const rival = matureFiles.find(file => activeRivals.has(file.id)) ?? matureFiles[0];
   const payoff = rival
-    ? `See live wartime figures for ${app.nations.get(rival.id).name} in the War Room and Watch Battle (${rival.categories.join(', ')}).`
-    : 'Unlock live War Room and Watch Battle figures once a rival category reaches 3/3 coverage.';
+    ? `See live wartime figures for ${app.nations.get(rival.id).name} in Watch Battle (${rival.categories.join(', ')}).`
+    : 'Unlock live Watch Battle figures once a rival category reaches 3/3 coverage.';
   return `<p class="intel-milestone"><strong>Next milestone · Level ${LIVE_INTEL_LEVEL}</strong><span>${html(payoff)}</span></p>`;
 }
 

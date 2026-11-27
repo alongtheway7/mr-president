@@ -37,8 +37,26 @@ export function joinButtons(nation, war) {
   });
 }
 
-export function renderWar(nation, war, detailed = false) {
-  const name = id => app.nations.get(id)?.name || id;
+const countryName = id => app.nations.get(id)?.name || id;
+
+export function peaceTermsText(war) {
+  const terms = war.peaceTerms;
+  const keeper = terms?.side === 'attackers' ? war.attacker : war.defender;
+  const loser = terms?.side === 'attackers' ? war.defender : war.attacker;
+  const sectors = terms?.count ? `${countryName(keeper)} keeps ${terms.count} held sector${terms.count === 1 ? '' : 's'} in ${countryName(loser)}.` : 'No new sectors change hands.';
+  return terms?.clause && PEACE_CLAUSES[terms.clause] ? `${sectors} Clause: ${PEACE_CLAUSES[terms.clause].name}.` : sectors;
+}
+
+// A war an AI government started against a player has a limited aim.
+export function warAimText(war) {
+  if (!war.aim || war.status === 'ended' || !app.nations.get(war.defender)?.owner) return '';
+  return war.aim.motive === 'coalition'
+    ? `Coalition war. If the attackers hold ${war.aim.sectors} sectors, the war ends: ${countryName(war.defender)} pays reparations and gives back every country it holds.`
+    : `Limited war. If ${countryName(war.attacker)} holds ${war.aim.sectors} sectors, the war ends: ${countryName(war.defender)} pays reparations and keeps its territory.`;
+}
+
+export function renderWar(nation, war) {
+  const name = countryName;
   const attackers = war.attackers || [war.attacker];
   const defenders = war.defenders || [war.defender];
   const ownSide = attackers.includes(nation.id) ? 'attackers' : defenders.includes(nation.id) ? 'defenders' : null;
@@ -46,29 +64,18 @@ export function renderWar(nation, war, detailed = false) {
   if (war.status !== 'ended' && ownSide) {
     const opposing = ownSide === 'attackers' ? defenders : attackers;
     if (opposing.includes(war.peaceOfferedBy)) buttons.push(sendButton('Accept peace', 'acceptPeace', { 'war-id': war.id }, 'primary'));
-    else if (nation.id === war.attacker || nation.id === war.defender) {
-      if (detailed || !war.peaceOfferedBy) {
-        buttons.push(button(detailed ? 'Negotiate peace' : 'Offer peace', 'peace-dialog', { 'war-id': war.id }));
-      }
+    else if (!war.peaceOfferedBy && (nation.id === war.attacker || nation.id === war.defender)) {
+      buttons.push(button('Offer peace', 'peace-dialog', { 'war-id': war.id }));
     }
   } else buttons.push(...joinButtons(nation, war));
   const percentages = Math.round(Math.max(war.progress ?? 0, war.defenseProgress ?? 0) * 100);
-  const terms = war.peaceTerms;
-  const sectorText = terms?.count ? `${name(terms.side === 'attackers' ? war.attacker : war.defender)} keeps ${terms.count} held sector${terms.count === 1 ? '' : 's'} in ${name(terms.side === 'attackers' ? war.defender : war.attacker)}.` : 'No new sectors change hands.';
-  const clauseText = terms?.clause && PEACE_CLAUSES[terms.clause] ? ` Clause: ${PEACE_CLAUSES[terms.clause].name}.` : '';
-  const transfer = `${sectorText}${clauseText}`;
-  // A war an AI government started against a player has a limited aim.
-  const aim = war.aim && war.status !== 'ended' && app.nations.get(war.defender)?.owner
-    ? war.aim.motive === 'coalition'
-      ? `Coalition war. If the attackers hold ${war.aim.sectors} sectors, the war ends: ${name(war.defender)} pays reparations and gives back every country it holds.`
-      : `Limited war. If ${name(war.attacker)} holds ${war.aim.sectors} sectors, the war ends: ${name(war.defender)} pays reparations and keeps its territory.`
-    : '';
+  const aim = warAimText(war);
   return `<article class="card"><h3>${html(name(war.attacker))} vs. ${html(name(war.defender))}</h3>
     <p class="subtle">${html(attackers.map(name).join(', '))} / ${html(defenders.map(name).join(', '))}</p>
     ${war.noticePending ? '<p>Waiting for the declaration email to send.</p>' : war.status === 'warning' ? `<p>Fighting begins in ${due(war.startsAt)} real time.</p>` : `<p>${label(war.status)} · ${percentages}% campaign progress</p><progress max="100" value="${percentages}" aria-label="Campaign progress"></progress>`}
     ${aim ? `<p class="small">${html(aim)}</p>` : ''}
     ${Number.isFinite(war.support?.[nation.id]) ? `<p>Public support: ${amount(war.support[nation.id])}%</p>` : ''}
-    ${war.peaceOfferedBy ? `<p>Peace offer from ${html(name(war.peaceOfferedBy))}. ${html(transfer)}</p>${war.peaceNote ? `<blockquote class="cable-quote">${html(war.peaceNote)}</blockquote>` : ''}` : ''}
+    ${war.peaceOfferedBy ? `<p>Peace offer from ${html(name(war.peaceOfferedBy))}. ${html(peaceTermsText(war))}</p>${war.peaceNote ? `<blockquote class="cable-quote">${html(war.peaceNote)}</blockquote>` : ''}` : ''}
     ${war.aidRequest ? `<p class="small">${html(name(war.aidRequest.from))} asked you to join the war.</p>` : ''}
     ${buttons.length ? `<div class="actions">${buttons.join('')}</div>` : ''}</article>`;
 }
