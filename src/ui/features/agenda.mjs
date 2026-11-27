@@ -46,10 +46,20 @@ function renderAgenda() {
   </section>`;
 }
 
+function renderOfficeAgenda() {
+  const data = featureState('agenda');
+  if (!data?.objectives?.length) return '';
+  if (data.guide?.active) return renderAgenda();
+  const ready = data.readyCount;
+  return `<div class="agenda-link">${button(ready ? `${ready} agenda reward${ready === 1 ? '' : 's'} ready` : 'Open your agenda', 'tab', { id: 'agenda' }, ready ? 'primary' : '')}</div>`;
+}
+
 export default {
   id: 'agenda',
-  before: { office: renderAgenda },
-  badge: { office: () => featureState('agenda')?.readyCount ?? 0 },
+  tab: ['agenda', 'Agenda'],
+  render: () => renderAgenda() || '<p class="subtle">No objectives are open right now.</p>',
+  before: { office: renderOfficeAgenda },
+  badge: { agenda: () => featureState('agenda')?.readyCount ?? 0 },
   messages: {
     claimAgenda: 'Agenda reward claimed!',
     dismissOnboarding: 'First-session guide hidden.',

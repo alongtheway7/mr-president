@@ -43,16 +43,11 @@
   </header>
   <div class="shell">
     <main class="workspace">
-      <div class="world-title">
-        <div>
-          <p class="eyebrow" id="world-state">SHARED WORLD</p>
-          <h1>World Atlas</h1>
-        </div>
-        <p id="map-reference" class="map-reference"></p>
-      </div>
+      <h1 class="visually-hidden">World atlas</h1>
       <div id="notices" aria-live="polite"></div>
       <section class="atlas" aria-label="World atlas">
         <div class="map-toolbar">
+          <div class="world-label"><span id="world-state" class="eyebrow">SHARED WORLD</span><span id="map-reference" class="map-reference"></span></div>
           <div class="country-search">
             <label class="visually-hidden" for="country-search">Find a country</label>
             <input id="country-search" type="search" placeholder="Find a country…" autocomplete="off" aria-controls="search-results">
@@ -73,6 +68,7 @@
             <select id="civic-question" aria-label="Civic beliefs survey question"></select>
           </label>
         </div>
+        <aside id="landing" class="landing" aria-label="About Mr. President" hidden></aside>
         <div id="map-stage" class="map-stage">
           <svg id="map" aria-label="Political world map"></svg>
           <canvas id="battle-fx-canvas" class="battle-fx-canvas" aria-hidden="true" hidden></canvas>
@@ -120,23 +116,21 @@
           <span><a href="/data/ATTRIBUTION.txt" target="_blank" rel="noopener">Map sources</a> · <a href="/data/ruling-parties-sources.txt" target="_blank" rel="noopener">Party sources</a> · <a href="/privacy.html">Privacy</a></span>
         </div>
       </section>
-      <section class="wire panel" aria-labelledby="wire-title">
+      <section id="wire" class="wire panel" aria-labelledby="wire-title">
         <div class="section-heading">
           <h2 id="wire-title">World Wire</h2>
+          <p id="wire-ticker" class="wire-ticker"></p>
           <span id="wire-status" class="live-status">Standby</span>
+          <button type="button" id="wire-toggle" class="quiet wire-toggle" data-cmd="wire-toggle" aria-expanded="false" aria-controls="wire-body">Show</button>
         </div>
-        <label class="wire-filter">Filter dispatches <select id="wire-filter">
-          <option value="all">All news</option>
-          <option value="battles">Major battles and victories</option>
-          <option value="conflict">War and diplomacy</option>
-          <option value="politics">Politics and government</option>
-          <option value="development">Research and construction</option>
-          <option value="announcements">Announcements</option>
-        </select></label>
-        <div id="news" class="news"><p class="empty">Waiting for the first dispatch.</p></div>
+        <div id="wire-body" class="wire-body">
+          <div id="wire-filters" class="wire-filters" role="group" aria-label="Filter dispatches"></div>
+          <div id="news" class="news"><p class="empty">Waiting for the first dispatch.</p></div>
+        </div>
       </section>
     </main>
     <aside class="desk panel" aria-label="Nation desk">
+      <div id="nation-bar" class="nation-bar" hidden></div>
       <nav id="desk-nav" class="desk-nav" aria-label="Nation desk views"></nav>
       <div id="watch-panel" class="watch-panel" hidden>
         <button type="button" id="watch-sheet-handle" class="watch-sheet-handle" data-cmd="watch-sheet" aria-expanded="false" aria-controls="watch-panel-body">

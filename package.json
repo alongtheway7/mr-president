@@ -17,9 +17,11 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "node": "^24.22.3",
+    "topojson-server": "3.0.1",
     "wrangler": "^4.166.0"
   },
   "dependencies": {
-    "d3-geo": "^3.1.2"
+    "d3-geo": "^3.1.2",
+    "topojson-client": "3.1.0"
   }
 }

@@ -12,6 +12,8 @@ import {
   patchLiveMetrics, request, restoreOpenPanels, shortDate, stateQueryParams,
   stripLiveMetricValues, toast, warRoomWars,
 } from './ui/store.mjs';
+import { foldSections, renderLanding, renderNationBar, renderNavigation } from './ui/shell.mjs';
+import { WIRE_FILTERS, wireGroups, wireIcon } from './ui/wire.mjs';
 import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
 import { createLiveChannel } from './ui/live.mjs';
 import { dispatchBrowserNotifications, registerNotificationWorker, requestBrowserNotifications } from './ui/notifications.mjs';
@@ -51,6 +53,7 @@ function onWatchChange(open) {
     setWatchSheet(false);
   } else if (app.activeTab === 'battle') app.activeTab = app.tabBeforeWatch ?? 'brief';
   renderDesk(true);
+  showLanding();
 }
 
 function renderDesk(force = false) {
@@ -63,23 +66,22 @@ function renderDesk(force = false) {
   const unreadCables = app.state.cables?.unread ?? 0;
   const unreadIntel = app.state.intelligence?.unread ?? 0;
   const unreadWar = app.state.warBriefings?.length ?? 0;
-  const featureCounts = tabs.map(([id]) => featureBadge(id, own));
-  const navKey = JSON.stringify([tabs, app.activeTab, attention, unreadCables, unreadIntel, unreadWar, featureCounts]);
-  if (navKey !== app.lastNavKey) {
-    app.lastNavKey = navKey;
-    byId('desk-nav').innerHTML = tabs.map(([id, title]) => {
-      const count = ({ office: attention, foreign: unreadCables, intel: unreadIntel, 'war-room': unreadWar }[id] ?? 0) + featureBadge(id, own);
-      const description = {
-        office: 'awaiting attention',
-        foreign: count === 1 ? 'unread diplomatic cable' : 'unread diplomatic cables',
-        intel: count === 1 ? 'nation with unread intelligence' : 'nations with unread intelligence',
-        'war-room': 'unread war briefings',
-      }[id] ?? 'awaiting attention';
-      const badge = count > 0
-        ? `<span aria-label="${count} ${description}" class="office-badge">${count > 9 ? '9+' : count}</span>` : '';
-      return `<button type="button" data-cmd="tab" data-id="${id}" class="${app.activeTab === id ? 'active' : ''}"${app.activeTab === id ? ' aria-current="page"' : ''}>${title}${badge}</button>`;
-    }).join('');
+  const unread = {
+    office: [attention, 'awaiting attention'],
+    foreign: [unreadCables, unreadCables === 1 ? 'unread diplomatic cable' : 'unread diplomatic cables'],
+    intel: [unreadIntel, unreadIntel === 1 ? 'nation with unread intelligence' : 'nations with unread intelligence'],
+    'war-room': [unreadWar, 'unread war briefings'],
+  };
+  const badges = Object.fromEntries(tabs.map(([id]) => {
+    const [count, description] = unread[id] ?? [0, 'awaiting attention'];
+    return [id, [count + featureBadge(id, own), description]];
+  }));
+  const navigation = renderNavigation(tabs, badges);
+  if (navigation !== app.lastNavKey) {
+    app.lastNavKey = navigation;
+    byId('desk-nav').innerHTML = navigation;
   }
+  renderNationBar();
   const root = byId('desk');
   // On a phone the battle panel is a sheet over the full-screen battle, whatever tab is chosen.
   const showBattle = Boolean(app.watchView) && (app.activeTab === 'battle' || phoneScreen.matches);
@@ -109,7 +111,10 @@ function renderDesk(force = false) {
   const scrollTop = root.scrollTop;
   app.lastDeskTemplate = template;
   root.innerHTML = markup;
-  restoreOpenPanels(root, openPanels);
+  foldSections(root, app.activeTab);
+  // Sections stay as the player left them, including after a visit to another tab.
+  for (const key of openPanels) app.openPanels.add(key);
+  restoreOpenPanels(root, app.openPanels);
   root.scrollTop = scrollTop;
   drawClock();
 }
@@ -120,7 +125,8 @@ function renderAccount() {
   if (key === app.lastAccountKey) return;
   app.lastAccountKey = key;
   if (app.state.user) {
-    root.innerHTML = `<span class="account-name" title="${html(app.state.user.name)}">${html(app.state.user.name)}</span><button type="button" class="quiet" data-cmd="logout">Sign out</button>`;
+    const admin = app.state.user.admin ? '<button type="button" class="quiet" data-cmd="tab" data-id="admin">Admin</button>' : '';
+    root.innerHTML = `<span class="account-name" title="${html(app.state.user.name)}">${html(app.state.user.name)}</span>${admin}<button type="button" class="quiet" data-cmd="logout">Sign out</button>`;
     return;
   }
   if (app.state.development) {
@@ -133,6 +139,23 @@ function renderAccount() {
   }
   root.innerHTML = '<div id="google-login"></div>';
   renderGoogle(key);
+}
+
+let googleReady = null;
+
+// The sign-in button appears in the header and again in the introduction over the map.
+function mountGoogle() {
+  if (!googleReady || app.state.user) return;
+  for (const id of ['google-login', 'landing-login']) {
+    const mount = byId(id);
+    if (!mount) continue;
+    mount.replaceChildren();
+    googleReady.renderButton(mount, { type: id === 'google-login' && innerWidth < 420 ? 'icon' : 'standard', theme: 'filled_black', shape: 'rectangular', text: 'signin_with' });
+  }
+}
+
+function showLanding() {
+  if (renderLanding()) mountGoogle();
 }
 
 async function renderGoogle(key) {
@@ -150,9 +173,8 @@ async function renderGoogle(key) {
         if (!await post('/api/auth/google', { credential }, 'Signed in.')) renderGoogle(key);
       },
     });
-    const mount = byId('google-login');
-    mount.replaceChildren();
-    identity.renderButton(mount, { type: innerWidth < 420 ? 'icon' : 'standard', theme: 'filled_black', shape: 'rectangular', text: 'signin_with' });
+    googleReady = identity;
+    mountGoogle();
   } catch (error) {
     if (key === app.lastAccountKey) byId('account').innerHTML = '<button type="button" class="quiet" data-cmd="retrylogin">Retry sign-in</button>';
     toast(error.message, true);
@@ -172,24 +194,26 @@ function renderNotices() {
 }
 
 function renderNews() {
-  const category = byId('wire-filter').value;
-  const kinds = {
-    battles: ['battle', 'victory'], conflict: ['war', 'battle', 'victory', 'diplomacy'],
-    politics: ['government', 'politics', 'reform', 'law', 'election', 'impeachment', 'revolution'],
-    development: ['research', 'construction'], announcements: ['world', 'announcement'],
-  }[category];
-  const feed = (app.state.world?.news ?? []).filter(entry => !kinds || kinds.includes(entry.kind));
-  const key = JSON.stringify([app.state.world?.id, category, feed]);
+  const filter = WIRE_FILTERS.find(item => item.id === app.wireFilter) ?? WIRE_FILTERS[0];
+  const feed = (app.state.world?.news ?? []).filter(entry => !filter.kinds || filter.kinds.includes(entry.kind));
+  const own = app.nations.get(app.state.nationId);
+  const key = JSON.stringify([app.state.world?.id, filter.id, own?.name, feed]);
   const wireStatus = byId('wire-status');
   wireStatus.textContent = app.state.world ? 'Live' : 'Standby';
   wireStatus.classList.toggle('online', Boolean(app.state.world));
   if (key === app.lastNewsKey) return;
   app.lastNewsKey = key;
-  byId('news').innerHTML = feed.length ? feed.map(entry => {
+  byId('wire-filters').innerHTML = WIRE_FILTERS.map(item =>
+    `<button type="button" class="wire-chip" data-cmd="wire-filter" data-id="${item.id}" aria-pressed="${item === filter}">${item.label}</button>`).join('');
+  byId('wire-ticker').textContent = app.state.world?.news?.[0]?.message ?? '';
+  const day = entry => {
     const date = gameDate(entry.at);
-    const time = date && Number.isFinite(+date) ? `<time datetime="${date.toISOString()}">${shortDate.format(date)}</time>` : '';
-    return `<article class="dispatch"><span class="dispatch-kind">${html(label(entry.kind))}</span><p class="dispatch-message">${html(entry.message)}</p>${time}</article>`;
-  }).join('') : `<p class="empty">${app.state.world ? 'No dispatches in this view.' : 'Waiting for the first dispatch.'}</p>`;
+    return date && Number.isFinite(+date) ? shortDate.format(date) : '';
+  };
+  const groups = wireGroups(feed, day, own ? [own.name, own.historicalName] : []);
+  byId('news').innerHTML = groups.length ? groups.map(group => `<section class="wire-day"><h3>${html(group.day)}</h3><ul>${group.items.map(item =>
+    `<li class="dispatch${item.own ? ' own' : ''}"><svg viewBox="0 0 16 16" role="img" aria-label="${html(label(item.kind))}"><path d="${wireIcon(item.kind)}"></path></svg><p class="dispatch-message">${html(item.message)}</p></li>`).join('')}</ul></section>`).join('')
+    : `<p class="empty">${app.state.world ? 'No dispatches in this view.' : 'Waiting for the first dispatch.'}</p>`;
 }
 
 function applyState(payload, force = false) {
@@ -233,6 +257,7 @@ function applyState(payload, force = false) {
   renderNotices();
   renderNews();
   renderDesk(force || lostAdmin);
+  showLanding();
   mapController.syncMap();
   dispatchBrowserNotifications(app.state, tab => {
     app.activeTab = tab;
@@ -426,11 +451,13 @@ async function handleCommand(target) {
       app.forceSelection = { warId: id };
       target.setAttribute('aria-expanded', 'true');
       renderForceDetail();
+      showLanding();
       byId('map-force-detail').querySelector('button')?.focus({ preventScroll: true });
       break;
     }
     case 'close-force-map':
       closeForceDetail(true);
+      showLanding();
       break;
     case 'tab':
       if (app.watchView && phoneScreen.matches) mapController.closeBattleWatch(true);
@@ -499,6 +526,24 @@ async function handleCommand(target) {
       break;
     case 'close-battle-watch':
       mapController.closeBattleWatch(true);
+      break;
+    case 'wire-toggle': {
+      const open = !byId('wire').classList.contains('open');
+      byId('wire').classList.toggle('open', open);
+      target.setAttribute('aria-expanded', String(open));
+      target.textContent = open ? 'Hide' : 'Show';
+      break;
+    }
+    case 'wire-filter':
+      app.wireFilter = id;
+      renderNews();
+      document.querySelector(`[data-cmd="wire-filter"][data-id="${id}"]`)?.focus({ preventScroll: true });
+      break;
+    case 'browse-nations':
+      app.landingDismissed = true;
+      try { sessionStorage.setItem('mr-landing', 'seen'); } catch { /* Storage can be unavailable. */ }
+      showLanding();
+      byId('country-search').focus();
       break;
     case 'watch-sheet':
       setWatchSheet(!byId('watch-panel').classList.contains('expanded'));
@@ -706,7 +751,6 @@ function onFormInput(event) {
 document.addEventListener('input', onFormInput);
 document.addEventListener('change', onFormInput);
 byId('country-search').addEventListener('input', renderSearch);
-byId('wire-filter').addEventListener('change', renderNews);
 byId('country-search').addEventListener('focus', renderSearch);
 byId('country-search').addEventListener('keydown', event => {
   const first = byId('search-results').querySelector('button');
@@ -833,6 +877,14 @@ window.addEventListener('storage', event => {
   poll();
 });
 phoneScreen.addEventListener('change', () => renderDesk(true));
+// A toggled section is remembered while the player moves between tabs.
+document.addEventListener('toggle', event => {
+  const key = event.target.dataset?.panelKey;
+  if (!key) return;
+  if (event.target.open) app.openPanels.add(key);
+  else app.openPanels.delete(key);
+}, true);
+try { app.landingDismissed = sessionStorage.getItem('mr-landing') === 'seen'; } catch { /* Storage can be unavailable. */ }
 registerNotificationWorker(tab => {
   app.activeTab = tab;
   renderDesk(true);

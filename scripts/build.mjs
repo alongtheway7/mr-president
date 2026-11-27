@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { geoNaturalEarth1 } from 'd3-geo';
+import { topology } from 'topojson-server';
 import { colourMap, countryGeometry, inPolygon } from './geometry.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -81,6 +83,11 @@ function borderNeighbors(features) {
   return neighbors;
 }
 await mkdir(new URL('public/data/geometry/', root), { recursive: true });
+await mkdir(new URL('public/data/topo/', root), { recursive: true });
+// Identifies this build's map files, so a browser can keep them until they change.
+const versions = [];
+// Coordinates are quantised to about 400 m, finer than a screen pixel at the closest zoom.
+const QUANTIZATION = 1e5;
 const catalogs = await Promise.all(index.map(async entry => {
   const collection = await read(`public/data/${entry.file}`);
   const neighbors = borderNeighbors(collection.features);
@@ -106,10 +113,15 @@ const catalogs = await Promise.all(index.map(async entry => {
     geometry[id] = { seeds, names, outline };
     atlas[id] = { home, seeds, names, label, area, outline, tone: tones.get(id) };
   }
-  await writeFile(new URL(`public/data/geometry/${entry.file.replace('.geojson', '.json')}`, root), JSON.stringify(atlas));
+  const file = entry.file.replace('.geojson', '.json');
+  const files = [['geometry', JSON.stringify(atlas)], ['topo', JSON.stringify(topology({ countries: collection }, QUANTIZATION))]];
+  for (const [folder, content] of files) await writeFile(new URL(`public/data/${folder}/${file}`, root), content);
+  versions.push(createHash('sha256').update(files.map(([, content]) => content).join('')).digest('hex'));
   return { ...entry, nations, placesByNation, geometry };
 }));
 await writeFile(new URL('src/map-catalog.generated.mjs', root), `export default ${JSON.stringify(catalogs)};\n`);
 if (!process.argv.includes('--data-only')) {
-  await build({ entryPoints: ['src/client.mjs'], outfile: 'public/app.js', bundle: true, format: 'esm', target: 'es2022', minify: true });
+  const dataVersion = createHash('sha256').update(versions.sort().join('')).digest('hex').slice(0, 12);
+  await build({ entryPoints: ['src/client.mjs'], outfile: 'public/app.js', bundle: true, format: 'esm', target: 'es2022', minify: true,
+    define: { __DATA_VERSION__: JSON.stringify(dataVersion) } });
 }

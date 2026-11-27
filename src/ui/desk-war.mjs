@@ -9,6 +9,7 @@ import { battleIntel, renderBattleIntel } from './battle-watch.mjs';
 import { mergeDispatches } from './war-labels.mjs';
 import { renderMilitaryPool } from './desk-domestic.mjs';
 import { renderWar } from './desk-diplomacy.mjs';
+import { compactCount } from './shell.mjs';
 
 function battleDuration(days) {
   if (!Number.isFinite(days)) return '';
@@ -279,7 +280,7 @@ function renderForces(nation, war) {
           <strong>${html(stance.label)}</strong><span>${html(stance.summary)}</span></button>`;
       }).join('')}</div></div>
     <div class="metric-grid">${metric('Your effective power', rating ? amount(rating.power) : 'Awaiting combat')}${metric('Unit readiness', rating ? `${Math.round(rating.readiness * 100)}%` : 'Pending')}${metric('Cost per combat day', war.dailyCost ? treasury(war.dailyCost[nation.id] ?? 0) : 'Pending')}${metric('Spent so far', treasury(war.spent?.[nation.id] ?? 0))}
-      ${metric('Your casualties', amount(Math.round(war.casualties?.[nation.id] ?? 0)))}</div>
+      ${metric('Your casualties', compactCount(Math.round(war.casualties?.[nation.id] ?? 0)))}</div>
     ${renderMilitaryPool(nation)}`;
 }
 

@@ -1,4 +1,5 @@
 import { geoArea, geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
+import { feature as topoFeatures } from 'topojson-client';
 import { FRONT_SECTORS } from '../diplomacy.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
 import { berthRoute, routePosition, waterGrid, waterRoute } from '../atlas-water.mjs';
@@ -16,6 +17,9 @@ import {
 } from './battle-watch.mjs';
 import { clearGeometry, countryShape, ringPath, sectorAt, sectorShapes } from './geometry.mjs';
 import { paintCountryLabels } from './map-labels.mjs';
+
+// Set by the build. Map files are cached under it until their content changes.
+const DATA_VERSION = typeof __DATA_VERSION__ === 'string' ? __DATA_VERSION__ : 'local';
 
 // The northern and southern limits of the default view: Antarctica and the far Arctic are left out.
 const VIEW_NORTH = 84;
@@ -758,7 +762,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
   async function syncMap() {
     const current = app.state.world;
     const next = current?.map?.file || 'world-modern-expanded.geojson';
-    byId('world-state').textContent = current ? 'SHARED MULTIPLAYER WORLD' : 'ATLAS PREVIEW';
+    byId('world-state').textContent = current ? 'SHARED WORLD' : 'ATLAS PREVIEW';
     byId('map-reference').textContent = mapReference(current);
     if (app.mapFile === next) {
       paintMap();
@@ -774,7 +778,9 @@ export function createMapController({ renderDesk, onWatchChange }) {
         if (!response.ok) throw new Error('The map could not be loaded.');
         return response.json();
       };
-      const [data, geometry] = await Promise.all([load(`/data/${next}`), load(`/data/geometry/${next.replace('.geojson', '.json')}`)]);
+      const file = next.replace('.geojson', '.json');
+      const [topology, geometry] = await Promise.all(['topo', 'geometry'].map(folder => load(`/data/${folder}/${file}?v=${DATA_VERSION}`)));
+      const data = topoFeatures(topology, topology.objects.countries);
       if (ticket !== app.mapTicket) return;
       app.mapFile = next;
       app.geometry = new Map(Object.entries(geometry));
