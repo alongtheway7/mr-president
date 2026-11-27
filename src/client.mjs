@@ -21,7 +21,8 @@ import { intelMissionTime, outreachProjection, renderIntel } from './ui/desk-int
 import { renderWarRoom } from './ui/desk-war.mjs';
 import { featureBadge, featureMessages, featureTabs, featureTabViews, withFeaturePanels } from './ui/features.mjs';
 
-const mapController = createMapController({ renderDesk });
+const mapController = createMapController({ renderDesk, onWatchChange });
+const phoneScreen = matchMedia('(max-width: 760px)');
 // Changes arrive over a live connection where the browser supports it; ordinary requests remain the fallback.
 const live = typeof WebSocket === 'function' && typeof DecompressionStream === 'function'
   ? createLiveChannel({ url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`, onChange: onWorldChanged }) : null;
@@ -33,7 +34,23 @@ function allTabs(own) {
   if (own) tabs.push(['office', 'Office'], ['council', 'Council'], ['economy', 'Development'], ['foreign', 'Diplomacy'], ['intel', 'Intelligence Center'], ...featureTabs());
   if (app.state.user?.admin) tabs.push(['admin', 'Admin']);
   if (own && (warRoomWars(own.id).length || app.state.warBriefings?.length)) tabs.push(['war-room', 'War Room']);
+  if (app.watchView) tabs.unshift(['battle', 'Battle']);
   return tabs;
+}
+
+function setWatchSheet(open) {
+  byId('watch-panel').classList.toggle('expanded', open);
+  byId('watch-sheet-handle').setAttribute('aria-expanded', String(open));
+}
+
+// Watching a battle gives the desk to its forces and log, and hands it back afterwards.
+function onWatchChange(open) {
+  if (open) {
+    app.tabBeforeWatch = app.activeTab;
+    app.activeTab = 'battle';
+    setWatchSheet(false);
+  } else if (app.activeTab === 'battle') app.activeTab = app.tabBeforeWatch ?? 'brief';
+  renderDesk(true);
 }
 
 function renderDesk(force = false) {
@@ -64,8 +81,13 @@ function renderDesk(force = false) {
     }).join('');
   }
   const root = byId('desk');
+  // On a phone the battle panel is a sheet over the full-screen battle, whatever tab is chosen.
+  const showBattle = Boolean(app.watchView) && (app.activeTab === 'battle' || phoneScreen.matches);
+  byId('watch-panel').hidden = !showBattle;
+  root.hidden = showBattle;
   if (!force && root.contains(document.activeElement) && document.activeElement.closest('form')) return;
   const views = {
+    battle: () => '',
     brief: () => renderBrief(country, feature, own),
     office: () => renderOffice(own),
     council: () => renderCouncil(own),
@@ -410,12 +432,15 @@ async function handleCommand(target) {
       closeForceDetail(true);
       break;
     case 'tab':
+      if (app.watchView && phoneScreen.matches) mapController.closeBattleWatch(true);
       app.activeTab = id;
       renderDesk(true);
       if (id === 'intel' && !app.state.publicOutreach && app.state.nationId) poll();
       break;
     case 'review-war-briefings':
+      if (app.watchView && phoneScreen.matches) mapController.closeBattleWatch(true);
       app.activeTab = 'war-room';
+      app.warTab = 'overview';
       renderDesk(true);
       byId('return-briefings-heading')?.focus();
       break;
@@ -450,8 +475,10 @@ async function handleCommand(target) {
     }
     case 'intel-war':
       app.activeTab = 'war-room';
+      app.warRoomWar = id;
+      app.warTab = 'battles';
       renderDesk(true);
-      byId(`war-room-${id}`)?.scrollIntoView({ block: 'start' });
+      byId('desk').scrollIntoView({ block: 'start' });
       break;
     case 'intel-sharing':
       await act('intelSharing', { enabled: fields.enabled === 'true' }, 'Sharing preference updated.');
@@ -467,21 +494,24 @@ async function handleCommand(target) {
       break;
     case 'watch-battle':
       mapController.openBattleWatch(id);
-      // The desk drops its "Watch battle" offer while that battle is on screen.
-      renderDesk();
       renderForceDetail();
       break;
-    case 'close-battle-watch': {
-      const watched = app.watchView?.warId;
+    case 'close-battle-watch':
       mapController.closeBattleWatch(true);
-      renderDesk();
-      // The button that opened the watch may have been redrawn, so return focus to its replacement.
-      const focused = document.activeElement;
-      if (watched && (!focused || focused === document.body || focused.closest('[hidden]'))) {
-        document.querySelector(`#desk [data-cmd="watch-battle"][data-id="${watched}"]`)?.focus({ preventScroll: true });
-      }
       break;
-    }
+    case 'watch-sheet':
+      setWatchSheet(!byId('watch-panel').classList.contains('expanded'));
+      break;
+    case 'war-tab':
+      app.warTab = id;
+      renderDesk(true);
+      document.querySelector(`#desk [data-cmd="war-tab"][data-id="${id}"]`)?.focus({ preventScroll: true });
+      break;
+    case 'war-pick':
+      app.warRoomWar = id;
+      renderDesk(true);
+      document.querySelector(`#desk [data-cmd="war-pick"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      break;
     case 'battle-map':
       mapController.focusBattle(id, Number(fields.battleNumber));
       break;
@@ -799,6 +829,7 @@ window.addEventListener('storage', event => {
   live?.reset();
   poll();
 });
+phoneScreen.addEventListener('change', () => renderDesk(true));
 registerNotificationWorker(tab => {
   app.activeTab = tab;
   renderDesk(true);

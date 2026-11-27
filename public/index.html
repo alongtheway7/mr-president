@@ -80,38 +80,30 @@
           <div id="map-tooltip" class="map-tooltip" role="tooltip" hidden></div>
           <aside id="map-force-detail" class="map-force-detail" aria-label="Deployed forces" hidden></aside>
           <aside id="battle-watch" class="battle-watch" aria-label="Watch battle" hidden>
-            <div class="battle-watch-main">
-              <div class="battle-watch-heading">
-                <div class="battle-watch-title-group">
-                  <strong id="battle-watch-title"></strong>
-                  <span id="battle-watch-phase" class="watch-phase-badge"></span>
-                </div>
-                <button type="button" class="button" data-cmd="close-battle-watch">Back to atlas</button>
+            <div class="battle-watch-heading">
+              <div class="battle-watch-title-group">
+                <strong id="battle-watch-title"></strong>
+                <span id="battle-watch-phase" class="watch-phase-badge"></span>
+                <span id="battle-watch-round" class="watch-round" title="A battle round lasts 1 game day and records a named engagement result. Capture all 4 sectors to win the war."></span>
               </div>
-              <p id="battle-watch-event" class="battle-watch-situation"></p>
-              <div class="battle-watch-bars">
-                <div id="watch-sector-overview" class="watch-sector-overview" hidden>
-                  <div class="watch-sector-header">
-                    <span id="watch-sector-label">War control</span>
-                    <span id="watch-sector-factions" class="watch-sector-factions"></span>
-                  </div>
-                  <div class="watch-sector-track" aria-hidden="true">
-                    <i></i><i></i><i></i><i></i><b id="watch-sector-front"></b>
-                  </div>
-                </div>
-                <div class="watch-day-wrap" title="Each battle round lasts 1 game day and records a named engagement result. Capture all 4 sectors to win the war.">
-                  <label for="battle-watch-progress" id="battle-watch-progress-label">Battle round</label>
-                  <progress id="battle-watch-progress" max="100" value="0"></progress>
-                </div>
+              <button type="button" class="button" data-cmd="close-battle-watch">Back to atlas</button>
+            </div>
+            <div id="watch-score" class="watch-score">
+              <div class="watch-score-sides">
+                <span id="watch-score-attackers" data-side="attackers"></span>
+                <strong id="watch-lead"></strong>
+                <span id="watch-score-defenders" data-side="defenders"></span>
               </div>
+              <div id="watch-score-bar" class="watch-score-bar" role="img"><span id="watch-score-fill"></span><span id="watch-score-pips"></span><b id="watch-score-marker"></b></div>
+              <p id="watch-sector-label" class="watch-score-caption"></p>
             </div>
           </aside>
           <aside id="battle-watch-stats" class="battle-watch-stats" aria-label="Live battle telemetry" hidden>
-            <div class="watch-telemetry-grid">
-              <div><span>Combat</span><strong id="watch-combat"></strong></div>
-              <div><span>Momentum</span><strong id="watch-lead"></strong></div>
-              <div><span>Sectors</span><strong id="watch-sectors"></strong></div>
-              <div><span>Latest losses</span><strong id="watch-casualties"></strong></div>
+            <p id="battle-watch-event" class="battle-watch-situation"></p>
+            <div class="watch-telemetry">
+              <span><em>Combat</em> <strong id="watch-combat"></strong></span>
+              <span><em>Sectors</em> <strong id="watch-sectors"></strong></span>
+              <span><em>Latest losses</em> <strong id="watch-casualties"></strong></span>
             </div>
             <div id="watch-domains" class="watch-domains" aria-label="Combined arms domains"></div>
             <div id="watch-stance-bar" class="watch-stance-bar" aria-label="Tactical orders" hidden></div>
@@ -122,11 +114,6 @@
             <button data-zoom="reset" type="button" aria-label="Reset map view">⌖</button>
           </div>
         </div>
-        <section id="watch-coalitions" class="watch-coalitions" aria-label="Battle coalitions" hidden></section>
-        <section id="battle-watch-feed" class="battle-watch-feed" aria-labelledby="battle-watch-feed-title" hidden>
-          <header><h3 id="battle-watch-feed-title">Live battle log</h3><span id="battle-watch-feed-status"></span></header>
-          <ol id="battle-watch-feed-items" role="log" aria-live="polite" aria-relevant="additions"></ol>
-        </section>
         <div class="map-footer">
           <div id="legend" class="legend" aria-label="Map legend"></div>
           <p id="belief-layer-note" class="small subtle" hidden></p>
@@ -151,6 +138,19 @@
     </main>
     <aside class="desk panel" aria-label="Nation desk">
       <nav id="desk-nav" class="desk-nav" aria-label="Nation desk views"></nav>
+      <div id="watch-panel" class="watch-panel" hidden>
+        <button type="button" id="watch-sheet-handle" class="watch-sheet-handle" data-cmd="watch-sheet" aria-expanded="false" aria-controls="watch-panel-body">
+          <span class="watch-sheet-grip" aria-hidden="true"></span><span id="watch-sheet-label">Forces and battle log</span>
+        </button>
+        <div id="watch-panel-body" class="watch-panel-body">
+          <section id="watch-coalitions" class="watch-coalitions" aria-label="Battle coalitions"></section>
+          <section id="watch-facts" class="watch-facts" aria-label="Battle record"></section>
+          <section id="battle-watch-feed" class="battle-watch-feed" aria-labelledby="battle-watch-feed-title">
+            <header><h3 id="battle-watch-feed-title">Live battle log</h3><span id="battle-watch-feed-status"></span></header>
+            <ol id="battle-watch-feed-items" role="log" aria-live="polite" aria-relevant="additions"></ol>
+          </section>
+        </div>
+      </div>
       <div id="desk" class="desk-body"><h2>Choose your nation</h2><p class="subtle">Select a country on the map to open its briefing.</p></div>
     </aside>
   </div>

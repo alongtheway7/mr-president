@@ -6,6 +6,7 @@ import {
   gameDate, html, metric, sendButton, warRoomWars,
 } from './store.mjs';
 import { battleIntel, renderBattleIntel } from './battle-watch.mjs';
+import { mergeDispatches } from './war-labels.mjs';
 import { renderMilitaryPool } from './desk-domestic.mjs';
 import { renderWar } from './desk-diplomacy.mjs';
 
@@ -120,12 +121,21 @@ function renderBattle(battle, war) {
     <div class="war-coalitions">${losses(battle.attackers, 'attackers')}${losses(battle.defenders, 'defenders')}</div></article></li>`;
 }
 
+// The latest engagement is shown in full. Earlier ones open on request.
+function renderEarlierBattle(battle, war) {
+  const result = ['attackers', 'defenders'].includes(battle.result)
+    ? `${coalitionName({ ...war, attackers: battle.attackers, defenders: battle.defenders }, battle.result)} won`
+    : battle.result === 'ceasefire' ? 'Ceasefire' : 'No decisive winner';
+  return `<li><details data-panel-key="battle-${html(war.id)}-${battle.number}"><summary><strong>${html(battle.name)}</strong> <span class="subtle small">${html(result)}</span></summary>
+    <ol class="war-dispatches">${renderBattle(battle, war)}</ol></details></li>`;
+}
+
 function renderBattleFeed(war) {
   const entries = [war.engagement, ...(war.battles ?? [])].filter(Boolean);
   const status = war.status === 'ended' ? 'Recent engagements from the concluded war.' : war.status === 'paused'
     ? 'Fighting is paused. The feed updates when combat resumes.' : war.fightingSince ? 'Updates automatically as combat progresses.' : 'The first engagement will appear when fighting starts.';
   return `<section class="card"><h3>Battle feed</h3><p class="small subtle">${status}</p>${entries.length
-    ? `<ol class="war-dispatches" aria-live="polite">${entries.map(battle => renderBattle(battle, war)).join('')}</ol>`
+    ? `<ol class="war-dispatches" aria-live="polite">${entries.map((battle, index) => index ? renderEarlierBattle(battle, war) : renderBattle(battle, war)).join('')}</ol>`
     : '<p class="subtle">No named battles yet.</p>'}</section>`;
 }
 
@@ -177,10 +187,16 @@ function renderWarBriefing(report) {
   </article>`;
 }
 
+const BRIEFINGS_SHOWN = 2;
+
 export function renderWarBriefings() {
-  return app.state.warBriefings?.length ? `<section class="card return-briefings" aria-labelledby="return-briefings-heading">
+  const briefings = app.state.warBriefings;
+  if (!briefings?.length) return '';
+  const older = briefings.slice(BRIEFINGS_SHOWN);
+  return `<section class="card return-briefings" aria-labelledby="return-briefings-heading">
     <h3 id="return-briefings-heading" tabindex="-1">While you were away</h3>
-    ${app.state.warBriefings.map(renderWarBriefing).join('')}</section>` : '';
+    ${briefings.slice(0, BRIEFINGS_SHOWN).map(renderWarBriefing).join('')}
+    ${older.length ? `<details data-panel-key="older-briefings"><summary>${older.length} more briefing${older.length === 1 ? '' : 's'}</summary>${older.map(renderWarBriefing).join('')}</details>` : ''}</section>`;
 }
 
 function renderCoalitionAid(war) {
@@ -196,74 +212,115 @@ function renderCoalitionAid(war) {
     </div>`).join('')}</section>`;
 }
 
-export function renderWarRoom(nation) {
-  const battles = warRoomWars(nation.id).map(war => {
-    const marker = `<div class="war-room-anchor" id="war-room-${html(war.id)}"></div>`;
-    const battleFeed = renderBattleFeed(war);
-    const reports = battleIntel(war);
-    const intelligence = reports.length ? `<section class="card battle-intelligence"><h3>${war.status === 'ended' ? 'Archived field intelligence' : 'Field intelligence'}</h3>
-      ${reports.map(renderBattleIntel).join('')}</section>` : '';
-    if (war.status === 'ended') return `${marker}${renderWar(nation, war, true)}${renderTerritoryOutcome(war)}${intelligence}${battleFeed}`;
-    const name = id => app.nations.get(id)?.name ?? id;
-    const control = frontControl(war);
-    const ahead = control.side === 'attackers' ? war.attacker : control.side === 'defenders' ? war.defender : null;
-    const objective = control.side === 'defenders' ? war.attacker : war.defender;
-    const support = war.support?.[nation.id];
-    const trend = war.supportTrend?.[nation.id];
-    const trendText = war.status === 'paused' ? 'Combat paused' : !Number.isFinite(trend) ? 'Awaiting report' : trend === 0 ? 'Steady' : `${trend > 0 ? 'Gaining' : 'Losing'} ${amount(Math.abs(trend))} pts / combat day`;
-    const rating = war.ratings?.[nation.id];
-    const intensity = Math.max(war.progress ?? 0, war.defenseProgress ?? 0);
-    const territories = control.count ? `${name(ahead)} holds ${control.count} of ${FRONT_SECTORS} sectors in ${name(objective)}.` : 'Neither side holds enemy sectors.';
-    const intelDispatch = war.intel ? { at: war.intel.at, message: war.intel.margin === undefined ? 'Weekly intelligence estimate received.' : `Intelligence Advisor: these estimates may be off by about ±${Math.round(war.intel.margin * 100)}%.` } : null;
-    const dispatches = [...(war.reports ?? []).filter(report => report.message !== 'Battle update: The front is holding.'), ...(intelDispatch ? [intelDispatch] : []), ...(war.supportResult ? [war.supportResult] : [])].sort((a, b) => b.at - a.at).map(report => {
-      const losses = Object.entries(report.losses ?? {}).map(([id, count]) => `${name(id)}: ${amount(count)}`);
-      const equipment = Object.entries(report.unitLosses ?? {}).flatMap(([id, tally]) => Object.entries(tally).filter(([type]) => type !== 'troops').map(([type, count]) => `${name(id)}: ${amount(count)} ${UNIT_NAMES[type].toLowerCase()} lost`));
-      const commitment = Object.entries(report.committedTroops ?? {}).map(([id, count]) => `${name(id)}: ${amount(count)}`);
-      const scale = BATTLE_SCALES[report.scale]?.label;
-      return `<li><time>${html(dateFormat.format(gameDate(report.at)))}</time><span>${html(report.message)}</span>
-        ${report.detail ? `<span class="subtle">${html(report.detail)}</span>` : ''}
-        ${scale ? `<span class="subtle">${scale} battle${commitment.length ? ` · Committed troops · ${html(commitment.join(' · '))}` : ''}</span>` : ''}
-        ${losses.length ? `<span class="subtle">Casualties since last report · ${html(losses.join(' · '))}</span>` : ''}${equipment.length ? `<span class="subtle">${html(equipment.join(' · '))}</span>` : ''}</li>`;
-    }).join('');
-    const ownStance = war.ownStance ?? 'balanced';
-    const stancePicker = `<div class="war-stance-card"><h4>Tactical orders</h4>
+const WAR_TABS = [['overview', 'Overview'], ['battles', 'Battles'], ['forces', 'Forces'], ['support', 'Support']];
+
+function renderDispatches(war) {
+  const name = id => app.nations.get(id)?.name ?? id;
+  const intel = war.intel ? { at: war.intel.at, message: war.intel.margin === undefined ? 'Weekly intelligence estimate received.' : `Intelligence Advisor: these estimates may be off by about ±${Math.round(war.intel.margin * 100)}%.` } : null;
+  const rows = mergeDispatches([...(war.reports ?? []), ...(intel ? [intel] : []), ...(war.supportResult ? [war.supportResult] : [])]);
+  const items = rows.map(report => {
+    const losses = Object.entries(report.losses).map(([id, count]) => `${name(id)}: ${amount(count)}`);
+    const equipment = Object.entries(report.unitLosses).flatMap(([id, tally]) => Object.entries(tally).filter(([type]) => type !== 'troops').map(([type, count]) => `${name(id)}: ${amount(count)} ${UNIT_NAMES[type].toLowerCase()} lost`));
+    const commitment = Object.entries(report.committedTroops ?? {}).map(([id, count]) => `${name(id)}: ${amount(count)}`);
+    const scale = BATTLE_SCALES[report.scale]?.label;
+    const when = dateFormat.format(gameDate(report.at));
+    return `<li><time>${html(when)}${report.count > 1 ? ` · ×${report.count} since ${html(dateFormat.format(gameDate(report.from)))}` : ''}</time><span>${html(report.text)}</span>
+      ${scale ? `<span class="subtle">${scale} battle${commitment.length ? ` · Committed troops · ${html(commitment.join(' · '))}` : ''}</span>` : ''}
+      ${losses.length ? `<span class="subtle">Casualties · ${html(losses.join(' · '))}</span>` : ''}${equipment.length ? `<span class="subtle">${html(equipment.join(' · '))}</span>` : ''}</li>`;
+  }).join('');
+  return items ? `<section class="card"><h3>War dispatches</h3><ol class="war-dispatches" aria-live="polite">${items}</ol></section>` : '';
+}
+
+function renderCoalitions(nation, war) {
+  const name = id => app.nations.get(id)?.name ?? id;
+  const ownCoalition = war.attackers.includes(nation.id) ? war.attackers : war.defenders;
+  const coalition = (ids, side) => `<div class="war-coalition"><h4>${html(coalitionName(war, side))}</h4>${ids.map(id => {
+    const exact = war.ratings?.[id];
+    const estimate = war.intel?.estimates?.[id];
+    const casualties = war.casualties?.[id];
+    const power = exact ? `${amount(exact.power)} effective power`
+      : estimate?.estimatedPower != null ? `Estimated power ${amount(estimate.estimatedPower)}` : '';
+    const loss = casualties != null ? `${amount(casualties)} casualties`
+      : estimate ? `Estimated casualties ${amount(estimate.estimatedCasualties)}` : '';
+    const detail = !exact && casualties == null && estimate
+      ? `Weekly estimate · ${estimate.estimatedPower == null ? 'Power unknown' : `${amount(estimate.estimatedPower)} power`} · ${amount(estimate.estimatedCasualties)} casualties`
+      : [power, loss].filter(Boolean).join(' · ') || 'Combat figures unavailable';
+    const opponent = (war.attackers.includes(nation.id) ? war.defenders : war.attackers).includes(id);
+    return `<div class="war-participant"><strong>${html(name(id))}</strong>
+      <span>${html(detail)}</span>
+      ${opponent ? button('Intelligence file', 'intel-file', { id }) : ''}</div>`;
+  }).join('')}</div>`;
+  return `<section class="card"><h3>Current coalitions</h3>
+    ${ownCoalition.length > 1 ? `<div class="actions">${button('Send coalition dispatch', 'cable-dialog', { 'war-id': war.id })}</div>` : ''}
+    ${war.theater?.summary ? `<p class="small war-theater-summary">${html(war.theater.summary)}</p>` : ''}
+    <div class="war-coalitions">${coalition(war.attackers, 'attackers')}${coalition(war.defenders, 'defenders')}</div>
+  </section>`;
+}
+
+function renderFront(war) {
+  const name = id => app.nations.get(id)?.name ?? id;
+  const control = frontControl(war);
+  const ahead = control.side ? coalitionName(war, control.side) : null;
+  const objective = control.side === 'defenders' ? war.attacker : war.defender;
+  const intensity = Math.max(war.progress ?? 0, war.defenseProgress ?? 0);
+  const territories = control.count ? `${ahead} holds ${control.count} of ${FRONT_SECTORS} sectors in ${name(objective)}.` : 'Neither side holds enemy sectors.';
+  return `<section class="card war-front"><h3>${ahead ? `${html(ahead)} is ahead` : war.fightingSince ? 'The front is even' : 'Waiting for combat'}</h3>
+    <p>${html(territories)}</p><progress max="100" value="${Math.round(intensity * 100)}" aria-label="Frontline progress"></progress></section>`;
+}
+
+function renderForces(nation, war) {
+  const rating = war.ratings?.[nation.id];
+  const ownStance = war.ownStance ?? 'balanced';
+  return `<div class="war-stance-card"><h4>Tactical orders</h4>
       <p class="small subtle">Adjust how your deployed forces press the front, manage losses, and spend war funds.</p>
       <div class="stance-grid">${Object.values(BATTLE_STANCES).map(stance => {
         const active = ownStance === stance.id;
         return `<button type="button" class="stance-option${active ? ' active' : ''}" data-cmd="act" data-action="setBattleStance" data-war-id="${html(war.id)}" data-stance="${stance.id}" aria-pressed="${active}">
           <strong>${html(stance.label)}</strong><span>${html(stance.summary)}</span></button>`;
-      }).join('')}</div></div>`;
-    const ownCoalition = war.attackers.includes(nation.id) ? war.attackers : war.defenders;
-    const hasCoalitionAllies = ownCoalition.length > 1;
-    const coalition = (ids, side) => `<div class="war-coalition"><h4>${html(coalitionName(war, side))}</h4>${ids.map(id => {
-      const exact = war.ratings?.[id];
-      const estimate = war.intel?.estimates?.[id];
-      const casualties = war.casualties?.[id];
-      const power = exact ? `${amount(exact.power)} effective power`
-        : estimate?.estimatedPower != null ? `Estimated power ${amount(estimate.estimatedPower)}` : '';
-      const loss = casualties != null ? `${amount(casualties)} casualties`
-        : estimate ? `Estimated casualties ${amount(estimate.estimatedCasualties)}` : '';
-      const detail = !exact && casualties == null && estimate
-        ? `Weekly estimate · ${estimate.estimatedPower == null ? 'Power unknown' : `${amount(estimate.estimatedPower)} power`} · ${amount(estimate.estimatedCasualties)} casualties`
-        : [power, loss].filter(Boolean).join(' · ') || 'Combat figures unavailable';
-      const opponent = (war.attackers.includes(nation.id) ? war.defenders : war.attackers).includes(id);
-      return `<div class="war-participant"><strong>${html(name(id))}</strong>
-        <span>${html(detail)}</span>
-        ${opponent ? button('Intelligence file', 'intel-file', { id }) : ''}</div>`;
-    }).join('')}</div>`;
-    return `${marker}${renderWar(nation, war, true)}<section class="card"><h3>Current coalitions</h3>
-      <div class="actions">${app.watchView?.warId === war.id ? button('Back to atlas', 'close-battle-watch', {}, 'primary') : button('Watch battle', 'watch-battle', { id: war.id }, 'primary')}
-      ${hasCoalitionAllies ? button('Send coalition dispatch', 'cable-dialog', { 'war-id': war.id }) : ''}</div>
-      ${war.theater?.summary ? `<p class="small war-theater-summary">${html(war.theater.summary)}</p>` : ''}
-      <div class="war-coalitions">${coalition(war.attackers, 'attackers')}${coalition(war.defenders, 'defenders')}</div>
-    </section>${intelligence}${battleFeed}${renderCoalitionAid(war)}<section class="card war-front"><h3>${ahead ? `${html(name(ahead))} is ahead` : war.fightingSince ? 'The front is even' : 'Waiting for combat'}</h3>
-      <p>${html(territories)}</p><progress max="100" value="${Math.round(intensity * 100)}" aria-label="Frontline progress"></progress>
-      ${stancePicker}
-      <div class="metric-grid">${metric('Your effective power', rating ? amount(rating.power) : 'Awaiting combat')}${metric('Unit readiness', rating ? `${Math.round(rating.readiness * 100)}%` : 'Pending')}${metric('Cost per combat day', war.dailyCost ? treasury(war.dailyCost[nation.id] ?? 0) : 'Pending')}${metric('Spent so far', treasury(war.spent?.[nation.id] ?? 0))}
-      ${metric('Your casualties', amount(Math.round(war.casualties?.[nation.id] ?? 0)))}${metric('Public support', Number.isFinite(support) ? `${amount(support)}% · ${support >= 52 ? 'Approves' : 'Unpopular'}` : 'Pending')}${metric('Support trend', trendText)}</div>
-      <h4>Raise public support</h4>${war.supportAction ? `<p>${html(war.supportAction.name)} · ${due(war.supportAction.dueAt)} · ${war.supportAction.chance}% success</p>` : ''}
+      }).join('')}</div></div>
+    <div class="metric-grid">${metric('Your effective power', rating ? amount(rating.power) : 'Awaiting combat')}${metric('Unit readiness', rating ? `${Math.round(rating.readiness * 100)}%` : 'Pending')}${metric('Cost per combat day', war.dailyCost ? treasury(war.dailyCost[nation.id] ?? 0) : 'Pending')}${metric('Spent so far', treasury(war.spent?.[nation.id] ?? 0))}
+      ${metric('Your casualties', amount(Math.round(war.casualties?.[nation.id] ?? 0)))}</div>
+    ${renderMilitaryPool(nation)}`;
+}
+
+function renderSupport(nation, war) {
+  const support = war.support?.[nation.id];
+  const trend = war.supportTrend?.[nation.id];
+  const trendText = war.status === 'paused' ? 'Combat paused' : !Number.isFinite(trend) ? 'Awaiting report' : trend === 0 ? 'Steady' : `${trend > 0 ? 'Gaining' : 'Losing'} ${amount(Math.abs(trend))} pts / combat day`;
+  return `<div class="metric-grid">${metric('Public support', Number.isFinite(support) ? `${amount(support)}% · ${support >= 52 ? 'Approves' : 'Unpopular'}` : 'Pending')}${metric('Support trend', trendText)}</div>
+    <section class="card"><h3>Raise public support</h3>${war.supportAction ? `<p>${html(war.supportAction.name)} · ${due(war.supportAction.dueAt)} · ${war.supportAction.chance}% success</p>` : ''}
       ${SUPPORT_ACTIONS.map(plan => `<div class="card"><h4>${html(plan.name)}</h4><p class="small subtle">${plan.days} game days · ${supportChance(nation, plan)}% success · +${plan.boost} support on success</p>${sendButton(`Start · ${plan.cost} influence`, 'warSupportAction', { 'war-id': war.id, plan: plan.id }, '', Boolean(war.supportAction) || nation.influence < plan.cost)}</div>`).join('')}
-    </section>${dispatches ? `<section class="card"><h3>War dispatches</h3><ol class="war-dispatches" aria-live="polite">${dispatches}</ol></section>` : ''}`;
-  });
-  return `<div class="nation-head"><h2>War Room</h2></div>${renderWarBriefings()}${renderMilitaryPool(nation)}${battles.join('')}`;
+    </section>`;
+}
+
+export function renderWarRoom(nation) {
+  const name = id => app.nations.get(id)?.name ?? id;
+  const head = '<div class="nation-head"><h2>War Room</h2></div>';
+  const wars = warRoomWars(nation.id);
+  const war = wars.find(item => item.id === app.warRoomWar) ?? wars[0];
+  if (!war) return `${head}${renderWarBriefings()}${renderMilitaryPool(nation)}`;
+  const ended = war.status === 'ended';
+  const tabs = ended ? WAR_TABS.slice(0, 2) : WAR_TABS;
+  const tab = tabs.some(([id]) => id === app.warTab) ? app.warTab : 'overview';
+  const picker = wars.length > 1 ? `<div class="war-picker" role="group" aria-label="Choose a war">${wars.map(item =>
+    `<button type="button" class="war-chip" data-cmd="war-pick" data-id="${html(item.id)}" aria-pressed="${item === war}">${html(name(item.attacker))} vs. ${html(name(item.defender))}${item.status === 'ended' ? ' · ended' : ''}</button>`).join('')}</div>` : '';
+  const watch = ended ? '' : app.watchView?.warId === war.id
+    ? button('Back to atlas', 'close-battle-watch', {}, 'primary') : button('Watch battle', 'watch-battle', { id: war.id }, 'primary');
+  const bar = `<div class="war-bar">${picker}
+    <div class="war-bar-title"><strong>${html(name(war.attacker))} vs. ${html(name(war.defender))}</strong>${watch}</div>
+    <div class="war-tabs" role="group" aria-label="War Room sections">${tabs.map(([id, title]) =>
+      `<button type="button" data-cmd="war-tab" data-id="${id}" aria-pressed="${id === tab}">${title}</button>`).join('')}</div></div>`;
+  const body = {
+    overview: () => `${renderWarBriefings()}${renderWar(nation, war, true)}${ended ? renderTerritoryOutcome(war)
+      : `${renderFront(war)}${renderCoalitions(nation, war)}${renderCoalitionAid(war)}`}`,
+    battles: () => {
+      const reports = battleIntel(war);
+      const intelligence = reports.length ? `<section class="card battle-intelligence"><h3>${ended ? 'Archived field intelligence' : 'Field intelligence'}</h3>
+        ${reports.map(renderBattleIntel).join('')}</section>` : '';
+      return `${intelligence}${renderBattleFeed(war)}${ended ? '' : renderDispatches(war)}`;
+    },
+    forces: () => renderForces(nation, war),
+    support: () => renderSupport(nation, war),
+  }[tab]();
+  return `${head}${bar}${body}`;
 }

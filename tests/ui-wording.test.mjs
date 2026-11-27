@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { battleUpdateText, coalitionName, groupBattleLog, movementText } from '../src/ui/war-labels.mjs';
+import { battleUpdateText, coalitionName, groupBattleLog, mergeDispatches, movementText } from '../src/ui/war-labels.mjs';
 
 const names = { usa: 'United States of America', russia: 'Russia', canada: 'Canada', italy: 'Italy' };
 const nameOf = id => names[id];
@@ -45,6 +45,19 @@ test('the battle log merges repeats and keeps changes', () => {
   assert.deepEqual(losses.map(row => [row.count, row.tally.troops]), [[1, 1], [2, 15]]);
   assert.equal(losses[1].key, 'loss:1:usa');
   assert.deepEqual(rows.map(row => row.to), [...rows.map(row => row.to)].sort((a, b) => b - a));
+});
+
+test('the War Room merges repeated dispatches and totals their losses', () => {
+  const report = (at, message, troops) => ({ at, message, losses: { usa: troops }, unitLosses: { usa: { troops, tanks: 1 } } });
+  const reports = [report(1, 'Battle update: The front is holding.', 4), report(2, 'Battle update: The front is holding.', 6),
+    report(3, 'Reinforcements arrived.', 0)];
+  const rows = mergeDispatches(reports);
+  assert.deepEqual(rows.map(row => [row.text, row.count, row.from, row.at]), [
+    ['Reinforcements arrived.', 1, 3, 3], ['Battle update: The front is holding.', 2, 1, 2],
+  ]);
+  assert.deepEqual(rows[1].losses, { usa: 10 });
+  assert.deepEqual(rows[1].unitLosses, { usa: { troops: 10, tanks: 2 } });
+  assert.deepEqual(reports[1].unitLosses, { usa: { troops: 6, tanks: 1 } });
 });
 
 test('the page declares an icon and a share preview', async () => {

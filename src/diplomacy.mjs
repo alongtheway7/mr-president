@@ -45,7 +45,8 @@ export const supportChance = (nation, action) => Math.min(95, Math.max(20, Math.
 export const ALLIANCE_LIMIT = 5;
 export const WAR_DECLARATION = { baseCost: 20, mismatchCost: 15, maxExtra: 40 };
 export const FRONT_SECTORS = 4;
-const sectorThresholds = [.2, .4, .6, .8];
+// How far the front must move before each sector falls.
+export const sectorThresholds = [.2, .4, .6, .8];
 const combatReportDays = .25;
 const combatReportMs = 60_000;
 export const ENGAGEMENT_DAYS = 1;

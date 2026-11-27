@@ -18,6 +18,25 @@ export function renderAidOffer(nation, war, ally) {
   </form>`;
 }
 
+// How a country outside a war can enter it: by answering an ally's call, or by backing a side.
+export function joinButtons(nation, war) {
+  const name = id => app.nations.get(id)?.name || id;
+  if (war.aidRequest) {
+    return [sendButton('Join the war', 'joinWar', { 'war-id': war.id, side: war.aidRequest.side }, 'primary'),
+      sendButton('Decline request', 'declineAlly', { 'war-id': war.id })];
+  }
+  if (war.status === 'ended') return [];
+  const attackers = war.attackers || [war.attacker];
+  const defenders = war.defenders || [war.defender];
+  return [['attackers', attackers, defenders], ['defenders', defenders, attackers]].flatMap(([side, friends, rivals]) => {
+    const allied = friends.some(id => relation(nation.id, id)?.status === 'allied');
+    const inConflict = rivals.some(id => relation(nation.id, id)?.status === 'rival');
+    const opposingAlly = rivals.some(id => relation(nation.id, id)?.status === 'allied');
+    return (allied || inConflict) && !opposingAlly
+      ? [sendButton(`Join ${name(friends[0])}`, 'joinWar', { 'war-id': war.id, side })] : [];
+  });
+}
+
 export function renderWar(nation, war, detailed = false) {
   const name = id => app.nations.get(id)?.name || id;
   const attackers = war.attackers || [war.attacker];
@@ -32,17 +51,7 @@ export function renderWar(nation, war, detailed = false) {
         buttons.push(button(detailed ? 'Negotiate peace' : 'Offer peace', 'peace-dialog', { 'war-id': war.id }));
       }
     }
-  } else if (war.aidRequest) {
-    buttons.push(sendButton('Join the war', 'joinWar', { 'war-id': war.id, side: war.aidRequest.side }, 'primary'));
-    buttons.push(sendButton('Decline request', 'declineAlly', { 'war-id': war.id }));
-  } else if (war.status !== 'ended') {
-    for (const [side, friends, rivals] of [['attackers', attackers, defenders], ['defenders', defenders, attackers]]) {
-      const allied = friends.some(id => relation(nation.id, id)?.status === 'allied');
-      const inConflict = rivals.some(id => relation(nation.id, id)?.status === 'rival');
-      const opposingAlly = rivals.some(id => relation(nation.id, id)?.status === 'allied');
-      if ((allied || inConflict) && !opposingAlly) buttons.push(sendButton(`Join ${name(friends[0])}`, 'joinWar', { 'war-id': war.id, side }));
-    }
-  }
+  } else buttons.push(...joinButtons(nation, war));
   const percentages = Math.round(Math.max(war.progress ?? 0, war.defenseProgress ?? 0) * 100);
   const terms = war.peaceTerms;
   const sectorText = terms?.count ? `${name(terms.side === 'attackers' ? war.attacker : war.defender)} keeps ${terms.count} held sector${terms.count === 1 ? '' : 's'} in ${name(terms.side === 'attackers' ? war.defender : war.attacker)}.` : 'No new sectors change hands.';

@@ -10,7 +10,7 @@ import {
 } from './store.mjs';
 import {
   animateWatchExchange, battleSprite, createWatchController, fixedForceMarker,
-  paintWatchFrontLine, paintWatchOverlay, paintWatchSprites, playWatchEvent,
+  paintWatchOverlay, paintWatchSprites, playWatchEvent,
   renderWatchCoalitions, unitIcon, warAnchor, watchBadgeOffset, watchBattle,
   watchFormationFrame, watchFormationPosition, watchTerritoryColor, withinWatchFrame,
 } from './battle-watch.mjs';
@@ -128,21 +128,17 @@ function onAtlasLand(node, x, y, zoom, placed, frame) {
   if (!target) return null;
   const initial = [x + Number(node.dataset.offsetX) / zoom, y + Number(node.dataset.offsetY) / zoom];
   const margin = 6 / zoom;
-  const dry = (a, b, anyLand) => {
-    const check = anyLand ? (px, py) => isPointOnAnyLand(px, py, regionId)
-      : (px, py) => target.isPointInFill(new DOMPoint(px, py));
-    return check(a, b) && check(a - margin, b) && check(a + margin, b) && check(a, b - margin) && check(a, b + margin);
-  };
-  for (const anyLand of [false, true]) {
-    for (const radius of [0, 12, 24, 38, 54, 72, 95, 120, 150]) {
-      const steps = radius ? 12 : 1;
-      for (let step = 0; step < steps; step++) {
-        const angle = step * (Math.PI * 2 / steps);
-        const [a, b] = [initial[0] + radius * Math.cos(angle) / zoom, initial[1] + radius * Math.sin(angle) / zoom];
-        if (frame && !withinWatchFrame(a, b, zoom, frame)) continue;
-        const overSprite = placed.some(([px, py]) => Math.abs(a - px) * zoom < 60 && Math.abs(b - py) * zoom < 40);
-        if (!overSprite && dry(a, b, anyLand)) return [a, b];
-      }
+  const check = (px, py) => isPointOnAnyLand(px, py, regionId);
+  const dry = (a, b) => check(a, b) && check(a - margin, b) && check(a + margin, b) && check(a, b - margin) && check(a, b + margin);
+  // The closest dry spot to the unit's own place beside the front, wherever the border runs.
+  for (const radius of [0, 12, 24, 38, 54, 72, 95, 120, 150]) {
+    const steps = radius ? 12 : 1;
+    for (let step = 0; step < steps; step++) {
+      const angle = step * (Math.PI * 2 / steps);
+      const [a, b] = [initial[0] + radius * Math.cos(angle) / zoom, initial[1] + radius * Math.sin(angle) / zoom];
+      if (frame && !withinWatchFrame(a, b, zoom, frame)) continue;
+      const overSprite = placed.some(([px, py]) => Math.abs(a - px) * zoom < 60 && Math.abs(b - py) * zoom < 46);
+      if (!overSprite && dry(a, b)) return [a, b];
     }
   }
   // Fallback: stay on dry land near the battle anchor itself (never over ocean)
@@ -163,6 +159,8 @@ function updateForceTransforms() {
   app.forceLayer.classList.toggle('detailed', k >= 4);
   const placed = [];
   const frame = watchFormationFrame();
+  const objective = app.watchView?.target;
+  if (objective) placed.push(objective, [objective[0], objective[1] - 30 / k]);
   for (const node of app.forceLayer.children) {
     const x = Number(node.dataset.mapX);
     const y = Number(node.dataset.mapY);
@@ -234,8 +232,17 @@ function paintSectors(shape, sectors, contested, id, watchWar) {
           lineSegments.push([cutX, sy], [cutX, sy + sectionH]);
         }
         const d = lineSegments.map(([px, py], idx) => `${idx === 0 ? 'M' : 'L'}${px.toFixed(2)} ${py.toFixed(2)}`).join(' ');
-        app.warLayer.append(svg('path', { d, class: 'watch-front-line-glow', 'clip-path': `url(#${clipId})`, 'pointer-events': 'none' }));
-        app.warLayer.append(svg('path', { d, class: 'watch-front-line', 'clip-path': `url(#${clipId})`, 'pointer-events': 'none' }));
+        const clipped = svg('g', { 'clip-path': `url(#${clipId})`, 'pointer-events': 'none' });
+        const strokes = ['watch-front-line-glow', 'watch-front-line'].map(name => svg('path', { d, class: name }));
+        clipped.append(...strokes);
+        app.warLayer.append(clipped);
+        // The line slides from where it last stood, so a gain or a loss can be seen happening.
+        const cut = area.x + bandWidth * fraction;
+        const before = app.watchView.frontLine;
+        app.watchView.frontLine = { id, cut };
+        if (before?.id === id && before.cut !== cut && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          for (const stroke of strokes) stroke.animate([{ translate: `${before.cut - cut}px 0` }, { translate: '0 0' }], { duration: 650, easing: 'ease-out' });
+        }
       } else {
         app.warLayer.append(svg('rect', { ...area, fill: 'url(#battle-stripes)' }));
       }
@@ -475,7 +482,7 @@ export function mapReference(world) {
   return `${world.startYear} start · ${borders}`;
 }
 
-export function createMapController({ renderDesk }) {
+export function createMapController({ renderDesk, onWatchChange }) {
   let watchController;
 
   function applyTransform() {
@@ -552,6 +559,7 @@ export function createMapController({ renderDesk }) {
       const battle = watched && watchBattle(war);
       const anchor = battle?.coordinates ? app.projection(battle.coordinates) : warAnchor(war, frontState);
       if (!anchor) continue;
+      if (watched) app.watchView.target = anchor;
       if (!watched) {
         paintFrontMarker(war, frontState, anchor);
         paintForceBadge(war, 'attackers', anchor);
@@ -582,7 +590,7 @@ export function createMapController({ renderDesk }) {
     }
   }
 
-  watchController = createWatchController({ applyTransform, paintMap, closeForceDetail });
+  watchController = createWatchController({ applyTransform, paintMap, closeForceDetail, onWatchChange });
 
   function buildMap() {
     const canvas = byId('map');
@@ -695,7 +703,8 @@ export function createMapController({ renderDesk }) {
   function selectCountry(id, center = false, scroll = false) {
     if (!app.features.has(id) && !app.nations.has(id)) return;
     app.selected = id;
-    if (app.activeTab !== 'foreign') app.activeTab = 'brief';
+    // While a battle is on screen the desk keeps showing it.
+    if (app.activeTab !== 'foreign' && !app.watchView) app.activeTab = 'brief';
     if (center && app.projection && app.features.has(id)) {
       const [x, y] = app.projection(app.features.get(id).properties.centroid);
       const k = 3;

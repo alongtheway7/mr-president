@@ -20,6 +20,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { min-width: 320px; }
+.desk.panel { overflow: clip; }
 body { margin: 0; background: radial-gradient(ellipse at top left, #141d2a, var(--bg) 75%); color: var(--text); }
 button, input, select, textarea { font: inherit; }
 button, a, select { -webkit-tap-highlight-color: transparent; }
@@ -243,7 +244,7 @@ dialog::backdrop { background: #040810bb; }
 .dialog-heading h2 { padding-top: 5px; }
 .close { font-size: 1.2rem; padding-inline: 11px; }
 #dialog-actions { justify-content: flex-end; }
-#toast { position: fixed; bottom: 14px; right: 14px; z-index: 5; max-width: min(420px, calc(100% - 28px)); background: #142539; color: var(--text); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 10px 28px #0008; padding: 11px 13px; font-size: .92rem; }
+#toast { position: fixed; bottom: 14px; right: 14px; z-index: 20; max-width: min(420px, calc(100% - 28px)); background: #142539; color: var(--text); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 10px 28px #0008; padding: 11px 13px; font-size: .92rem; }
 #toast:empty { display: none; }
 #toast.error { background: #381f26; border-color: #85474b; color: #ffd1ca; }
 @media (max-width: 1020px) {
@@ -282,15 +283,14 @@ dialog::backdrop { background: #040810bb; }
 
 .battle-fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .battle-watch {
-  position: absolute; z-index: 2; inset: 10px 10px auto 10px;
-  max-width: 680px; padding: 9px 12px;
+  position: absolute; z-index: 2; inset: 8px 8px auto 8px; max-width: 760px; margin: 0 auto;
+  display: grid; gap: 6px; padding: 8px 12px 9px;
   border: 1px solid #354c68; border-radius: 10px;
-  background: rgba(11, 20, 34, 0.88); backdrop-filter: blur(8px);
+  background: rgba(11, 20, 34, 0.9); backdrop-filter: blur(8px);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
 }
-.battle-watch-main { display: grid; gap: 6px; min-width: 0; }
 .battle-watch-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.battle-watch-title-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; min-width: 0; }
+.battle-watch-title-group { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; min-width: 0; }
 .battle-watch-title-group strong { font-family: var(--serif); font-size: 1.05rem; letter-spacing: -.01em; color: #f6f1e4; }
 .watch-phase-badge {
   display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
@@ -298,12 +298,29 @@ dialog::backdrop { background: #040810bb; }
   color: var(--gold); font: 600 .7rem/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase;
 }
 .watch-phase-badge:empty { display: none; }
-.battle-watch-situation { margin: 0; color: #d5e2f2; font-size: .82rem; line-height: 1.38; }
-.battle-watch-bars { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.watch-day-wrap { display: flex; align-items: center; gap: 8px; min-width: 170px; flex: 1 1 180px; }
-.battle-watch label { display: block; color: var(--muted); font-size: .74rem; white-space: nowrap; }
-.battle-watch progress { display: block; width: 100%; height: 6px; accent-color: var(--gold); }
-.battle-watch button { flex: 0 0 auto; min-height: 32px; padding: 4px 10px; font-size: .8rem; }
+.watch-round { color: var(--muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
+.battle-watch button, .battle-watch-stats button { flex: 0 0 auto; min-height: 32px; padding: 4px 10px; font-size: .8rem; }
+.watch-score { display: grid; gap: 4px; }
+.watch-score-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline; gap: 10px; font-size: .78rem; }
+.watch-score-sides span { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-score-sides [data-side="attackers"] { color: #ff8e70; }
+.watch-score-sides [data-side="defenders"] { color: #63d2ff; text-align: right; }
+.watch-score-sides strong { color: #f6f1e4; font-size: .8rem; text-align: center; }
+.watch-score-bar { position: relative; height: 12px; margin: 2px 6px; border-radius: 6px; background: #2b8eb8; }
+#watch-score-fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px 0 0 6px; background: #d9614c; transition: width .65s ease-out; }
+.watch-score-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: #ffffffaa; }
+#watch-score-pips i {
+  position: absolute; z-index: 1; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px;
+  transform: rotate(45deg); background: #0b1422; border: 1px solid #ffffffb0;
+}
+#watch-score-pips i.taken { background: #ffe4a8; border-color: #fff7e0; }
+#watch-score-marker {
+  position: absolute; z-index: 2; top: -4px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%;
+  display: grid; place-items: center; background: #fff7e0; color: #0b1422; font-size: .58rem; line-height: 1;
+  box-shadow: 0 0 10px #ffd892; transition: left .65s ease-out;
+}
+.watch-score-caption { margin: 0; color: #d5e2f2; font-size: .76rem; line-height: 1.35; text-align: center; }
+.battle-watch-situation { margin: 0; color: #d5e2f2; font-size: .8rem; line-height: 1.35; }
 
 .watching { background: radial-gradient(circle at center, #0d1d30 0%, #07101b 100%); }
 .watching .ocean { fill: #081423; stroke: none; }
@@ -313,27 +330,8 @@ dialog::backdrop { background: #040810bb; }
 .watching .force-layer.detailed .force-map-labels { display: none; }
 .watch-overlay { pointer-events: none; }
 .watch-control-edge { stroke: rgba(235, 212, 168, 0.42); stroke-width: 1.4; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
-.watch-front-line-glow { fill: none; stroke: rgba(9, 17, 30, 0.85); stroke-width: 6; stroke-linejoin: miter; vector-effect: non-scaling-stroke; }
-.watch-front-line { fill: none; stroke: #ffe4a8; stroke-width: 2.6; stroke-linejoin: miter; vector-effect: non-scaling-stroke; }
-
-.watch-sector-overview:not([hidden]) { display: grid; gap: 4px; flex: 1.5 1 260px; }
-.watch-sector-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.watch-sector-overview span { margin: 0; color: #dbe6f4; font-size: .75rem; font-weight: 600; }
-.watch-sector-factions { display: inline-flex; align-items: center; gap: 5px; font-size: .72rem; color: var(--muted); }
-.watch-faction-key { font-weight: 700; }
-.watch-faction-key[data-side="attackers"] { color: #ff8e70; }
-.watch-faction-key[data-side="defenders"] { color: #63d2ff; }
-.watch-sector-track { display: grid; position: relative; width: 100%; min-width: 110px; grid-template-columns: repeat(4, 1fr); gap: 3px; height: 9px; }
-.watch-sector-track i { position: relative; overflow: hidden; background-color: #27364a; border-radius: 2px; border: 1px solid #354962; }
-.watch-sector-track i[data-side="attackers"] { background-color: #d9614c; border-color: #ff9a85; }
-.watch-sector-track i[data-side="defenders"] { background-color: #2b8eb8; border-color: #79dcff; }
-.watch-sector-track i.contested { background-image: repeating-linear-gradient(130deg, transparent 0 3px, rgba(255, 224, 166, 0.35) 3px 5px); }
-.watch-sector-track i.contested::before {
-  content: ""; position: absolute; inset: 0 auto 0 0; width: var(--capture-pct, 0%);
-  background: #2b8eb8; transition: width .55s ease-out;
-}
-.watch-sector-track i.contested[data-advancing="attackers"]::before { background: #d9614c; }
-.watch-sector-track b { position: absolute; width: 3px; height: 15px; top: -3px; border-radius: 2px; background: #fff7e0; box-shadow: 0 0 8px #ffd892; transition: left .65s ease-out; }
+.watch-front-line-glow { fill: none; stroke: rgba(255, 214, 140, 0.4); stroke-width: 14; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line { fill: none; stroke: #fff0c4; stroke-width: 4.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 
 .watch-formation { pointer-events: none; }
 .watch-formation[data-unconfirmed="true"] { opacity: .78; }
@@ -344,7 +342,7 @@ dialog::backdrop { background: #040810bb; }
 .watch-unit-hp-fill { fill: currentColor; }
 .watch-formation-leader { stroke: #7aa3c8; stroke-width: 1.25px; stroke-dasharray: 3 3; opacity: .55; }
 
-.watch-coalitions:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px; background: #0c1522; border-top: 1px solid var(--border); }
+.watch-coalitions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; }
 .watch-coalition { min-width: 0; padding: 11px; background: #101b2a; border: 1px solid var(--edge); border-top: 3px solid var(--coalition); border-radius: 9px; }
 .watch-coalition[data-side="attackers"] { --coalition: #ff7d63; }
 .watch-coalition[data-side="defenders"] { --coalition: #5ccfff; }
@@ -448,32 +446,42 @@ dialog::backdrop { background: #040810bb; }
 .war-room-anchor { scroll-margin-top: 18px; }
 .watch-motion-arrow { fill: none; stroke-width: 4; stroke-linecap: round; }
 .watch-motion-arrow.in-motion { stroke-dasharray: 11 3; animation: march 1.25s linear infinite; }
-.watch-city circle, .watch-city rect { fill: #d8e6f4; stroke: #09131f; stroke-width: 1.8; }
+.watch-city circle, .watch-city rect { fill: #d8e6f4; stroke: #09131f; stroke-width: 1.8; transition: fill .5s ease; }
 .watch-city[data-side="attackers"] circle, .watch-city[data-side="attackers"] rect { fill: #ff8e70; }
 .watch-city[data-side="defenders"] circle, .watch-city[data-side="defenders"] rect { fill: #63d2ff; }
 .watch-city text { fill: #d9e7f7; stroke: #08121e; stroke-width: 3.4; paint-order: stroke; stroke-linejoin: round; font: 600 12px Inter, system-ui, sans-serif; }
 .watch-major-city text { fill: #eef5ff; font-size: 13px; font-weight: 700; }
 .watch-town text { fill: #b8cbe0; font-size: 11px; font-weight: 500; }
 .watch-objective circle { fill: #ffcf7d; stroke: #09131f; stroke-width: 2; }
-.watch-objective .watch-target-ring { fill: rgba(255, 207, 125, 0.14); stroke: #ffcf7d; stroke-width: 1.8; stroke-dasharray: 4 3; }
+.watch-flag-pole { stroke: #fff3d4; stroke-width: 2; stroke-linecap: round; }
+.watch-flag { fill: #ffcf7d; stroke: #09131f; stroke-width: 1.2; }
+.watch-city[data-side="attackers"] .watch-flag { fill: #ff8e70; }
+.watch-city[data-side="defenders"] .watch-flag { fill: #63d2ff; }
 .watch-objective text { fill: #fff3d4; font-size: 15px; font-weight: 800; }
 .watch-contested-swatch { background: repeating-linear-gradient(130deg, #4c242b 0 3px, #ffab85 3px 5px); }
 .battle-watch-feed { background: #101b2a; border-top: 1px solid var(--edge); }
 .battle-watch-feed header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 13px; border-bottom: 1px solid var(--edge); }
 .battle-watch-feed h3 { margin: 0; font-size: 1rem; }
-.battle-watch-feed header span, .battle-watch-feed time { color: var(--muted); font-size: .8rem; }
-.battle-watch-feed ol { max-height: 11rem; min-height: 2.5rem; margin: 0; padding: 0; list-style: none; overflow: auto; }
-.battle-watch-feed li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 7px 12px; font-size: .86rem; border-left: 3px solid transparent; }
+.battle-watch-feed header span, .battle-watch-feed time { color: var(--muted); font-size: .76rem; }
+.battle-watch-feed ol { min-height: 2.5rem; margin: 0; padding: 0; list-style: none; }
+.battle-watch-feed li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 2px 9px; padding: 7px 12px; font-size: .84rem; border-left: 3px solid transparent; }
 .battle-watch-feed li:nth-child(even) { background: #ffffff06; }
+.battle-watch-feed li time { grid-column: 2; grid-row: 1; }
+.battle-watch-feed li span { grid-column: 2; }
+.watch-log-icon { grid-column: 1; grid-row: 1 / span 2; width: 13px; height: 13px; margin-top: 3px; fill: var(--muted); }
 .battle-watch-feed li[data-side="attackers"] { border-left-color: #ff7d63; }
 .battle-watch-feed li[data-side="defenders"] { border-left-color: #5ccfff; }
+.battle-watch-feed li[data-side="attackers"] .watch-log-icon { fill: #ff7d63; }
+.battle-watch-feed li[data-side="defenders"] .watch-log-icon { fill: #5ccfff; }
+.battle-watch-feed li:is([data-kind="front"], [data-kind="arrival"], [data-kind="stance"], [data-kind="end"]) { background: #e4bd7916; }
+.battle-watch-feed li[data-kind="front"] span { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .watch-motion-arrow.in-motion { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .watch-sector-track b { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #watch-score-fill, #watch-score-marker, .watch-city circle, .watch-city rect { transition: none; } }
 .battle-watch-stats {
   position: absolute;
   z-index: 2;
-  inset: auto 64px 10px 10px;
-  max-width: 720px;
+  inset: auto 64px 8px 8px;
+  max-width: 760px;
   background: rgba(11, 20, 34, 0.9);
   backdrop-filter: blur(8px);
   border: 1px solid #354c68;
@@ -481,10 +489,9 @@ dialog::backdrop { background: #040810bb; }
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
   padding: 7px 10px;
 }
-.battle-watch-stats:not([hidden]) { display: grid; gap: 7px; }
-.watch-telemetry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1fr) minmax(0, 1.5fr); gap: 4px 10px; }
-.watch-telemetry-grid span, .watch-telemetry-grid strong { display: block; font-size: .78rem; line-height: 1.25; overflow-wrap: anywhere; }
-.watch-telemetry-grid span { color: var(--muted); margin-bottom: 2px; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; }
+.battle-watch-stats:not([hidden]) { display: grid; gap: 6px; }
+.watch-telemetry { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: .76rem; }
+.watch-telemetry em { color: var(--muted); font-style: normal; font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; margin-right: 3px; }
 .watch-domains { display: flex; flex-wrap: wrap; gap: 5px; }
 .watch-domains:empty { display: none; }
 .watch-domain-chip {
@@ -519,14 +526,9 @@ dialog::backdrop { background: #040810bb; }
 .stance-option strong { font-size: .83rem; }
 .stance-option span { font-size: .74rem; color: var(--muted); line-height: 1.3; }
 
-@media (max-width: 760px) {
-  .watch-coalitions:not([hidden]) { grid-template-columns: 1fr; }
-  .watch-telemetry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 .battle-sprite { paint-order: stroke; stroke: #07101c; stroke-linejoin: round; stroke-width: 1.1px; }
 @media (max-width: 480px) {
-  .battle-watch-feed li { grid-template-columns: 1fr; gap: 2px; }
-  .battle-watch button { font-size: .76rem; padding-inline: 8px; }
+  .battle-watch button, .battle-watch-stats button { font-size: .76rem; padding-inline: 8px; }
   .stance-grid { grid-template-columns: 1fr; }
 }
 
@@ -561,3 +563,49 @@ dialog::backdrop { background: #040810bb; }
 .notif-item { padding: 8px 10px; border-radius: 6px; background: #ffffff06; border-left: 3px solid transparent; }
 .notif-item.unread { border-left-color: #62a4bd; background: #62a4bd14; }
 .notif-item p { margin: 2px 0 0; }
+
+/* Watching a battle: a taller stage, with forces and log in the desk column. */
+.watch-panel { min-width: 0; }
+.watch-sheet-handle { display: none; }
+.watch-facts:empty { display: none; }
+.watch-facts { padding: 0 10px 10px; }
+.watch-facts h3 { margin: 10px 0 5px; font-size: .9rem; }
+.watch-facts .actions { margin-top: 0; }
+.watch-sector-list, .watch-history { list-style: none; margin: 0; padding: 0; }
+.watch-sector-list li, .watch-history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 5px 8px; font-size: .82rem; border-left: 3px solid var(--edge); border-bottom: 1px solid var(--border); }
+.watch-sector-list li span, .watch-history li span { color: var(--muted); }
+.watch-sector-list li[data-side="attackers"], .watch-history li[data-side="attackers"] { border-left-color: #ff7d63; }
+.watch-sector-list li[data-side="defenders"], .watch-history li[data-side="defenders"] { border-left-color: #5ccfff; }
+.watch-sector-list li.contested { background: #e4bd7916; }
+.war-bar { position: sticky; top: 0; z-index: 3; margin: 0 -2px 11px; padding: 8px 2px; background: var(--paper); border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
+.war-bar-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
+.war-picker { display: flex; flex-wrap: wrap; gap: 5px; }
+.war-chip { border: 1px solid var(--edge); border-radius: 999px; background: none; color: var(--muted); font-size: .78rem; padding: 4px 10px; }
+.war-chip[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.war-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: 8px; background: var(--paper-deep); }
+.war-tabs button { min-height: 34px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: .82rem; }
+.war-tabs button:hover, .war-tabs button[aria-pressed="true"] { background: var(--lift); color: var(--gold); }
+@media (min-width: 761px) {
+  body.is-watching .map-stage { height: max(520px, 70vh); }
+  body.is-watching .desk { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+}
+@media (max-width: 760px) {
+  body.is-watching { overflow: hidden; }
+  body.is-watching .atlas { position: fixed; inset: 0; z-index: 10; border: 0; border-radius: 0; background: #07101b; }
+  body.is-watching :is(.map-toolbar, .map-footer, .desk-nav) { display: none; }
+  body.is-watching .map-stage { height: calc(100dvh - 120px); }
+  body.is-watching .zoom button { width: 36px; height: 36px; }
+  body.is-watching .battle-watch-stats { inset: auto 54px 8px 8px; }
+  .watch-score-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .watch-score-sides strong { order: 3; grid-column: 1 / -1; }
+  body.is-watching :is(.battle-watch-situation, .watch-domains) { display: none; }
+  .watch-panel {
+    position: fixed; z-index: 11; inset: auto 0 0 0; height: min(78dvh, 640px); display: flex; flex-direction: column;
+    background: var(--paper); border: 1px solid var(--edge); border-bottom: 0; border-radius: 14px 14px 0 0;
+    box-shadow: 0 -10px 28px #0009; transform: translateY(calc(100% - 120px)); transition: transform .25s ease;
+  }
+  .watch-panel.expanded { transform: none; }
+  .watch-sheet-handle { display: grid; justify-items: center; gap: 4px; flex: 0 0 auto; min-height: 44px; padding: 7px 12px 6px; border: 0; background: none; color: var(--gold); font-size: .8rem; font-weight: 600; }
+  .watch-sheet-grip { width: 42px; height: 4px; border-radius: 2px; background: var(--edge); }
+  .watch-panel-body { overflow: auto; overscroll-behavior: contain; }
+}
