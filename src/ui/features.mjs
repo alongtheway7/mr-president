@@ -21,9 +21,10 @@ import notifications from './features/notifications.mjs';
 import returnReport from './features/return-report.mjs';
 import crises from './features/crises.mjs';
 import treaties from './features/treaties.mjs';
+import warAdvisor from './features/war-advisor.mjs';
 
 // Order sets the order of panels on a shared tab.
-const UI_FEATURES = [returnReport, dilemmas, agenda, protection, reputation, queues, treaties, espionage, crises, council, legacy, seasons, notifications];
+const UI_FEATURES = [returnReport, dilemmas, agenda, protection, reputation, queues, treaties, espionage, crises, council, legacy, seasons, notifications, warAdvisor];
 
 export const featureTabs = () => [...new Map(UI_FEATURES.filter(feature => feature.tab)
   .map(feature => [feature.tab[0], feature.tab])).values()];

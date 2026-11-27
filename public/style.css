@@ -604,6 +604,10 @@ dialog::backdrop { background: #040810bb; }
 .advice-card .actions .button { flex: 1 1 130px; min-height: 44px; }
 .advice-next { display: block; margin: 8px 0 0 auto; min-height: 32px; border: 0; background: none; color: var(--muted); font-size: .82rem; }
 .advice-next:hover { color: var(--gold); }
+.advisor-auto { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.advisor-auto > div { flex: 1; min-width: 0; }
+.advisor-auto p { margin: 3px 0 0; }
+.advisor-auto .button { flex: 0 0 auto; min-width: 62px; min-height: 40px; }
 .advisor-log { list-style: none; margin: 0; padding: 0; }
 .advisor-log li { display: grid; grid-template-columns: 1.4em minmax(0, 1fr); padding: 6px 0; border-top: 1px solid var(--border); font-size: .87rem; }
 .advisor-log li > span:last-child { overflow-wrap: anywhere; }

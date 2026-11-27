@@ -1,6 +1,7 @@
 // The war advisor. For each war it queues at most three next steps for a player government, and the player accepts or
 // denies them. Every step is an action the player could take by hand and runs through diplomacyAction, with the same
-// cost and eligibility checks. The advice lives on the war, so it is saved and deleted with the war.
+// cost and eligibility checks. The advice lives on the war, so it is saved and deleted with the war. A player may let
+// the advisor act on steps left unanswered; only that setting is kept on the player.
 import { aiPeaceResponse, BATTLE_STANCES, coalitionAidView, diplomacyAction, frontControl, FRONT_SECTORS, joinBlocker,
   joinWaits, PEACE_CLAUSES, SUPPORT_ACTIONS, supportChance, warExpense } from '../diplomacy.mjs';
 import { formatDollars } from '../domestic.mjs';
@@ -11,6 +12,7 @@ const HOUR = 3_600_000;
 export const ADVISOR = {
   queue: 3, log: 5,
   cooldown: 6 * HOUR, // before a denied kind of advice returns
+  autoAfter: 4 * HOUR, // unanswered this long, a step is taken for a player who allows it
   rallySupport: 55,
   lowReadiness: .5, assaultReadiness: .7,
   momentum: .0025, // front movement per combat day that counts as gaining or losing ground
@@ -25,6 +27,8 @@ const STANCES = {
   bombard: { stance: 'bombard', title: 'Combined strike', cost: '+20% war spending · more equipment losses, fewer troop losses' },
 };
 const ORDINALS = ['first', 'second', 'third', 'fourth'];
+// Making peace and entering a war are never done for the player.
+const PLAYER_ONLY = new Set(['accept-peace', 'offer-peace', 'aid']);
 
 const sideOf = (war, id) => war.attackers.includes(id) ? 'attackers' : war.defenders.includes(id) ? 'defenders' : null;
 const otherLeader = (war, side) => side === 'attackers' ? war.defender : war.attacker;
@@ -264,11 +268,26 @@ function refreshNation(world, nation, now) {
   for (const war of world.wars ?? []) refreshAdvice(world, nation, war, now);
 }
 
-export function viewWarAdvice(war, nation) {
+// Since when this government has let the advisor act, or null.
+function autoSince(world, nation) {
+  const setting = world.players?.[nation.owner]?.advisorAuto;
+  return setting?.nationId === nation.id ? setting.since : null;
+}
+
+// When a step will be taken unasked, or null. Time from before the setting was switched on does not count.
+function autoAt(item, since) {
+  return since === null || PLAYER_ONLY.has(item.kind) ? null : Math.max(item.createdAt, since) + ADVISOR.autoAfter;
+}
+
+export function viewWarAdvice(world, war, nation) {
   const state = nation?.owner ? stateFor(war, nation) : null;
   if (!state) return undefined;
+  const since = autoSince(world, nation);
   return {
-    items: war.status === 'ended' ? [] : state.items.map(({ action: _action, ...item }) => item),
+    items: war.status === 'ended' ? [] : state.items.map(({ action: _action, ...item }) => {
+      const at = autoAt(item, since);
+      return at === null ? item : { ...item, autoAt: at };
+    }),
     log: state.log,
   };
 }
@@ -279,7 +298,7 @@ function record(state, item, result, now, extra = {}) {
 }
 
 // Runs a queued step. A refusal by the action itself is logged for the player instead of being thrown away with the save.
-function carryOut(world, nation, war, item, ctx) {
+function carryOut(world, nation, war, item, ctx, extra = {}) {
   const state = war.advice[nation.id];
   let message = null;
   try {
@@ -290,10 +309,24 @@ function carryOut(world, nation, war, item, ctx) {
   }
   if (message) {
     state.denied[item.kind] = ctx.now + ADVISOR.cooldown;
-    record(state, item, 'failed', ctx.now, { message });
-  } else record(state, item, 'accepted', ctx.now);
+    record(state, item, 'failed', ctx.now, { ...extra, message });
+  } else record(state, item, 'accepted', ctx.now, extra);
   if (war.status === 'ended') archiveWarIntelligence(world, ctx.virtualNow, ctx.now, new Set([war.id]));
   refreshAdvice(world, nation, war, ctx.now);
+}
+
+// Takes the steps that have waited long enough. Each decision can change the queue, so it is read again every time.
+function actAlone(world, nation, war, ctx) {
+  const since = autoSince(world, nation);
+  if (since === null || war.status === 'ended') return;
+  const waiting = (stateFor(war, nation)?.items ?? []).filter(item => {
+    const at = autoAt(item, since);
+    return at !== null && at <= ctx.now;
+  });
+  for (const { id } of waiting) {
+    const item = war.advice[nation.id].items.find(entry => entry.id === id);
+    if (item && stillApplies(world, nation, war, item)) carryOut(world, nation, war, item, ctx, { auto: true });
+  }
 }
 
 function queued(world, nation, action) {
@@ -321,12 +354,28 @@ export default {
       record(state, item, 'denied', ctx.now);
       refreshAdvice(world, nation, war, ctx.now);
     },
+
+    advisorAuto(world, nation, action, ctx) {
+      const player = world.players[nation.owner] ??= {};
+      if (![true, 'true'].includes(action.enabled)) delete player.advisorAuto;
+      else if (autoSince(world, nation) === null) player.advisorAuto = { nationId: nation.id, since: ctx.now };
+    },
   },
 
   advance(world, ctx) {
     for (const nation of Object.values(world.nations)) {
-      if (nation.owner) refreshNation(world, nation, ctx.now);
+      if (!nation.owner) continue;
+      refreshNation(world, nation, ctx.now);
+      for (const war of world.wars ?? []) actAlone(world, nation, war, ctx);
     }
+  },
+
+  view(world, nation) {
+    return nation?.owner ? { auto: autoSince(world, nation) !== null } : null;
+  },
+
+  release(world, nation) {
+    delete world.players[nation.owner]?.advisorAuto;
   },
 
   // Runs after every sign-in and decision, so new wars and changed orders are advised on at once.

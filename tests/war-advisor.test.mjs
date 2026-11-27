@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { aiPeaceResponse, SUPPORT_ACTIONS } from '../src/diplomacy.mjs';
-import { ADVISOR, adviseWar, refreshAdvice } from '../src/features/war-advisor.mjs';
+import warAdvisor, { ADVISOR, adviseWar, refreshAdvice, viewWarAdvice } from '../src/features/war-advisor.mjs';
 import { advanceWorld, makeWorld, markPresent, mutate, viewWorld } from '../src/world.mjs';
 
 const hour = 3_600_000;
@@ -369,4 +369,89 @@ test('the world tick keeps advice current without a visit', () => {
   delete war.advice;
   advanceWorld(world, start + 60_000);
   assert.ok(war.advice[US].items.length);
+});
+
+// Idle mode, driven through the feature's own hooks.
+function idle() {
+  const setup = fixture();
+  const { world, war, nation } = setup;
+  nation.spyPoints = 20;
+  war.support.home = 40;
+  const ctx = at => ({ now: at, virtualNow: at, emit() {} });
+  const tick = at => warAdvisor.advance(world, ctx(at));
+  const toggle = (enabled, at) => warAdvisor.actions.advisorAuto(world, nation, { enabled }, ctx(at));
+  const log = () => war.advice.home.log.map(entry => [entry.kind, entry.result, Boolean(entry.auto)]);
+  tick(now);
+  return { ...setup, tick, toggle, log };
+}
+const after = ADVISOR.autoAfter;
+
+test('the advisor does nothing on its own unless the player allows it', () => {
+  const { world, nation, war, tick, log } = idle();
+  assert.deepEqual(warAdvisor.view(world, nation), { auto: false });
+  tick(now + 5 * after);
+  assert.deepEqual(log(), []);
+  assert.equal(nation.spyPoints, 20);
+  assert.ok(viewWarAdvice(world, war, nation).items.every(item => !item.autoAt));
+});
+
+test('once allowed, steps unanswered for four hours are accepted and logged as automatic', () => {
+  const { world, nation, war, tick, toggle, log } = idle();
+  toggle('true', now + after);
+  assert.deepEqual(warAdvisor.view(world, nation), { auto: true });
+  assert.ok(viewWarAdvice(world, war, nation).items.every(item => item.autoAt === now + 2 * after));
+  // The wait before the setting was switched on does not count.
+  tick(now + 2 * after - 1);
+  assert.deepEqual(log(), []);
+  tick(now + 2 * after);
+  assert.deepEqual(log().sort(), [['pressure', 'accepted', true], ['rally', 'accepted', true]]);
+  assert.equal(nation.spyPoints, 12);
+  assert.ok(nation.influence < 50);
+  assert.ok(war.supportActions.home);
+});
+
+test('peace and joining a war are never decided by the advisor', () => {
+  const { world, war, nation, tick, toggle, log } = idle();
+  Object.assign(war, { peaceOfferedBy: 'enemy', progress: 0, defenseProgress: .45 });
+  war.peaceTerms = { side: 'defenders', count: 2 };
+  nation.spyPoints = 0;
+  war.support.home = 80;
+  toggle(true, now);
+  tick(now + 1);
+  tick(now + 10 * after);
+  assert.equal(war.status, 'active');
+  assert.deepEqual(log(), []);
+  assert.deepEqual(war.advice.home.items.map(item => item.kind), ['accept-peace']);
+  assert.equal(viewWarAdvice(world, war, nation).items[0].autoAt, undefined);
+
+  Object.assign(war, { attacker: 'friend', attackers: ['friend'], peaceOfferedBy: undefined, advice: undefined,
+    allyCalls: { home: { from: 'friend', side: 'attackers', status: 'considering' } } });
+  ally(world, 'friend');
+  tick(now + 11 * after);
+  tick(now + 20 * after);
+  assert.deepEqual(war.advice.home.items.map(item => item.kind), ['aid']);
+  assert.deepEqual(war.attackers, ['friend']);
+  assert.equal(war.allyCalls.home.status, 'considering');
+});
+
+test('switching the setting off, or leaving office, stops the advisor', () => {
+  const { world, nation, tick, toggle, log } = idle();
+  toggle(true, now);
+  toggle('false', now + 1);
+  tick(now + 2 * after);
+  assert.deepEqual(log(), []);
+  toggle(true, now);
+  warAdvisor.release(world, nation);
+  assert.deepEqual(warAdvisor.view(world, nation), { auto: false });
+});
+
+test('the world tick acts for an absent player who allowed it', () => {
+  const { world, war, act, view } = campaign();
+  act('advisorAuto', start, { enabled: 'true' });
+  assert.equal(viewWorld(world, player).features.warAdvisor.auto, true);
+  assert.ok(view().items.some(item => item.autoAt === start + ADVISOR.autoAfter));
+  world.players[player.id].advisorAuto.since -= ADVISOR.autoAfter;
+  for (const item of war.advice[US].items) item.createdAt -= ADVISOR.autoAfter;
+  advanceWorld(world, start + 60_000);
+  assert.ok(view().log.some(entry => entry.auto && entry.result === 'accepted'));
 });

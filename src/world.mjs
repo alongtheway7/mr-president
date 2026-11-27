@@ -400,7 +400,7 @@ function viewWar(world, war, nation) {
   };
   return {
     ...visible, ...coalitionAidView(world, war, own), advantage, frontMovement,
-    advice: viewWarAdvice(war, nation),
+    advice: viewWarAdvice(world, war, nation),
     warSince: viewWarSince(world, war, nation),
     // For each of the two leaders' countries, the order in which the other side takes its sectors.
     sectorOrder: war.status === 'ended' ? undefined : {
