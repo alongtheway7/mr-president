@@ -18,6 +18,7 @@ The production Worker uses a single SQLite Durable Object for the world. A one-m
 
 | Setting | Purpose |
 | --- | --- |
+| `ADMIN_EMAIL` | Worker secret for the administrator's Google account email (`wrangler secret put ADMIN_EMAIL`). |
 | `SESSION_SECRET` | Random private signing key. Keep it stable across deployments. |
 | `GOOGLE_CLIENT_ID` | Google web client ID with the exact production origin registered under Authorized JavaScript origins. Google issues ID tokens without a client secret in this flow. |
 | `GMAIL_WAR_RELAY_URL` | Optional Apps Script web app URL for sending in-game declarations from the owner's Gmail account. |
@@ -31,3 +32,7 @@ For Gmail delivery, deploy `scripts/mr-president-war-mail.gs` as an Apps Script 
 ## History and simulation
 
 The atlas has 20 dated references for starts before 2020. Years between references use the latest preceding map. New starts from 2020 onward use the 205-region modern atlas. Saved worlds keep their chosen map. The briefing shows sourced starting institutions, governing affiliations, population, religion and technology observations when available. Run `npm run history:audit` to measure coverage for every selectable start year. See [historical map sources](docs/history-sources.md) and [country profile sources](docs/institutions-sources.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Historical map and dataset attributions remain under their respective upstream licenses in `public/data/`.

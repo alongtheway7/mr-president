@@ -3,6 +3,10 @@ node_modules/
 .dev.vars*
 .env*
 !.env.example
+local.properties
+*.pem
+*.key
+*.keystore
 public/app.js
 public/app.js.map
 src/map-catalog.generated.mjs

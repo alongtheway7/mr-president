@@ -31,3 +31,28 @@ This folder is ready to open in Google Antigravity in Local mode. Mr. President 
 - `src/programs.mjs` defines the research branches, repeatable national programs and national doctrines. Their rules run in `src/domestic.mjs`.
 - `src/client.mjs`, `public/index.html`, and `public/style.css` own the browser interface.
 - `src/profiles.mjs` and the historical data modules provide dated starting conditions. Keep measured records distinct from game estimates.
+
+
+<!-- BEGIN privacy-rules (shared across all projects; keep identical everywhere) -->
+## Privacy and secrets: keep personal info out of GitHub
+
+These rules apply to every AI agent working in this repo (Claude, Antigravity, Grok, or any other), in every repo, public or private. They override convenience. If a task seems to require breaking one, stop and ask.
+
+**Never put any of the following in a file that could be committed, in a commit message, branch or tag name, PR/issue text, code comment, test fixture, log, screenshot, or generated doc (README, plan.md, notes):**
+
+- The owner's real name, email address, phone number, or home/mailing address, or any other personally identifying detail. Use the GitHub handle or "the maintainer" instead.
+- Passwords, API keys, tokens, OAuth client secrets, private keys, session cookies, `.env` / `.dev.vars` / `local.properties` contents, or any login or account credentials.
+- Account-identifying infrastructure details: Cloudflare/AWS/Supabase account IDs, database or project IDs, `*.workers.dev` / personal-subdomain deploy URLs, and similar. Use `<placeholders>`.
+- Local machine details: absolute paths containing the OS username (e.g. `C:\Users\<name>\...`), hostnames, IP addresses.
+
+**How to work instead**
+
+1. Real values live only in git-ignored files or platform secret stores (Worker secrets, GitHub Actions Secrets). Commit a `*.example` file with placeholders, and make sure the real file is in `.gitignore` *before* it is created.
+2. Every repo must ignore at least: `.env*`, `.dev.vars*`, `local.properties`, `*.pem`, `*.key`, `*.keystore`, `.wrangler/`, `node_modules/`, and any real config copied from a `*.example`.
+3. Git identity must be the GitHub noreply address and handle. Never run `git config` with a real name or email, never commit with `--author` set to one, and never use a real name in `LICENSE`, `package.json` `author`, or similar metadata. Use the handle.
+4. Before every commit and push, review `git diff --staged` (and `git status` for untracked files that would be added) for the items above. Do not use `git add -A` blindly; add the files you mean to.
+5. Never paste secrets into chat or ask the user to. Ask the user to put them in an ignored file or secret store, or use the harness's secret-request tool.
+6. Do not send the owner's personal details to external services (URLs, headers, payloads, search queries).
+7. If something sensitive was already committed, tell the user immediately. Removing it from the latest commit is not enough because it stays in history. The secret must be rotated, and history rewriting or a fresh repo should be discussed with the user. Never force-push without explicit approval.
+8. Making a repo public, or pushing to a new remote, needs explicit user confirmation, and a full scan of the working tree and history first.
+<!-- END privacy-rules -->
