@@ -3,6 +3,8 @@ node_modules/
 .dev.vars*
 .env*
 !.env.example
+wrangler.jsonc
+!wrangler.jsonc.example
 local.properties
 *.pem
 *.key

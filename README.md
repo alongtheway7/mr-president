@@ -14,7 +14,7 @@ In Google Antigravity, choose **New Project → Add Folder**, select the existin
 
 ## Cloudflare
 
-The production Worker uses a single SQLite Durable Object for the world. A one-minute Cloudflare Cron Trigger settles offline progress, country leases, and ongoing wars. Deploy with `npm run deploy`. Configure these values on the production Worker:
+The production Worker uses a single SQLite Durable Object for the world. A one-minute Cloudflare Cron Trigger settles offline progress, country leases, and ongoing wars. Copy `wrangler.jsonc.example` to `wrangler.jsonc`, set your `GAME_ORIGIN` and `GOOGLE_CLIENT_ID`, and deploy with `npm run deploy`. Configure these values on the production Worker:
 
 | Setting | Purpose |
 | --- | --- |
