@@ -43,6 +43,15 @@ if (years.includes(',')) {
     last = event.at;
   }
   const people = list => list.reduce((sum, n) => sum + (n.population || 0), 0);
+  const currents = () => {
+    const alive = nations.filter(n => n.life?.faith);
+    const tops = {};
+    for (const n of alive) tops[n.life.faith.top] = (tops[n.life.faith.top] ?? 0) + 1;
+    const plagues = (world.plagues ?? []);
+    const pride = alive.map(n => n.life.pride.level).sort((a, b) => a - b);
+    return { faiths: tops, conversions: events.filter(event => event.type === 'conversion').length, plagues: plagues.map(plague => `${plague.name}: ${plague.reached} countries, ${(plague.dead / 1e6).toFixed(1)}M dead, ${plague.over ? 'over' : 'raging'}`),
+      pride: [10, 50, 90].map(p => Math.round(pride[Math.floor(pride.length * p / 100)])), movements: events.filter(event => event.type === 'movement').length };
+  };
   const per = count => Math.round((count ?? 0) / Number(days) * 10) / 10;
   const notable = events.filter(event => event.level !== 'murmur');
   console.log(JSON.stringify({
@@ -51,6 +60,7 @@ if (years.includes(',')) {
     newLeaders: nations.filter(n => before.get(n.id).leader !== n.leader).length, newGovernments: nations.filter(n => before.get(n.id).government !== n.government).length,
     of: nations.length, mood: mood.map(Math.round), moodNow: [10, 50, 90].map(p => Math.round(nations.map(n => n.happiness).sort((a, b) => a - b)[Math.floor(nations.length * p / 100)])),
     mostWars, mostOccupied: mostHeld, peopleChange: `${((people(nations) / [...before.values()].reduce((s, n) => s + (n.population || 0), 0) - 1) * 100).toFixed(1)}%`,
+    ...currents(),
     tickMs: Math.round(spent / ticks), slowestMs: Math.round(slowest), savedKB: Math.round(JSON.stringify(world).length / 1024),
     viewKB: Math.round(JSON.stringify(viewWorld(world, null)).length / 1024), types: Object.fromEntries(Object.entries(types).sort((a, b) => b[1] - a[1])),
   }));

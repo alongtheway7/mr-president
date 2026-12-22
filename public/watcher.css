@@ -274,6 +274,22 @@ summary { min-height: 32px; cursor: pointer; font-weight: 650; }
 .waiting i:nth-child(3) { width: 58%; }
 @keyframes waiting { to { opacity: .45; } }
 
+.current p { display: flex; gap: 10px; }
+.current .i { color: var(--tint); }
+.faith-bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.faiths { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.faiths li { display: flex; align-items: center; gap: 7px; color: var(--mist); }
+.faiths i { width: 9px; height: 9px; border-radius: 3px; }
+.faiths b { color: var(--moon); font-weight: 650; }
+.pride header strong { color: var(--proud); }
+.bar.rainbow { height: 8px; border-radius: 4px; overflow: hidden; }
+.bar.rainbow i { background: linear-gradient(90deg, var(--rainbow)); background-size: 100cqw 100%; border-radius: 4px; }
+.bar.rainbow { container-type: inline-size; }
+.ritual { display: grid; gap: 4px; }
+.ritual .bar i { background: var(--light); }
+.ritual .actions { margin-top: 8px !important; }
+.sheet .button.primary { width: 100%; min-height: 52px; }
+
 /* A god */
 .god-head { display: flex; align-items: center; gap: 16px; }
 .god-head > div { flex: 1; min-width: 0; }

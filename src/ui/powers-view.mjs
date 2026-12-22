@@ -66,6 +66,16 @@ export function powerList(own, fields = {}, only = () => true) {
   }).join('');
 }
 
+function ritualCard(own) {
+  const { ritual } = own;
+  if (!ritual) return '';
+  const share = Math.round(ritual.paid / ritual.cost * 100);
+  return `<section class="ritual"><h3>A ritual</h3><p><strong>${html(ritual.title)}</strong></p>
+    <span class="bar" role="img" aria-label="${share}% complete"><i style="width:${share}%"></i></span>
+    <p class="quiet-text">${ritual.paid} of ${ritual.cost} given.${ritual.torn ? ' Someone has torn at it.' : ''}</p>
+    <div class="actions">${button(`Give ${Math.min(own.influence, Math.ceil(ritual.cost - ritual.paid))}`, 'ritual-give', {}, '', own.influence < 1)}<button type="button" class="text-button" data-cmd="ritual-abandon">Let it go</button></div></section>`;
+}
+
 function pantheon(own) {
   if (!own.rivals.length) return '';
   const offer = own.offer && own.rivals.find(rival => rival.id === own.offer.from);
@@ -89,7 +99,7 @@ export function renderPowers() {
   }
   if (app.casting) return renderSheet(own);
   const free = own.slots - own.favourites.length;
-  return `${character(own)}
+  return `${character(own)}${ritualCard(own)}
     <section><h3>Favourites</h3>${own.favourites.length ? `<ul class="rows">${own.favourites.map(favouriteRow).join('')}</ul>` : ''}
       ${free ? `<p class="quiet-text">${own.favourites.length ? 'You may choose one more.' : 'Choose a nation to raise.'} Open a country and make it yours. Powers cost less there, and its rise feeds you.</p>` : ''}</section>
     <section class="power-lists">${powerList(own)}</section>
@@ -127,6 +137,9 @@ export async function loadQuote(onReady) {
 
 const choice = (cmd, items, chosen) => `<div class="choice" role="radiogroup">${items.map(([id, name]) => `<button type="button" role="radio" aria-checked="${String(id) === String(chosen)}" data-cmd="${cmd}" data-id="${html(id)}">${html(name)}</button>`).join('')}</div>`;
 
+const TITLES = { prophet: 'Which faith', regime: 'Toward what' };
+const longChoice = (casting, options) => `<label class="field"><span>${TITLES[casting.power] ?? 'Which'}</span><select data-cast="option"><option value="">Choose</option>${options.map(([id, name]) => `<option value="${html(id)}"${id === casting.option ? ' selected' : ''}>${html(id === 'newfaith' && app.state.world.newFaith ? app.state.world.newFaith.replace(/^./, letter => letter.toUpperCase()) : name)}</option>`).join('')}</select></label>`;
+
 function targets(casting, power) {
   if (power.target === 'war') {
     const wars = (app.state.world.wars ?? []).filter(war => war.status !== 'ended');
@@ -160,14 +173,15 @@ function renderSheet(own) {
   return `<section class="sheet"><header><h2>${power.name}</h2><button type="button" class="icon-button" data-cmd="cast-close" aria-label="Put it away">${icon('close')}</button></header>
     <p>${html(power.about)}</p>
     ${targets(casting, power)}
-    ${options && (power.target !== 'war' || war) ? choice('cast-option', options, casting.option) : ''}
+    ${options && (power.target !== 'war' || war) ? options.length > 4 ? longChoice(casting, options) : choice('cast-option', options, casting.option) : ''}
     ${complete ? choice('cast-boost', BOOSTS.map((_, index) => [index, ['A touch', 'A push', 'All you have'][index]]), casting.boost ?? 0) : ''}
     ${shown && terms.cost ? `<div class="verdict">${verdict(terms)}</div>
       <dl class="price">${terms.factors.map(factor => `<div><dt>${html(factor.label)}</dt><dd>×${factor.value}</dd></div>`).join('')}<div class="total"><dt>Price</dt><dd>${terms.cost} Influence</dd></div></dl>
       ${power.risk ? `<p class="quiet-text"><strong>If it goes wrong:</strong> ${html(power.risk)}</p>` : ''}` : ''}
-    ${shown && terms.blocked ? `<p class="danger-text">${html(terms.blocked)}</p>` : ''}
+    ${shown && terms.blocked ? `<p class="${terms.short ? 'quiet-text' : 'danger-text'}">${html(terms.short ? `You have ${own.influence}. ${own.ritual ? 'Finish your ritual before you start another.' : 'You can begin a ritual with that, and give the rest over the coming days.'}` : terms.blocked)}</p>` : ''}
     ${casting.error ? `<p class="danger-text">${html(casting.error)}</p>` : ''}
     ${complete && !shown && !casting.error ? '<div class="waiting" aria-label="Weighing it up"><i></i><i></i></div>' : ''}
+    ${shown && terms.short && !own.ritual && own.influence >= 1 ? '<button type="button" class="button primary" data-cmd="ritual">Begin a ritual</button>' : ''}
     <button type="button" class="cast" data-cast-button${shown && !terms.blocked && !casting.sending ? '' : ' disabled'}><i></i><span>${shown && terms.cost ? `Hold to spend ${terms.cost}` : 'Hold to cast'}</span></button>
-    <p class="quiet-text">You have ${own.influence}.</p></section>`;
+    ${shown && terms.short ? '' : `<p class="quiet-text">You have ${own.influence}.</p>`}</section>`;
 }

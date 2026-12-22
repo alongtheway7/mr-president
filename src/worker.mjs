@@ -541,6 +541,8 @@ export class WorldRoom extends DurableObject {
     try {
       WATCHER_ACTIONS[action.type](next, action, now, (kind, message, details) => emit(next, kind, message, now, details));
     } catch (error) {
+      // A finished ritual that no longer makes sense has already been paid back.
+      if (error.settled) this.save(next, [], false, null, true);
       throw new ActionError(error.message || 'That could not be done.');
     }
     this.save(next, [], false, null, true);

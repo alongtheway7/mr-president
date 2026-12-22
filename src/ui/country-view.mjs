@@ -3,7 +3,7 @@ import { CONDITIONS } from '../pulse.mjs';
 import { TRAITS } from '../leaders.mjs';
 import { follows } from './follow.mjs';
 import { conditionTint, icon, tintFor } from './icons.mjs';
-import { app, html, request, shortDate, gameDate, units, warsFor, coalitionName } from './store.mjs';
+import { app, colors, html, request, shortDate, gameDate, units, warsFor, coalitionName } from './store.mjs';
 import { eventRow, nationChip } from './world-view.mjs';
 import { countryRecords } from './desk-domestic.mjs';
 import { favouriteRow, powerList, watcher } from './powers-view.mjs';
@@ -54,9 +54,21 @@ function trend({ key, name, show, of }, values) {
   return `<div class="trend-cell ${direction}"><dt>${name}</dt><dd><strong>${show(now)}</strong><span class="visually-hidden">, ${direction} over six months</span></dd>${sparkline(values, of)}</div>`;
 }
 
+// Faith, Pride, sickness and movements, as they are now.
+function currents(facts) {
+  if (!facts) return '';
+  const { faiths, rising, estimated, pride, awakening, gayest, ill, movement } = facts;
+  return `${ill.map(item => `<section class="current" style="--tint:${conditionTint('plague')}"><p>${icon('plague')}<span><strong>${html(item.name.replace(/^./, letter => letter.toUpperCase()))}</strong>: ${item.now} in every hundred are ill.${item.shut ? ' The borders are closed.' : ''}</span></p></section>`).join('')}
+    ${movement ? `<section class="current" style="--tint:${conditionTint('revolt')}"><p>${icon('law')}<span>${['An idea is spreading', 'A movement is growing', 'It is coming to a head'][movement.stage - 1]}: <strong>${html(movement.to)}</strong>.</span></p></section>` : ''}
+    ${faiths.length ? `<section><h3>What people believe</h3><div class="faith-bar" role="img" aria-label="${faiths.map(item => `${html(item.name)} ${item.share}%`).join(', ')}">${faiths.map(item => `<i style="flex:${Math.max(1, item.share)};background:${colors[item.id]}"></i>`).join('')}</div>
+      <ul class="faiths">${faiths.filter(item => item.share >= 1).map(item => `<li><i style="background:${colors[item.id]}"></i>${html(item.name.replace(/^./, letter => letter.toUpperCase()))} <b>${item.share}%</b></li>`).join('')}</ul>
+      ${rising ? `<p class="quiet-text">${html(rising.replace(/^./, letter => letter.toUpperCase()))} is spreading here.</p>` : ''}${estimated ? '<p class="quiet-text">The starting shares are an estimate. No record survives for that year.</p>' : ''}</section>` : ''}
+    ${pride === null ? '' : `<section class="pride"><header><h3>Pride</h3><strong>${gayest ? 'Gayest Nation on Earth' : pride >= 82 ? 'Spectacular' : pride >= 60 ? 'Proud' : pride >= 38 ? 'Open' : pride >= 18 ? 'Quiet' : 'Hidden'}</strong></header><span class="bar rainbow" role="img" aria-label="${pride} out of 100"><i style="width:${Math.max(3, pride)}%"></i></span>${awakening ? '<p class="quiet-text">Something wonderful is under way.</p>' : ''}</section>`}`;
+}
+
 const MARKS = {
   drought: 'Drought', hunger: 'Hunger', unrest: 'Unrest', clash: 'Border trouble', scandal: 'Scandal', ill: 'The leader is ill', sickness: 'Sickness', disaster: 'After the disaster',
-  boom: 'Boom years', slump: 'Slump', faith: 'New faith stirring', resource: 'New riches', ousted: 'Exiles plotting', refugees: 'Refugees arriving',
+  boom: 'Boom years', slump: 'Slump', faith: 'New faith stirring', resource: 'New riches', ousted: 'Exiles plotting', refugees: 'Refugees arriving', vacant: 'A chair to fill', martyr: 'A martyr’s cause', newfaith: 'A new majority', reaction: 'The old guard waits',
 };
 const MARK_TINT = { sickness: 'plague', unrest: 'revolt', clash: 'war', hunger: 'revolt', boom: 'thriving', resource: 'thriving', faith: 'faith' };
 
@@ -104,6 +116,7 @@ export function renderCountry() {
       <button type="button" class="button" data-cmd="watch-battle" data-id="${html(war.id)}">Watch the front</button></section>`).join('')}
     ${divine(nation, details?.divine)}
     ${details ? `<section><h3 class="visually-hidden">Over the last six months</h3><dl class="trends">${TRENDS.map(item => trend(item, details.trends[item.key])).join('')}</dl></section>
+      ${currents(details.currents)}
       ${details.marks.length ? `<section><h3>Still felt</h3><ul class="marks">${details.marks.map(mark => `<li style="--tint:${conditionTint(MARK_TINT[mark.tag])}"><strong>${MARKS[mark.tag] ?? html(mark.tag)}</strong><span>${html(mark.message)}</span></li>`).join('')}</ul></section>` : ''}
       ${details.prospects.length ? `<section><h3>What may come next</h3><ul class="prospects">${details.prospects.map(item => `<li style="--tint:${tintFor(item.kind, item.id)}"><span>${html(item.label)}</span><i style="width:${Math.max(4, item.share)}%"></i><b>${item.share}%</b></li>`).join('')}</ul></section>` : ''}
       ${details.friends.length || details.foes.length ? `<section class="ties">${details.friends.length ? `<h3>Friends</h3><div class="chips">${names(details.friends)}</div>` : ''}${details.foes.length ? `<h3>Enemies</h3><div class="chips">${names(details.foes)}</div>` : ''}</section>` : ''}

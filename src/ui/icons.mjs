@@ -11,6 +11,8 @@ export const ICONS = {
   occupied: '<path d="M6 21V4M6 5h11l-2.500 3.500L17 12H6M3.500 21h5"/>',
   uneasy: '<path d="M3 13c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M12 4v3M12 18v2.500"/>',
   thriving: '<path d="M12 21V11M12 12c0-4.500 3-7 8-7 0 4.700-3 7-8 7zM12 16c0-3.500-2.500-5.500-7-5.500 0 3.700 2.500 5.500 7 5.500z"/>',
+  proud: '<path d="M3 19a9 9 0 0 1 18 0M6.500 19a5.500 5.500 0 0 1 11 0M10 19a2 2 0 0 1 4 0"/>',
+  death: `<path d="M6 11.500a6 6 0 0 1 12 0c0 2.200-1 3.600-2.500 4.500v3h-7v-3C7 15.100 6 13.700 6 11.500zM11 19v-1.500M13.500 19v-1.500"/>${dot(9.700, 11.800, 1.300)}${dot(14.300, 11.800, 1.300)}`,
   calm: '<circle cx="12" cy="12" r="7.500"/><path d="M8.500 13.500c2 1.700 5 1.700 7 0"/>',
   // Events
   vote: '<path d="M4 12h16v8H4zM8.500 12V4h7v8M8 16h8"/>',
@@ -57,6 +59,7 @@ const KINDS = {
   world: 'world', announcement: 'world', season: 'world', divine: 'hand',
 };
 const TYPES = {
+  'pride-spreads': 'pride', gayest: 'pride', pushback: 'revolt', plague: 'plague', movement: 'law', heirs: 'crown', 'calm-succession': 'crown', 'power-struggle': 'crown', 'snap-election': 'vote', 'martyr-rises': 'faith',
   storm: 'storm', 'great-storm': 'storm', flood: 'storm', drought: 'faith', pride: 'pride', protest: 'revolt', crackdown: 'revolt', uprising: 'revolt', 'bread-riot': 'revolt',
   rebuilt: 'build', 'leader-ill': 'person', 'leader-dies': 'person', 'leader-recovers': 'person', boom: 'thriving', wildfire: 'revolt', pandemic: 'plague', depression: 'market', world_war: 'war',
 };
@@ -66,8 +69,9 @@ const TINTS = {
 };
 export const iconFor = (kind, type) => TYPES[type] ?? KINDS[kind] ?? 'world';
 // Bad news about money is not shown in the colour of thriving.
+const GAY = new Set(['pride', 'pride-spreads', 'gayest', 'proud', 'rainbow']);
 const SOUR = new Set(['layoffs', 'crash', 'bank-run', 'strike', 'panic']);
-export const tintFor = (kind, type) => SOUR.has(type) ? color.alert : TINTS[kind] ?? color.mist;
+export const tintFor = (kind, type) => GAY.has(type) ? color.proud : SOUR.has(type) ? color.alert : TINTS[kind] ?? color.mist;
 export const conditionTint = id => color[id] ?? color.mist;
 
 export const icon = (name, extra = '') => `<svg class="i${extra ? ` ${extra}` : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ICONS.world}</svg>`;

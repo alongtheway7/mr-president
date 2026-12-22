@@ -98,6 +98,9 @@ test('every event can happen and tells a complete sentence', () => {
       if (['bank-run', 'relief-failure'].includes(entry.id)) nation.life.prosperity = 20;
       if (['festival', 'contentment'].includes(entry.id)) nation.happiness = 80;
       if (['purge', 'crackdown'].includes(entry.id)) nation.democratic = false;
+      if (entry.id === 'heirs') Object.assign(nation, { government: 'Hereditary monarchy', democratic: false });
+      if (entry.id === 'snap-election') Object.assign(nation, { democratic: true, nextElectionAt: t + 1e9 });
+      if (entry.id === 'counter-revolution') nation.life.former = nation.government === 'Theocracy' ? 'Military rule' : 'Theocracy';
       if (['liberation', 'resistance'].includes(entry.id) && next) nation.occupiedBy = next.id;
       if (entry.id === 'land-returned' && next) nation.territoryHoldings = [next.id, null, null, null];
       if (['ultimatum', 'border-talks'].includes(entry.id) && next) {

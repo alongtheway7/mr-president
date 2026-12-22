@@ -14,6 +14,10 @@
 //       tag(tag, days, nation), neighbour(test), atWar(nation), replace(options), relate(status), calm() }
 import { setBoost } from './boosts.mjs';
 import { GAME_DAY } from './events.mjs';
+import { beginWave, faithName, likelyFaith, STATE_NAMES } from './currents/faith.mjs';
+import { beginPlague, plaguesNow } from './currents/health.mjs';
+import { beginPride } from './currents/pride.mjs';
+import { beginMovement, SYSTEMS } from './currents/systems.mjs';
 import { pick } from './seeded.mjs';
 
 const low = (value, line) => Math.max(0, line - value) / 10;
@@ -30,6 +34,8 @@ const timed = (c, id, label, values, days, nation = c.n) => setBoost(nation, `ev
 const free = c => !c.n.occupiedBy;
 const authoritarian = c => !c.n.democratic;
 const lines = (...options) => c => pick(options, c.next())(c);
+
+const headed = text => text[0].toUpperCase() + text.slice(1);
 
 const murmur = (id, kind, weight, text, extra = {}) => ({ id, kind, level: 'murmur', weight, run: text, ...extra });
 
@@ -71,7 +77,7 @@ export const LIVING_EVENTS = [
       if (c.n.beliefs) c.n.beliefs.liberty = Math.min(100, c.n.beliefs.liberty + 4);
       return `${c.n.leader} meets the protesters of ${c.n.name} and grants most of their demands.`;
     } },
-  { id: 'uprising', kind: 'revolution', level: 'headline', from: 'unrest', marks: [['ousted', 120]], weight: c => free(c) ? low(c.s, 32) * 2.2 : 0,
+  { id: 'uprising', kind: 'revolution', level: 'headline', from: 'unrest', marks: [['ousted', 120], ['reaction', 260]], weight: c => free(c) ? low(c.s, 32) * 2.2 : 0,
     run(c) {
       const { leader } = c.n;
       const next = c.replace({ revolution: true });
@@ -79,7 +85,7 @@ export const LIVING_EVENTS = [
       c.regime(.55);
       return `The uprising in ${c.n.name} wins. ${leader} flees and ${next} takes power.`;
     } },
-  { id: 'coup', kind: 'revolution', level: 'headline', marks: [['ousted', 120], ['unrest', 40]],
+  { id: 'coup', kind: 'revolution', level: 'headline', marks: [['ousted', 120], ['unrest', 40], ['reaction', 260]],
     weight: c => free(c) ? low(c.s, 30) * 1.4 + (c.trait('paranoid') ? low(c.s, 40) : 0) : 0,
     run(c) {
       const { leader } = c.n;
@@ -99,7 +105,7 @@ export const LIVING_EVENTS = [
       c.why ??= `${c.n.leader} trusts no one.`;
       return `${c.n.leader} purges the generals of ${c.n.name}.`;
     } },
-  { id: 'assassination', kind: 'government', level: 'headline', marks: [['unrest', 60], ['clash', 60]],
+  { id: 'assassination', kind: 'government', level: 'headline', marks: [['unrest', 60], ['clash', 60], ['vacant', 70]],
     weight: c => free(c) ? .05 + low(c.s, 40) * .35 + (c.mark('ousted') ? .5 : 0) : 0,
     run(c) {
       const { leader } = c.n;
@@ -113,16 +119,36 @@ export const LIVING_EVENTS = [
       c.shift({ stability: -4 });
       return pick([`${c.n.leader} of ${c.n.name} has not been seen in public for days.`, `Doctors are called to ${c.n.leader} in ${c.city}.`], c.next());
     } },
-  { id: 'leader-dies', kind: 'government', level: 'headline', from: 'ill', weight: c => c.trait('frail') ? 1.6 : .7,
+  { id: 'leader-dies', kind: 'government', level: 'headline', from: 'ill', marks: [['vacant', 70]], weight: c => c.trait('frail') ? 1.6 : .7,
     run(c) {
       const { leader } = c.n;
       const loved = c.trait('beloved');
       const next = c.replace({ keepParty: true });
       c.shift({ stability: loved ? -4 : -8, happiness: loved ? -6 : 0 });
+      if (loved) c.tag('martyr', 200);
       return `${leader} of ${c.n.name} has died. ${next} inherits ${c.s < 40 ? 'a troubled country' : 'the office'}.`;
     } },
   { id: 'leader-recovers', kind: 'government', level: 'story', from: 'ill', weight: () => 1.1,
     run(c) { c.shift({ approval: 9, stability: 4 }); return `${c.n.leader} returns to work in ${c.n.name}, to general relief.`; } },
+  // Succession
+  { id: 'calm-succession', kind: 'government', level: 'story', from: 'vacant', weight: c => c.s > 50 ? 1.6 : .3,
+    run(c) { c.shift({ stability: 6, approval: 8 }); return `${c.n.leader} takes the oath in ${c.n.name}, and the trains run on time.`; } },
+  { id: 'snap-election', kind: 'government', level: 'story', from: 'vacant', weight: c => c.n.democratic && c.n.nextElectionAt ? 1.5 : 0,
+    run(c) { c.n.nextElectionAt = c.t + 45 * GAME_DAY; c.n.candidate = true; c.shift({ stability: -3 }); return `${c.n.name} will vote within weeks. ${c.n.leader} wants a mandate of their own.`; } },
+  { id: 'power-struggle', kind: 'government', level: 'story', from: 'vacant', marks: [['unrest', 60], ['ousted', 90]], weight: c => low(c.s, 55) * 1.1 + (c.n.democratic ? 0 : .5),
+    run(c) { const { leader } = c.n; const next = c.replace({ keepParty: true }); c.shift({ stability: -11, approval: -5 }); return `${next} pushes ${leader} aside in ${c.n.name} before the funeral flowers have wilted.`; } },
+  { id: 'heirs', kind: 'revolution', level: 'headline', from: 'vacant', marks: [['unrest', 90], ['ousted', 150]], weight: c => /monarch|sultan|empire|emirate|kingdom/i.test(c.n.government) && !c.n.democratic ? 1 + low(c.s, 65) : 0,
+    run(c) { c.shift({ stability: -20, prosperity: -9, happiness: -8 }); return `Two heirs claim the throne of ${c.n.name}, and both have an army.`; } },
+  { id: 'martyr-rises', kind: 'politics', level: 'story', from: 'martyr', weight: () => .9,
+    run(c) { c.shift({ approval: 9, happiness: 3 }); if (c.n.beliefs) c.n.beliefs.nationalism = Math.min(100, c.n.beliefs.nationalism + 6); return `Portraits of the lost leader hang in every window of ${c.city}. Their cause has never been stronger.`; } },
+  { id: 'counter-revolution', kind: 'revolution', level: 'headline', from: 'reaction', marks: [['unrest', 60]], weight: c => c.n.life.former && c.n.life.former !== c.n.government ? .25 + low(c.s, 45) * .9 : 0,
+    run(c) { const next = c.replace({ revolution: true }); c.restore(); c.shift({ stability: 5, happiness: -5 }); return `The old guard strikes back in ${c.n.name}. ${next} tears up the new constitution.`; } },
+  { id: 'pamphlet', kind: 'politics', level: 'story', weight: c => free(c) && !c.n.life.movement ? low(c.s, 40) * .35 + (c.mark('martyr') ? .5 : 0) : 0,
+    run(c) {
+      const to = pick(Object.keys(SYSTEMS).filter(id => id !== c.n.government && id !== c.n.life.former), c.next());
+      c.after = event => beginMovement(c.world, c.n, to, .35 + c.next() * .25, event, c.t);
+      return `A pamphlet calling for ${SYSTEMS[to]} passes from hand to hand in ${c.city}.`;
+    } },
   { id: 'exile-returns', kind: 'politics', level: 'story', from: 'ousted', marks: [['unrest', 40]], weight: () => .7,
     run(c) { c.shift({ stability: -7 }); return `Exiles slip back into ${c.n.name} and call for the government to fall.`; } },
   { id: 'exile-plot', kind: 'diplomacy', level: 'story', from: 'ousted', weight: () => .6, other: c => c.neighbour(n => !n.owner && !n.occupiedBy && c.relation(n)?.status !== 'allied'),
@@ -242,6 +268,12 @@ export const LIVING_EVENTS = [
       if (c.mark('hunger')) c.because('hunger');
       return pick([`A fever spreads through ${c.city}.`, `The hospitals of ${c.city} are full, and nobody can name the illness.`], c.next());
     } },
+  { id: 'plague-begins', kind: 'health', level: 'headline', weight: c => c.n.population > 2e6 && plaguesNow(c.world).length < 1 && c.t - (c.world.plagues?.[0]?.began ?? -Infinity) > 420 * GAME_DAY ? .1 + low(c.p, 45) * .12 : 0,
+    run(c) {
+      const plague = beginPlague(c.world, c.n, c.t, {});
+      c.after = event => { plague.event = event.id; };
+      return `${headed(plague.name)} appears in ${c.city}. No doctor there has seen it before.`;
+    } },
   { id: 'epidemic', kind: 'health', level: 'headline', from: 'sickness', keep: true, marks: [['slump', 60]], weight: c => .5 + low(c.p, 45),
     run(c) { c.shift({ prosperity: -10, happiness: -11, stability: -5, population: -.004 }); return `Epidemic in ${c.n.name}. ${c.city} is sealed off.`; } },
   { id: 'sickness-spreads', kind: 'health', level: 'story', marks: [['sickness', 50]], weight: c => c.mark('sickness') ? 0 : 1.6, other: c => c.neighbour(n => c.mark('sickness', n)),
@@ -251,9 +283,17 @@ export const LIVING_EVENTS = [
 
   // Faith
   { id: 'prophet', kind: 'faith', level: 'story', marks: [['faith', 120]], weight: c => .22 + low(c.h, 45) * .4,
-    run(c) { return pick([`A preacher in ${c.city} says the end is near, and thousands listen.`, `A shepherd near ${c.city} claims to have spoken with God.`, `Pilgrims gather around a silent stranger in ${c.city}.`], c.next()); } },
+    run(c) {
+      if (c.n.life.faith && !c.n.life.faith.wave) { const faith = likelyFaith(c.world, c.n, c.next()); const strength = .8 + c.next() * 1.3; c.after = event => beginWave(c.world, c.n, faith, strength, event); }
+      return pick([`A preacher in ${c.city} says the end is near, and thousands listen.`, `A shepherd near ${c.city} claims to have spoken with God.`, `Pilgrims gather around a silent stranger in ${c.city}.`], c.next()); } },
   { id: 'revival', kind: 'faith', level: 'story', from: 'faith', weight: () => 1,
     run(c) { if (c.n.beliefs) c.n.beliefs.tradition = Math.min(100, c.n.beliefs.tradition + 6); c.shift({ happiness: 5, stability: 4 }); return `Temples and churches overflow as a revival sweeps ${c.n.name}.`; } },
+  { id: 'faith-adopted', kind: 'reform', level: 'story', from: 'newfaith', weight: c => .9 + (c.trait('pious') ? .8 : 0),
+    run(c) { const { top } = c.n.life.faith; c.n.religionPolicy = STATE_NAMES[top]; c.shift({ stability: 6, approval: 6 }); return top === 'none' ? `${c.n.name} takes religion out of its laws.` : `${c.n.leader} makes ${faithName(c.world, top)} the faith of the state in ${c.n.name}.`; } },
+  { id: 'faith-suppressed', kind: 'politics', level: 'story', from: 'newfaith', marks: [['unrest', 90], ['faith', 90]], weight: c => .3 + (c.trait('paranoid') ? 1 : 0) + (c.n.democratic ? 0 : .5),
+    run(c) { const { top } = c.n.life.faith; c.shift({ stability: -9, happiness: -6 }); return `${c.n.leader} outlaws ${top === 'none' ? 'unbelief' : faithName(c.world, top)} in ${c.n.name}. The prisons fill, and so do the secret meetings.`; } },
+  { id: 'faith-tolerated', kind: 'faith', level: 'story', from: 'newfaith', weight: c => .7 + (c.trait('reformer') ? .8 : 0),
+    run(c) { c.n.religionPolicy = null; c.shift({ happiness: 5, stability: 4 }); return `Old and new believers in ${c.city} agree to share the square on feast days.`; } },
   { id: 'faith-clash', kind: 'faith', level: 'story', from: 'faith', marks: [['unrest', 60]], weight: c => .5 + (c.trait('pious') ? .7 : 0),
     run(c) { c.shift({ stability: -9 }); return `The new preachers and the old faith come to blows in ${c.city}.`; } },
   { id: 'false-prophet', kind: 'faith', level: 'story', from: 'faith', weight: () => .5,
@@ -267,7 +307,7 @@ export const LIVING_EVENTS = [
   { id: 'art', kind: 'culture', level: 'story', weight: c => .15 + high(c.p, 50) * .5,
     run(c) { c.shift({ happiness: 4, prosperity: 2 }); timed(c, 'art', 'An artistic awakening', { influence: .3, happiness: 3 }, 120); return `Painters and poets crowd into ${c.city}. People are calling it a golden age.`; } },
   { id: 'pride', kind: 'culture', level: 'story', years: [1970, 2200], weight: c => (c.n.beliefs?.liberty ?? 50) >= 50 ? .4 : .06,
-    run(c) { if (c.n.beliefs) c.n.beliefs.equality = Math.min(100, c.n.beliefs.equality + 3); c.shift({ happiness: 5 }); return `${c.city} holds its biggest Pride parade yet. The floats take four hours to pass.`; } },
+    run(c) { if (c.n.beliefs) c.n.beliefs.equality = Math.min(100, c.n.beliefs.equality + 3); c.shift({ happiness: 5 }); c.after = event => beginPride(c.world, c.n, 1.2, event); return `${c.city} holds its biggest Pride parade yet. The floats take four hours to pass.`; } },
   { id: 'suffrage', kind: 'culture', level: 'story', years: [1860, 1975], weight: c => .35,
     run(c) { if (c.n.beliefs) c.n.beliefs.equality = Math.min(100, c.n.beliefs.equality + 5); c.shift({ stability: -2 }); return `Women march for the vote in ${c.city}, and the crowd joins them.`; } },
   { id: 'panic', kind: 'culture', level: 'story', weight: c => .25,

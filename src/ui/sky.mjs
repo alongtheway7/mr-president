@@ -3,7 +3,7 @@
 import { app, byId, gameDate, worldNow } from './store.mjs';
 import { color, time } from './tokens.mjs';
 
-const GLOW = { thriving: 1, calm: .72, uneasy: .5, revolt: .55, plague: .4, war: .28, occupied: .3, collapsed: .1 };
+const GLOW = { thriving: 1, proud: 1, calm: .72, uneasy: .5, revolt: .55, plague: .4, war: .28, occupied: .3, collapsed: .1 };
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let lights = [];
 let sprites = new Map();

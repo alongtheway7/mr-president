@@ -1,7 +1,8 @@
 // Running stories: events that follow from one another, wars and world crises, each with what may come next.
 //
 // world.stories = [{ id, kind, type, level, title, why, nations, events, count, startedAt, at, tag, tagFrom, tagUntil, place }]
-import { domesticTime } from './clock.mjs';
+import { domesticTime, realDomesticDeadline } from './clock.mjs';
+import { capital, countOf, plaguesNow } from './currents/health.mjs';
 import { GAME_DAY, levelRank } from './events.mjs';
 import { contested } from './watcher/pushes.mjs';
 
@@ -10,17 +11,20 @@ const SHOWN = 14;
 const EVENTS_KEPT = 12;
 // Wars and crises are told from their own state rather than from their dispatches.
 const TOLD_ELSEWHERE = new Set(['war', 'battle', 'epoch']);
+const PLAGUE_TYPES = new Set(['plague-spreads', 'plague-begins', 'quarantine', 'treatment']);
 
 // What usually follows each kind of trouble or luck.
 const NEXT = {
   drought: 'Famine, unless the rains return', hunger: 'Bread riots in the cities', unrest: 'Reform, a crackdown or an uprising',
   clash: 'Talks, or a war', scandal: 'A resignation or an inquiry', ill: 'A recovery or a funeral', sickness: 'A cure, or it spreads',
   disaster: 'Rebuilding, or anger at the relief effort', boom: 'More growth, or a crash', slump: 'Layoffs before any recovery',
-  faith: 'A revival or a clash of faiths', resource: 'New money and new scandals', ousted: 'The exiles may return', refugees: 'A welcome or a backlash',
+  faith: 'A revival or a clash of faiths', resource: 'New money and new scandals', ousted: 'The exiles may return', refugees: 'A welcome or a backlash', vacant: 'A smooth handover, or a fight for the chair',
+  martyr: 'A cause that outlives its leader', newfaith: 'The government must embrace it or fight it', reaction: 'The old guard may strike back',
 };
-const URGENT = ['hunger', 'sickness', 'unrest', 'clash', 'scandal', 'ill', 'slump', 'disaster', 'drought', 'refugees', 'ousted', 'faith', 'boom', 'resource'];
+const URGENT = ['vacant', 'reaction', 'newfaith', 'martyr', 'hunger', 'sickness', 'unrest', 'clash', 'scandal', 'ill', 'slump', 'disaster', 'drought', 'refugees', 'ousted', 'faith', 'boom', 'resource'];
 
 export function trackStory(world, event) {
+  if (PLAGUE_TYPES.has(event.type)) return;
   const rank = levelRank(event.level);
   const stories = world.stories ??= [];
   let story = event.causes?.length ? stories.find(entry => entry.events.some(id => event.causes.includes(id))) : null;
@@ -79,6 +83,19 @@ function crisisStory(world, view) {
   }];
 }
 
+function plagueStory(world, plague) {
+  const ill = Object.values(world.nations).filter(nation => nation.life?.sick?.[plague.id]?.now > .002).sort((a, b) => (b.population ?? 0) * b.life.sick[plague.id].now - (a.population ?? 0) * a.life.sick[plague.id].now);
+  if (!ill.length) return [];
+  const worst = ill[0];
+  return [{
+    id: `plague:${plague.id}`, kind: 'health', type: 'plague', level: 'headline', title: plague.reached > 1 ? `${capital(plague.name)} has reached ${plague.reached} countries.` : `${capital(plague.name)} takes hold in ${worst.name}.`,
+    why: `${worst.name} has it worst: ${Math.max(1, Math.round(worst.life.sick[plague.id].now * 100))} in every hundred are ill. ${plague.dead ? `${countOf(plague.dead)} have died.` : ''}`.trim(),
+    next: plague.cure > .5 ? 'A cure is close' : plague.reached > 12 ? 'It could reach half the world' : 'It spreads, or it burns out', progress: Math.round(plague.cure * 100), measure: 'How near a cure is',
+    nations: ill.slice(0, 8).map(nation => nation.id), at: realDomesticDeadline(world, plague.began), startedAt: realDomesticDeadline(world, plague.began), count: plague.reached, ...(plague.god === 'you' ? { hand: true } : {}),
+    score: 40 + Math.min(45, plague.reached * 3) + weightOf(world, [worst.id]),
+  }];
+}
+
 // The stories worth showing first. The browser moves followed ones up.
 export function viewStories(world, crisisView) {
   if (!world.living) return [];
@@ -89,11 +106,13 @@ export function viewStories(world, crisisView) {
       id: story.id, ...(story.hand ? { hand: true } : {}), kind: story.kind, type: story.type, level: story.level, title: story.title, why: story.why, nations: story.nations, place: story.place ?? null,
       next: story.tag ? NEXT[story.tag] : null, at: story.at, startedAt: story.startedAt, count: story.count, tag: story.tag,
       progress: story.tag ? Math.min(100, Math.round(age / ((story.tagUntil - story.tagFrom) / GAME_DAY) * 100)) : null, measure: 'How long this has been building',
-      score: levelRank(story.level) * 24 + Math.min(story.count, 6) * 9 + 26 * Math.exp(-age / 14) + weightOf(world, story.nations.slice(0, 2)),
+      score: levelRank(story.level) * 24 + Math.min(story.count, 6) * 9 + 26 * Math.exp(-age / 14) + weightOf(world, story.nations.slice(0, 2)) -
+        // News that leads nowhere makes way for stories that do.
+        (story.tag || story.count > 1 ? 0 : 22),
     };
   });
   const wars = world.wars.filter(war => war.status !== 'ended').map(war => warStory(world, war));
-  return [...wars, ...crisisStory(world, crisisView ?? {}), ...chains].sort((a, b) => b.score - a.score).slice(0, SHOWN)
+  return [...wars, ...plaguesNow(world).flatMap(plague => plagueStory(world, plague)), ...crisisStory(world, crisisView ?? {}), ...chains].sort((a, b) => b.score - a.score).slice(0, SHOWN)
     .map(({ score, ...story }) => ({ ...story, score: Math.round(score / 5) * 5 }));
 }
 
@@ -109,5 +128,6 @@ export const PROSPECTS = {
   famine: 'Famine', 'poor-harvest': 'A failed harvest', 'rains-return': 'The rains return', 'bread-riot': 'Bread riots', outbreak: 'An outbreak', epidemic: 'An epidemic',
   'sickness-spreads': 'Sickness from next door', cure: 'A cure', prophet: 'A prophet', revival: 'A religious revival', 'faith-clash': 'A clash of faiths',
   boom: 'A boom', crash: 'A crash', 'bank-run': 'A bank run', layoffs: 'Mass layoffs', recovery: 'A recovery', discovery: 'A great discovery',
-  'resource-boom': 'A resource boom', strike: 'A strike', festival: 'A festival', art: 'A golden age', pride: 'A Pride celebration', invention: 'An invention',
+  'calm-succession': 'A smooth handover', 'snap-election': 'A snap election', 'power-struggle': 'A fight for the chair', heirs: 'A war of heirs', 'martyr-rises': 'A martyr’s cause', 'faith-adopted': 'A new state faith',
+  'faith-suppressed': 'A ban on the new faith', 'faith-tolerated': 'Peace between the faiths', 'counter-revolution': 'A counter-revolution', pamphlet: 'A movement for change', 'plague-begins': 'A new plague', 'resource-boom': 'A resource boom', strike: 'A strike', festival: 'A festival', art: 'A golden age', pride: 'A Pride celebration', invention: 'An invention',
 };

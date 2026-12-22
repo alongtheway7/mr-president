@@ -12,3 +12,11 @@ export function nearby(left, right) {
     Math.cos(latitude) * Math.cos(targetLatitude) * Math.sin((targetLongitude - longitude) / 2) ** 2;
   return distance <= Math.sin((11 * rad) / 2) ** 2;
 }
+
+// Borders do not move, so each world's neighbours are worked out once per load.
+const cache = new Map();
+export function neighboursOf(world, nation) {
+  const key = `${world.map?.file}|${nation.id}`;
+  if (!cache.has(key)) cache.set(key, Object.values(world.nations).filter(other => other.id !== nation.id && nearby(nation, other)).map(other => other.id));
+  return cache.get(key).map(id => world.nations[id]).filter(Boolean);
+}

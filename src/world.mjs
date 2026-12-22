@@ -16,6 +16,8 @@ import { advanceFeatures, featureAction, featureClaim, featurePresence, featureR
 import { recordEvent } from './events.mjs';
 import { conditionOf, fightingNations, viewVitals } from './pulse.mjs';
 import { trackStory, viewStories } from './stories.mjs';
+import { topFaith } from './currents/faith.mjs';
+import { illIn } from './currents/health.mjs';
 import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
 
 export const DAY = 86_400_000;
@@ -557,6 +559,13 @@ export function viewWorld(world, user, options = {}) {
         delete publicNation.marks;
         const condition = conditionOf(n, fighting, domesticNow);
         if (condition) publicNation.condition = condition;
+        if (n.life?.faith) {
+          const [top, share] = topFaith(n.life.faith.shares);
+          publicNation.faith = { top, share: Math.round(share), rising: n.life.faith.wave?.faith };
+        }
+        if (n.life?.pride) publicNation.pride = Math.round(n.life.pride.level / 2) * 2;
+        const ill = illIn(n);
+        if (ill > .002) publicNation.ill = Math.max(1, Math.round(ill * 100));
         if (n.life) publicNation.life = { traits: n.life.traits, prosperity: Math.round(n.life.prosperity / 5) * 5, stability: Math.round(n.life.stability / 5) * 5 };
         return { ...publicNation, combatStrength, militaryStrength: n === nation ? militaryStrength : tenth(militaryStrength), owner: Boolean(n.owner),
           startingOffice: !n.owner && n.officeSince === world.startedAt && n.leader === 'AI administration',
@@ -569,7 +578,7 @@ export function viewWorld(world, user, options = {}) {
       ])),
       news: world.news.slice(0, 100),
       ...(world.living ? {
-        watcher: viewWatcher(world), vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
+        watcher: viewWatcher(world), newFaith: world.newFaith?.name ?? null, gayest: world.gayest?.nation ?? null, vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
         ticker: (world.events ?? []).slice(0, 16).map(({ id, kind, level, message, nations, at }) => ({ id, kind, level, message, nations, at })),
       } : {}),
       outreach: nation && Object.fromEntries(Object.entries(world.outreach ?? {}).filter(([key]) => key.startsWith(`${nation.id}|`))),

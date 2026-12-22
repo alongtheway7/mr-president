@@ -1124,7 +1124,7 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
       defender.occupiedBy = attacker.id;
       delete defender.territoryHoldings;
       addAggression(world, attacker, REPUTATION.conquest, now);
-      emit('victory', `${attacker.name} defeated ${defender.name} and now controls its territory on the map.`);
+      emit('victory', `${attacker.name} defeated ${defender.name} and now rules it.`);
     }
   } else if (result === 'defenders') {
     if (defender.occupiedBy === attacker.id) {

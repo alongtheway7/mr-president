@@ -426,7 +426,10 @@ document.addEventListener('click', event => { const button = event.target.closes
 document.addEventListener('contextmenu', event => { if (event.target.closest('[data-cast-button]')) event.preventDefault(); });
 document.addEventListener('change', event => {
   if (event.target.matches('[data-clock]')) act('clock', { speed: Number(event.target.value) });
-  else if (event.target.matches('[data-cast="war"]')) {
+  else if (event.target.matches('[data-cast="option"]')) {
+    app.casting.option = event.target.value || null;
+    renderDesk(true);
+  } else if (event.target.matches('[data-cast="war"]')) {
     app.casting.war = event.target.value || null;
     app.casting.option = null;
     renderDesk(true);
@@ -474,7 +477,8 @@ async function handleCommand(target) {
     case 'map-select':
       byId('country-search').value = '';
       renderSearch();
-      if (!pickTarget(id)) mapController.selectCountry(id, true);
+      if (pickTarget(id)) mapController.frameCountry(id);
+      else mapController.selectCountry(id, true);
       break;
     case 'watch-battle':
       mapController.openBattleWatch(id);
@@ -518,6 +522,28 @@ async function handleCommand(target) {
       renderDesk(true);
       document.querySelector(`#desk [data-cmd="${cmd}"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
       break;
+    case 'ritual': {
+      const { power, target, other, war, option, boost } = app.casting;
+      if (await act('ritual', { power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(option ? { option } : {}), boost })) {
+        app.casting = null;
+        toast('It has begun. Give it more when you can.');
+        if (target) castAt([target]);
+        renderDesk(true);
+      }
+      break;
+    }
+    case 'ritual-give': {
+      const { ritual } = app.state.world.watcher;
+      if (await act('offer', {})) {
+        const done = !app.state.world.watcher.ritual;
+        if (done && ritual.target) castAt([ritual.target]);
+        toast(done ? 'It is complete.' : 'Given.');
+      }
+      break;
+    }
+    case 'ritual-abandon':
+      openDialog('Let the ritual go', '<p>Seven tenths of what you gave comes back to you.</p>', 'Let it go', () => act('abandon', {}, 'It is over.'));
+      break;
     case 'cast-close':
       app.casting = null;
       renderDesk(true);
@@ -555,7 +581,7 @@ async function handleCommand(target) {
       const off = app.vital === id;
       app.vital = off ? null : id;
       app.mapView = off ? 'pulse' : vital.view;
-      app.legendFilter = !off && vital.filter ? { view: 'pulse', key: `is-${vital.filter}` } : null;
+      app.legendFilter = !off && vital.filter && vital.view === 'pulse' ? { view: 'pulse', key: `is-${vital.filter}` } : null;
       byId('map-mode').value = app.mapView;
       if (!app.watchView) app.activeTab = 'world';
       renderDesk(true);

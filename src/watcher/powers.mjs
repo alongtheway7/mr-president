@@ -5,6 +5,10 @@ import { domesticTime } from '../clock.mjs';
 import { challengerOf, electionChance, isRunnable } from '../domestic.mjs';
 import { GAME_DAY, markOf } from '../events.mjs';
 import { hasTrait } from '../leaders.mjs';
+import { FAITHS } from '../currents/faith.mjs';
+import { illIn, PLAGUES_MOST, plaguesNow } from '../currents/health.mjs';
+import { resistsPride } from '../currents/pride.mjs';
+import { distanceTo, FREE, SYSTEMS } from '../currents/systems.mjs';
 import { DOMAIN_COST, DOMAIN_ODDS, levelAt, MASTERY } from './levels.mjs';
 import { attackerOdds, contested, SWAY_MOST, swayOf } from './pushes.mjs';
 
@@ -14,6 +18,8 @@ export const LEANS = {
   reform: { name: 'Toward reform', traits: ['reformer'], against: ['paranoid', 'corrupt'], events: ['charter', 'concession'] },
   order: { name: 'Toward an iron hand', traits: ['paranoid', 'warlike'], against: ['reformer', 'beloved'], events: ['crackdown', 'purge', 'plot-foiled'] },
 };
+
+const PREACHED = ['newfaith', 'christianity', 'islam', 'hinduism', 'buddhism', 'judaism', 'traditional', 'none'];
 
 // target: what must be chosen. `kind` is help, harm or either. `days` is how long the world takes to answer.
 export const POWERS = {
@@ -39,6 +45,18 @@ export const POWERS = {
     about: 'A leader who is ill gets out of bed.', risk: 'The cure changes them.' },
   ward: { name: 'Ward a nation', icon: 'ward', domain: 'faith', base: 30, level: 3, target: 'nation', kind: 'help', days: 0,
     about: 'For two months, hostile powers from other gods are far more likely to fail here.', risk: '' },
+  rainbow: { name: 'Rainbow Awakening', icon: 'pride', domain: 'heart', base: 45, level: 4, target: 'nation', kind: 'help', days: 2,
+    about: 'A country becomes spectacularly gay. Parades, weddings, a boom in tourism and song, and neighbours who catch the mood.', risk: 'A loud culture war before the dancing starts.' },
+  cure: { name: 'Cure a plague', icon: 'heart', domain: 'life', base: 45, level: 5, target: 'nation', kind: 'help', days: 1,
+    about: 'Lifts the sickness from a country, and brings a cure for everyone nearer.', risk: 'The sickness learns, and comes back stronger.' },
+  prophet: { name: 'Raise a prophet', icon: 'faith', domain: 'faith', base: 50, level: 6, target: 'nation', kind: 'either', days: 3, options: PREACHED.map(id => [id, FAITHS[id]]),
+    about: 'A voice in the marketplace, and then a crowd. A faith you choose spreads from here across borders.', risk: 'The prophet is laughed out of town, and the old faith hardens.' },
+  plague: { name: 'Loose a plague', icon: 'plague', domain: 'life', base: 45, level: 7, target: 'nation', kind: 'harm', days: 3,
+    about: 'A new sickness begins here. It follows roads, ships and armies, and nobody can say where it stops.', risk: 'It breaks out in a country that loves you instead.' },
+  regime: { name: 'Remake a government', icon: 'law', domain: 'crowns', base: 80, level: 10, target: 'nation', kind: 'either', days: 3, options: Object.keys(SYSTEMS).map(id => [id, id]),
+    about: 'An idea takes root and grows into a movement. Over months it wins, or it is crushed. A peaceful change lasts longer than a forced one.', risk: 'The wrong idea catches on.' },
+  death: { name: 'Death’s touch', icon: 'death', domain: 'life', base: 90, level: 10, target: 'nation', kind: 'harm', days: 2,
+    about: 'A leader’s illness turns, or a staircase gives way. Then comes the fight over who follows.', risk: 'They walk away without a scratch, and people call it a sign.' },
   tide: { name: 'Turn the tide of war', icon: 'war', domain: 'war', base: 40, level: 5, target: 'war', kind: 'either', days: 0, options: [['attackers', 'For the attackers'], ['defenders', 'For the defenders']],
     about: 'Leans on one side of a war for as long as it lasts, a little less each day.', risk: 'The doomed side finds a hero.' },
 };
@@ -80,7 +98,15 @@ function reject(world, request, power, now) {
   if (power.options && !power.options.some(([id]) => id === request.option)) return 'Choose which way to lean.';
   if (request.power === 'heal' && !markOf(nation, 'ill', now)) return `${nation.leader} is not ill.`;
   if (request.power === 'sicken' && markOf(nation, 'ill', now)) return `${nation.leader} is already ill.`;
-  if (nation.occupiedBy && ['whisper', 'sicken', 'sway'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
+  if (request.power === 'cure' && illIn(nation) < .002) return `No plague has reached ${nation.name}.`;
+  if (request.power === 'plague' && plaguesNow(world).length >= PLAGUES_MOST) return 'The world is sick enough already.';
+  if (request.power === 'plague' && illIn(nation) > .002) return `${nation.name} is already ill.`;
+  if (request.power === 'prophet' && (nation.life.faith?.shares[request.option] ?? 0) > 80) return 'Nearly everyone there believes this already.';
+  if (request.power === 'rainbow' && nation.life.pride?.wave?.strength > 4) return `${nation.name} is already dancing.`;
+  if (request.power === 'rainbow' && nation.life.pride?.level >= 97) return `${nation.name} could not possibly be any gayer.`;
+  if (request.power === 'regime' && nation.government === request.option) return `${nation.name} is already governed that way.`;
+  if (request.power === 'regime' && nation.life.movement) return `A movement is already under way in ${nation.name}.`;
+  if (nation.occupiedBy && ['whisper', 'sicken', 'sway', 'death', 'regime'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
   if (power.target === 'election' && !(nation.democratic && nation.nextElectionAt)) return `${nation.name} holds no elections.`;
   if (power.target === 'pair') {
     const other = world.nations[request.other];
@@ -107,6 +133,15 @@ function leapOf(world, request, nation, now) {
     case 'distrust': return relationBetween(world, request.target, request.other)?.status === 'allied' ? [LEAP.wild, 'They are allies'] : [LEAP.plausible, 'They hardly know each other'];
     case 'mend': return relationBetween(world, request.target, request.other)?.status === 'rival' ? [relationBetween(world, request.target, request.other).historical ? LEAP.wild : LEAP.plausible, 'They are enemies'] : [LEAP.plausible, 'They hardly know each other'];
     case 'sicken': return hasTrait(nation, 'frail') ? [LEAP.likely, 'Never in good health'] : [LEAP.plausible, 'In good health'];
+    case 'death': return markOf(nation, 'ill', now) ? [LEAP.likely, 'Already ill'] : hasTrait(nation, 'frail') ? [LEAP.likely, 'Never in good health'] : [LEAP.wild, 'In good health'];
+    case 'rainbow': return (nation.life.pride?.level ?? 0) >= 45 ? [LEAP.likely, 'Half way there already'] : resistsPride(nation) ? [LEAP.wild, 'The leader will not like it'] : [LEAP.plausible, 'They could be persuaded'];
+    case 'prophet': { const share = nation.life.faith?.shares[request.option] ?? 0; return share >= 20 ? [LEAP.likely, 'Many believe already'] : share >= 2 ? [LEAP.plausible, 'A few believe already'] : [LEAP.wild, 'Unheard of here']; }
+    case 'plague': return prosperity < 35 ? [LEAP.likely, 'Crowded and poor'] : prosperity < 72 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'Clean water and good doctors'];
+    case 'cure': return illIn(nation) > .15 ? [LEAP.wild, 'The sickness is everywhere'] : [LEAP.plausible, 'Still contained'];
+    case 'regime': {
+      const willing = hasTrait(nation, 'reformer') && FREE.has(request.option) || hasTrait(nation, 'paranoid') && !FREE.has(request.option) || hasTrait(nation, 'pious') && request.option === 'Theocracy';
+      return willing ? [LEAP.plausible, 'The leader is half convinced'] : distanceTo(nation, request.option) > 1 ? [LEAP.wild, 'The opposite of what they have'] : [LEAP.plausible, 'Not so different from now'];
+    }
     default: return [1, ''];
   }
 }
@@ -178,6 +213,6 @@ export function quote(world, actor, request, real = world.lastTick) {
     power: request.power, target: nation.id, cost, base: power.base, factors, chance, shift, days: power.days, tired,
     backfire: request.power === 'ward' ? 0 : (power.kind === 'help' ? .3 : .4) * (points >= MASTERY ? .5 : 1),
     blocked: level < power.level ? `Opens at level ${power.level}.` : cost > (actor.influence ?? 0) + 1e-9 ? `You need ${cost} Influence.` : null,
-    locked: level < power.level,
+    locked: level < power.level, short: level >= power.level && cost > (actor.influence ?? 0) + 1e-9,
   };
 }

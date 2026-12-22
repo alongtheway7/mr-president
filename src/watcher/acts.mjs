@@ -3,8 +3,12 @@
 // world.watcher.acts = [{ id, power, target, other, option, war, cost, at, due, status, odds, title, note, echoes, count }]   the player's own
 // world.watcher.touched = { eventId: [actId] }   which events the player had a hand in
 import { domesticTime } from '../clock.mjs';
-import { challengerOf } from '../domestic.mjs';
-import { clearMark, GAME_DAY, setMark } from '../events.mjs';
+import { challengerOf, replaceLeader } from '../domestic.mjs';
+import { clearMark, GAME_DAY, markOf, setMark } from '../events.mjs';
+import { beginWave, faithName } from '../currents/faith.mjs';
+import { beginPlague, capital, healPlague, illIn, plaguesNow } from '../currents/health.mjs';
+import { beginPride } from '../currents/pride.mjs';
+import { beginMovement, SYSTEMS } from '../currents/systems.mjs';
 import { hasTrait } from '../leaders.mjs';
 import { chance as rollOf } from '../seeded.mjs';
 import { shiftNation, forceEvent } from '../features/living.mjs';
@@ -35,7 +39,7 @@ export function addPoints(world, actor, points) {
 }
 
 // What the player calls an act, in their own list.
-function titleOf(world, request) {
+export function titleOf(world, request) {
   const name = id => world.nations[id]?.name ?? id;
   const { power, target, other, option } = request;
   switch (power) {
@@ -50,6 +54,12 @@ function titleOf(world, request) {
     case 'sicken': return `Struck down ${world.nations[target].leader} of ${name(target)}`;
     case 'heal': return `Healed ${world.nations[target].leader} of ${name(target)}`;
     case 'ward': return `Warded ${name(target)}`;
+    case 'rainbow': return `Began a Rainbow Awakening in ${name(target)}`;
+    case 'cure': return `Fought the plague in ${name(target)}`;
+    case 'plague': return `Loosed a plague in ${name(target)}`;
+    case 'prophet': return `Raised a prophet of ${faithName(world, option)} in ${name(target)}`;
+    case 'regime': return `Planted the idea of ${SYSTEMS[option]} in ${name(target)}`;
+    case 'death': return `Reached for ${world.nations[target].leader} of ${name(target)}`;
     default: {
       const war = world.wars.find(item => item.id === request.war);
       return `Leaned on the war for ${name(war[option === 'attackers' ? 'attacker' : 'defender'])}`;
@@ -207,6 +217,44 @@ const SUCCESS = {
     return tell('diplomacy', feud ? `${nation.name} and ${other.name} bury an old quarrel.` : `${nation.name} and ${other.name} sign a pact of friendship.`, { why: why('You mended ties between them.', 'Their envoys dreamt the same dream.') });
   },
   sicken: ({ world, nation, real, emit, act, why }) => forceEvent(world, 'leader-ill', nation, real, emit, details(act, { why: why(`You struck ${nation.leader} down.`, 'The doctors find no cause.') })),
+  rainbow({ world, nation, act, tell, why, shift, force }) {
+    shift({ happiness: 6 });
+    const event = tell('culture', `Overnight, every lamp post in ${nation.name} is wearing a feather boa. Nobody takes them down.`, { why: why('You woke something wonderful.', 'Nobody knows who hung them.'), type: 'pride' });
+    beginPride(world, nation, 6.5 * force, event, act.by);
+    return event;
+  },
+  cure({ world, nation, tell, why, shift }) {
+    const plague = healPlague(world, nation);
+    shift({ happiness: 6, stability: 3 });
+    return tell('health', plague ? `The wards of ${nation.name} empty almost overnight. ${capital(plague.name)} is losing.` : `The sick of ${nation.name} are already on their feet.`, { why: why('You lifted the sickness.', 'The doctors cannot explain it.') });
+  },
+  prophet({ world, nation, act, tell, why, force }) {
+    const event = tell('faith', `A stranger speaks in the market of ${nation.name}, and by evening the whole city is repeating it.`, { why: why(`You sent them to speak of ${faithName(world, act.option)}.`, 'Nobody saw them arrive.'), tags: ['faith'], type: 'prophet' });
+    beginWave(world, nation, act.option, 5 * force, event, act.by);
+    return event;
+  },
+  plague({ world, nation, act, now, tell, why, force }) {
+    const plague = beginPlague(world, nation, now, { god: act.by, force: .6 + .4 * force });
+    if (!plague) return null;
+    const event = tell('health', `${capital(plague.name)} appears in ${nation.name}. No doctor there has seen it before.`, { why: why('You let it loose.', 'Nobody can say where it came from.'), type: 'plague-begins', level: 'headline' });
+    plague.event = event?.id ?? null;
+    return event;
+  },
+  regime({ world, nation, act, now, tell, why, force }) {
+    const event = tell('politics', `Students in ${nation.name} stay up all night talking about ${SYSTEMS[act.option]}.`, { why: why('You planted the idea.', 'Everyone thinks it was their own idea.'), type: 'movement' });
+    beginMovement(world, nation, act.option, .62 * (.5 + .5 * force) + (act.extra ?? 0), event, now, act.by);
+    return event;
+  },
+  death({ world, nation, act, now, real, emit, tell, why }) {
+    if (markOf(nation, 'ill', now)) return forceEvent(world, 'leader-dies', nation, real, emit, details(act, { why: why('You closed their eyes.', 'The doctors had been hopeful.') }));
+    const { leader } = nation;
+    const loved = hasTrait(nation, 'beloved');
+    const next = replaceLeader(nation, world, now, { keepParty: true });
+    const event = tell('government', `A staircase gives way under ${leader} of ${nation.name}. ${next} is called from bed to take the oath.`, { why: why('You reached for them.', 'The staircase had been inspected that morning.'), type: 'leader-dies', level: 'headline', tags: ['vacant'] });
+    setMark(nation, 'vacant', 70, now, event);
+    if (loved) setMark(nation, 'martyr', 200, now, event);
+    return event;
+  },
   heal: ({ world, nation, real, emit, act, why }) => forceEvent(world, 'leader-recovers', nation, real, emit, details(act, { why: why(`You healed ${nation.leader}.`, 'The doctors call it a miracle.') })),
 };
 const BACKFIRE = {
@@ -229,6 +277,45 @@ const BACKFIRE = {
     return event;
   },
   sicken: ({ nation, tell, why, shift }) => (shift({ approval: 14, stability: 4 }), tell('government', `${nation.leader} of ${nation.name} collapses at a parade, stands up again and is adored for it.`, { why: why('Your blow did not land.', 'The doctors find no cause.') })),
+  rainbow({ world, nation, act, now, tell, why, shift }) {
+    shift({ stability: -9, approval: -4 });
+    const event = tell('politics', `Half of ${nation.name} hangs out rainbow flags, and the other half writes to the newspapers.`, { why: why('It came too fast for some.', 'Nobody knows who hung the first one.'), tags: ['unrest'], type: 'pushback' });
+    setMark(nation, 'unrest', 60, now, event);
+    beginPride(world, nation, 2.2, event, act.by);
+    return event;
+  },
+  cure({ world, nation, tell, why }) {
+    const plague = plaguesNow(world).find(item => nation.life.sick?.[item.id]);
+    if (plague) plague.spread *= 1.12;
+    return tell('health', `The sickness in ${nation.name} seems to vanish, and returns a week later, worse.`, { why: why('It learned from you.') });
+  },
+  prophet({ nation, tell, why, shift }) {
+    const held = nation.life.faith;
+    if (held) held.roots[held.top] = Math.min(100, (held.roots[held.top] ?? 0) + 8);
+    shift({ stability: 3 });
+    return tell('faith', `A preacher is laughed out of ${nation.name}, and the old faith is dearer than ever.`, { why: why('Your prophet forgot the middle part.') });
+  },
+  plague({ world, nation, act, now, tell, why }) {
+    const dear = Object.entries(world.watcher.devotion).filter(([id, held]) => held[act.by] >= 10 && id !== nation.id && world.nations[id].life && !illIn(world.nations[id])).sort((a, b) => b[1][act.by] - a[1][act.by])[0]?.[0];
+    const place = world.nations[dear] ?? nation;
+    const plague = beginPlague(world, place, now, { god: act.by });
+    if (!plague) return null;
+    const event = tell('health', `${capital(plague.name)} appears in ${place.name}. No doctor there has seen it before.`, { why: why(dear ? 'It went where you are loved.' : 'It got away from you.'), nations: [place.id], type: 'plague-begins', level: 'headline' });
+    plague.event = event?.id ?? null;
+    return event;
+  },
+  regime({ world, nation, act, now, tell, why }) {
+    const options = Object.keys(SYSTEMS).filter(id => id !== act.option && id !== nation.government);
+    const to = options[Math.floor(rollOf(`${world.id}:act:${act.id}:wrong`) * options.length)];
+    const event = tell('politics', `Students in ${nation.name} stay up all night talking about ${SYSTEMS[to]}.`, { why: why('You were misheard.', 'Everyone thinks it was their own idea.'), type: 'movement' });
+    beginMovement(world, nation, to, .5, event, now, act.by);
+    return event;
+  },
+  death({ nation, tell, why, shift }) {
+    if (!hasTrait(nation, 'beloved')) nation.life.traits = ['beloved', nation.life.traits.find(id => !['corrupt', 'paranoid'].includes(id)) ?? 'reckless'];
+    shift({ approval: 16, stability: 6 });
+    return tell('government', `${nation.leader} of ${nation.name} walks out of a burning train without a scratch. People call it a sign.`, { why: why('You reached for them, and missed.', 'Nobody can explain it.') });
+  },
   heal({ nation, tell, why }) {
     nation.life.traits = [nation.life.traits[0] === 'reckless' ? 'warlike' : 'reckless', nation.life.traits[0]];
     clearMark(nation, 'ill');

@@ -9,6 +9,7 @@ import { GAME_DAY, levelRank } from '../events.mjs';
 import { addPoints, cast, changeDevotion, closePushes, settle } from '../watcher/acts.mjs';
 import { DOMAIN_MOST, DOMAINS, domainPoints, favouritesAt, influenceCap, influencePerDay, levelAt, rankAt, unspentPoints } from '../watcher/levels.mjs';
 import { answerOffer, makeRivals, natureOf, rivalTurn, TEMPERS } from '../watcher/rivals.mjs';
+import { abandon, beginRitual, offer, tendRitual } from '../watcher/rituals.mjs';
 import { electionOdds, quote, warChance } from '../watcher/powers.mjs';
 import { contested, swayOf } from '../watcher/pushes.mjs';
 
@@ -110,6 +111,13 @@ export const WATCHER_ACTIONS = {
     god.domains = {};
     god.respecAt = t + RESPEC_EVERY;
   },
+  ritual(world, action, now, emit) {
+    requireGod(world);
+    const { power, target, other, war, option, boost, amount } = action;
+    beginRitual(world, { power, target, other, war, option, boost: Number(boost) || 0 }, amount, now, emit);
+  },
+  offer(world, action, now, emit) { requireGod(world); offer(world, action.amount, now, emit); },
+  abandon(world) { requireGod(world); abandon(world); },
   truce(world, action, now) { requireGod(world); answerOffer(world, action.accept === true, now); },
 };
 
@@ -147,6 +155,7 @@ export function viewWatcher(world) {
       return { id: rival.id, name, title, nature, hue, level: own, rank: rankAt(own).id, favourites: rival.favourites.map(item => item.nation), truce: rival.truceUntil > now,
         mood: rival.truceUntil > now ? 'at truce' : rival.mood <= -45 ? 'furious' : rival.mood <= -12 ? 'resentful' : rival.mood >= 18 ? 'warm' : 'watchful' };
     }),
+    ritual: watcher.ritual ? { power: watcher.ritual.power, title: watcher.ritual.title, cost: watcher.ritual.cost, paid: Math.floor(watcher.ritual.paid), target: watcher.ritual.request.target ?? null, until: realDomesticDeadline(world, watcher.ritual.until), torn: watcher.ritual.torn } : null,
     offer: watcher.offer ? { from: watcher.offer.from, until: realDomesticDeadline(world, watcher.offer.until) } : null,
     wards: Object.values(world.nations).filter(nation => nation.ward?.by === 'you' && nation.ward.until > now).map(nation => nation.id),
   };
@@ -180,6 +189,7 @@ export default {
     const today = Math.floor(ctx.domesticTo / GAME_DAY);
     for (let day = Math.max(watcher.day + 1, today - 60); day <= today; day += 1) {
       for (const rival of watcher.rivals) rivalTurn(world, rival, day, ctx.to, ctx.emit);
+      tendRitual(world, day, ctx.to, ctx.emit);
       // Neglect lets devotion fade.
       if (day % 10 === 0) for (const [id, held] of Object.entries(watcher.devotion)) {
         for (const god of Object.keys(held)) { held[god] = Math.round(held[god] * .985 * 10) / 10; if (held[god] < 1) delete held[god]; }

@@ -7,9 +7,9 @@
 import { setBoost } from '../boosts.mjs';
 import { regionalBattlePlaces } from '../battle-places.mjs';
 import { domesticTime, gameTimeAt, realDomesticDeadline } from '../clock.mjs';
-import { isRunnable, replaceLeader } from '../domestic.mjs';
+import { adoptGovernment, isRunnable, replaceLeader } from '../domestic.mjs';
 import { clearMark, GAME_DAY, levelRank, markOf, setMark } from '../events.mjs';
-import { nearby } from '../geography.mjs';
+import { neighboursOf } from '../geography.mjs';
 import { hasTrait, inventLeader, inventTraits, regionOf, traitSum } from '../leaders.mjs';
 import { LIVING_EVENTS } from '../living-events.mjs';
 import { chance, pick, seedOf, stream } from '../seeded.mjs';
@@ -17,6 +17,9 @@ import { combatPower } from '../battle-units.mjs';
 import { daysLeft, sampleTrend, sampleVitals, TREND_KEYS } from '../pulse.mjs';
 import { closeStories, PROSPECTS } from '../stories.mjs';
 import { LEANS } from '../watcher/powers.mjs';
+import { faithName, seedFaith } from '../currents/faith.mjs';
+import { seedPride } from '../currents/pride.mjs';
+import { SYSTEMS } from '../currents/systems.mjs';
 import { divineDetails } from './watcher.mjs';
 
 const VERSION = 1;
@@ -32,6 +35,7 @@ export const DIRECTOR = Object.freeze({
   recent: 14, // events remembered so that the same kind does not repeat
 });
 const REVIEW_DAYS = 10;
+const ADOPTABLE = new Set(Object.keys(SYSTEMS));
 const ENDED_WARS_KEPT = 12;
 const PLACEHOLDER = 'AI administration';
 
@@ -44,6 +48,8 @@ function begin(world, nation, now) {
   const next = stream(`${world.id}:life:${nation.id}`);
   const base = Math.round(26 + next() * 50);
   nation.life = { traits: inventTraits(`${world.id}:${nation.id}`), since: now, base, prosperity: clamp(base + (next() - .5) * 24), stability: Math.round(40 + next() * 40) };
+  seedFaith(world, nation);
+  seedPride(world, nation);
   if (nation.termYears && nation.nextElectionAt) {
     // Spread the first elections over a full term instead of holding them all on one day.
     nation.nextElectionAt = now + Math.round(next() * nation.termYears * 365.2425 * GAME_DAY);
@@ -123,7 +129,7 @@ function context(world, nation, now, t, next) {
     relation: other => world.relations[pairKey(nation.id, other.id)],
     since: what => what === 'occupied' && nation.life.occupiedAt ? (t - nation.life.occupiedAt) / GAME_DAY : 0,
     neighbour(test) {
-      const found = neighbours(world, nation).filter(other => isRunnable(other) && test(other));
+      const found = neighboursOf(world, nation).filter(other => isRunnable(other) && test(other));
       return found.length ? found[seedOf(`${world.id}:${nation.id}:${Math.floor(t / GAME_DAY)}`) % found.length] : null;
     },
     because(tag, other = nation) {
@@ -136,6 +142,7 @@ function context(world, nation, now, t, next) {
     tags: [],
     tag(tag, days, other = nation) { c.tags.push([tag, days, other]); },
     replace: options => replaceLeader(nation, world, t, options),
+    restore() { adoptGovernment(nation, ADOPTABLE.has(nation.life.former) ? nation.life.former : nation.democratic ? 'One-party republic' : 'Presidential republic', world, t); },
     regime(odds, preferred) {
       if (next() >= odds) return;
       const options = nation.democratic ? ['One-party republic'] : preferred && nation.government !== preferred && next() < .5 ? [preferred]
@@ -154,16 +161,6 @@ function context(world, nation, now, t, next) {
     },
   };
   return c;
-}
-
-// Borders do not move, so each world's neighbours are worked out once per load.
-const nearbyCache = new Map();
-function neighbours(world, nation) {
-  const key = `${world.map?.file}|${nation.id}`;
-  if (!nearbyCache.has(key)) {
-    nearbyCache.set(key, Object.values(world.nations).filter(other => other.id !== nation.id && nearby(nation, other)).map(other => other.id));
-  }
-  return nearbyCache.get(key).map(id => world.nations[id]).filter(Boolean);
 }
 
 function place(world, nation, number) {
@@ -238,6 +235,7 @@ function happen(world, { entry, c }, emit, details = {}) {
   });
   if (entry.from && !entry.keep) clearMark(n, entry.from);
   for (const [tag, days, other] of [...(entry.marks ?? []), ...c.tags]) setMark(other ?? n, tag, days, c.t, event);
+  c.after?.(event);
   if (levelRank(entry.level) > 0) {
     n.life.eventAt = c.t;
     world.living.recent = [[entry.id, regionOf(n)], ...world.living.recent].slice(0, DIRECTOR.recent);
@@ -282,6 +280,21 @@ export function prospects(world, nation) {
     .map(([entry, weight]) => ({ id: entry.id, kind: entry.kind, label: PROSPECTS[entry.id], share: Math.round(weight / total * 100) }));
 }
 
+// What is spreading through one country.
+function currentsOf(world, nation) {
+  const { faith, pride, sick, movement } = nation.life ?? {};
+  return {
+    faiths: faith ? Object.entries(faith.shares).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id, share]) => ({ id, name: faithName(world, id), share: Math.round(share) })) : [],
+    rising: faith?.wave ? faithName(world, faith.wave.faith) : null, estimated: Boolean(faith?.estimated),
+    pride: pride ? Math.round(pride.level) : null, awakening: Boolean(pride?.wave), gayest: world.gayest?.nation === nation.id,
+    ill: Object.entries(sick ?? {}).flatMap(([id, entry]) => {
+      const plague = world.plagues?.find(item => item.id === id);
+      return plague && entry.now > .002 ? [{ name: plague.name, now: Math.max(1, Math.round(entry.now * 100)), shut: entry.shut === true }] : [];
+    }),
+    movement: movement ? { to: SYSTEMS[movement.to], stage: movement.stage } : null,
+  };
+}
+
 // The details of one country that are only sent when someone looks at it.
 export function countryDetails(world, nation) {
   const t = domesticTime(world, world.lastTick);
@@ -291,7 +304,7 @@ export function countryDetails(world, nation) {
     id: nation.id, trends: Object.fromEntries(TREND_KEYS.map((key, index) => [key, world.trends?.[nation.id]?.[index] ?? []])),
     marks: (nation.marks ?? []).filter(mark => mark.until > t).map(({ tag, until, event, message }) => ({ tag, days: daysLeft(until, t), event, message })),
     prospects: prospects(world, nation), friends: people('allied').slice(0, 12), foes: people('rival').slice(0, 12),
-    divine: divineDetails(world, nation),
+    divine: divineDetails(world, nation), currents: currentsOf(world, nation),
     since: nation.life?.since ? realDomesticDeadline(world, nation.life.since) : null, terms: nation.terms ?? 0,
   };
 }

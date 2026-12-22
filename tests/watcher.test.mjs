@@ -8,6 +8,7 @@ import { influenceCap, levelAt, MAX_LEVEL, pointsFor, rankAt, unspentPoints } fr
 import { BOOSTS, POWERS, quote } from '../src/watcher/powers.mjs';
 import { attackerOdds, FATE_MOST, fateOf, SWAY_MOST, swayOf } from '../src/watcher/pushes.mjs';
 import { answerOffer } from '../src/watcher/rivals.mjs';
+import { beginPlague } from '../src/currents/health.mjs';
 import { domesticTime } from '../src/clock.mjs';
 import { electionChance } from '../src/domestic.mjs';
 import { setMark } from '../src/events.mjs';
@@ -73,6 +74,8 @@ test('no power is ever certain, and none can be aimed at nonsense', () => {
     for (const stability of [5, 50, 95]) {
       calm(made, 'france', { stability });
       if (power === 'heal') setMark(made.nations.france, 'ill', 40, domesticTime(made, start), { id: 1, message: 'Ill.' });
+      if (power === 'cure') made.nations.france.life.sick = { p1: { now: .05, was: 0 } };
+      else delete made.nations.france.life.sick;
       changeDevotion(made, 'france', 'you', 100);
       const terms = quote(made, made.watcher.god, { power, target: 'france', option: POWERS[power].options?.[0][0], boost: BOOSTS.length - 1 });
       assert.ok(terms.chance >= .1 && terms.chance <= .95, `${power} (${kind}) has a chance of ${terms.chance}`);
@@ -140,6 +143,7 @@ test('every power has a story for success and for going wrong', () => {
       calm(made, 'spain');
       delete made.relations['france|spain'];
       if (power === 'heal') setMark(made.nations.france, 'ill', 40, domesticTime(made, start), { id: 1, message: 'Ill.' });
+      if (power === 'cure') beginPlague(made, made.nations.france, domesticTime(made, start));
       const act = cast(made, made.watcher.god, { power, target: 'france', ...(definition.target === 'pair' ? { other: 'spain' } : {}), option: definition.options?.[0][0] }, start, say(made));
       Object.assign(act, { odds, backfire });
       const before = made.eventSequence ?? 0;

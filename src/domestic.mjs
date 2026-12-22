@@ -6,6 +6,7 @@ import { DOCTRINE_RULES, doctrineFor, PROGRAM_RULES, programDays, programFor, pr
 import { inventLeader, inventTraits, traitSum } from './leaders.mjs';
 import { chance } from './seeded.mjs';
 import { setMark } from './events.mjs';
+import { majorityOf, STATE_NAMES } from './currents/faith.mjs';
 import { pushEvents, swayOf } from './watcher/pushes.mjs';
 
 const DAY = 86_400_000;
@@ -33,6 +34,10 @@ const GOVERNMENTS = {
   'Constitutional monarchy': { democratic: true, termYears: 4, leaderTitle: 'Prime Minister', legislature: 'Parliament', court: 'High Court' },
   'Absolute monarchy': { democratic: false, termYears: 0, leaderTitle: 'Monarch', legislature: 'Royal council', court: 'Royal courts' },
   'One-party republic': { democratic: false, termYears: 0, leaderTitle: 'Chair', legislature: 'National council', court: 'High Court' },
+  'Federal republic': { democratic: true, termYears: 5, leaderTitle: 'President', legislature: 'Federal Assembly', court: 'Federal Court' },
+  'Military rule': { democratic: false, termYears: 0, leaderTitle: 'General', legislature: 'Military council', court: 'Military courts' },
+  Theocracy: { democratic: false, termYears: 0, leaderTitle: 'High Keeper', legislature: 'Council of the Faithful', court: 'Courts of the Faithful' },
+  'Communist state': { democratic: false, termYears: 0, leaderTitle: 'General Secretary', legislature: 'Supreme council', court: 'People’s Court' },
 };
 
 const ECONOMIES = { 'Market economy': 1.12, 'Mixed economy': 1.06, 'Planned economy': 1.01, 'Agrarian economy': 0.9 };
@@ -57,8 +62,9 @@ export function civicModifiers(n) {
   const equality = beliefs.equality ?? 50;
   const tradition = beliefs.tradition ?? 50;
   const nationalism = beliefs.nationalism ?? 50;
-  const majority = n?.historicalEvidence?.religion?.status === 'majority'
-    ? n.historicalEvidence.religion.majority : null;
+  // What people believe now, where the living world keeps track of it.
+  const majority = n?.life?.faith ? STATE_NAMES[majorityOf(n)] ?? null
+    : n?.historicalEvidence?.religion?.status === 'majority' ? n.historicalEvidence.religion.majority : null;
   const policy = n?.religionPolicy ?? null;
   const secular = policy === 'Secular government';
   const alignedFaith = Boolean(policy && !secular && majority && policy === majority);
@@ -192,7 +198,7 @@ export const RULES = {
     { id: 'levy', name: 'Emergency Revenue Act', description: 'Daily income +6% while in force, at a lasting cost to happiness. Replaces household relief.', popular: false },
   ],
   reforms: {
-    government: Object.keys(GOVERNMENTS),
+    government: Object.keys(GOVERNMENTS).slice(0, 5),
     economy: Object.keys(ECONOMIES),
     religion: ['Secular government', 'Christianity', 'Islam', 'Hinduism', 'Buddhism', 'Judaism', 'Sikhism', 'Shinto', 'Indigenous traditions'],
   },
@@ -759,17 +765,22 @@ function advanceCrisis(n, world, now, days, emit) {
   return false;
 }
 
+// Puts a new system of government in place and remembers the one before it.
+export function adoptGovernment(n, value, world, now) {
+  if (n.life) n.life.former = n.government;
+  Object.assign(n, GOVERNMENTS[value], {
+    government: value, candidate: false, terms: 0, impeachment: null, confidenceMotion: null,
+    noConfidenceDays: 0, coupDays: 0, nextLegislativeAt: null,
+  });
+  n.nextElectionAt = termDeadline(n, world, now);
+}
+
 function finishReform(n, world, now, emit) {
   const { category, value } = n.pendingReform;
   n.pendingReform = null;
   let outcome;
   if (category === 'government') {
-    const type = GOVERNMENTS[value];
-    Object.assign(n, type, {
-      government: value, candidate: false, terms: 0, impeachment: null, confidenceMotion: null,
-      noConfidenceDays: 0, coupDays: 0, nextLegislativeAt: null,
-    });
-    n.nextElectionAt = termDeadline(n, world, now);
+    adoptGovernment(n, value, world, now);
     sentiment(n, -4, -5);
     outcome = `adopted ${value}`;
   } else if (category === 'economy') {

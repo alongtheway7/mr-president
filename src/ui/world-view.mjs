@@ -12,7 +12,7 @@ export const dayOf = at => { const date = gameDate(at); return date && Number.is
 // How a number has moved over the last month of game time, and whether that is welcome.
 const VITALS = [
   { key: 'wars', icon: 'war', one: 'war', many: 'wars', title: 'Wars', bad: 1, view: 'pulse', filter: 'war', kinds: ['war'] },
-  { key: 'plagues', icon: 'plague', one: 'outbreak', many: 'outbreaks', title: 'Outbreaks', bad: 1, view: 'pulse', filter: 'plague', kinds: ['health'] },
+  { key: 'plagues', icon: 'plague', one: 'country ill', many: 'countries ill', title: 'Sickness', bad: 1, view: 'plague', filter: 'plague', kinds: ['health'] },
   { key: 'revolts', icon: 'revolt', one: 'country in revolt', many: 'in revolt', title: 'Unrest', bad: 1, view: 'pulse', filter: 'revolt', kinds: ['politics', 'revolution'] },
   { key: 'thriving', icon: 'thriving', one: 'country thriving', many: 'thriving', title: 'Better days', bad: -1, view: 'pulse', filter: 'thriving', kinds: ['economy', 'culture', 'construction', 'research'] },
   { key: 'tension', icon: 'tension', title: 'War and diplomacy', word: value => value >= 70 ? 'World on edge' : value >= 40 ? 'World uneasy' : 'World at ease', bad: 1, view: 'control', kinds: ['war', 'diplomacy'] },

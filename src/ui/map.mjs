@@ -19,7 +19,8 @@ import { paintCountryLabels } from './map-labels.mjs';
 import { CONDITIONS } from '../pulse.mjs';
 import { conditionTint, icon, iconFor, ICONS, tintFor } from './icons.mjs';
 import { drawSky, placeLights, pulseAt } from './sky.mjs';
-import { color, conditionFill } from './tokens.mjs';
+import { color, conditionFill, rainbow } from './tokens.mjs';
+import { FAITHS } from '../currents/faith.mjs';
 import { rankedStories } from './world-view.mjs';
 
 // Set by the build. Map files are cached under it until their content changes.
@@ -47,7 +48,7 @@ export function governmentKey(nation) {
   if (!gov || /unavailable|unrecorded/i.test(gov)) return 'noEvidence';
   if (/colonial|colonies|externally appointed|overseas|protection/i.test(gov)) return 'colony';
   if (/military/i.test(gov)) return 'military';
-  if (/one-party|fascist|dictatorship|autocracy|socialist state/i.test(gov)) return 'oneParty';
+  if (/one-party|communist|fascist|dictatorship|autocracy|socialist state/i.test(gov)) return 'oneParty';
   if (/monarchy|kingdom|imperial|sultanate|emirate|shogunate|royal|chiefly/i.test(gov)) {
     if (nation.democratic || /constitutional|parliamentary/i.test(gov)) return 'monarchy';
     return 'absoluteMonarchy';
@@ -64,12 +65,20 @@ function economyKey(nation) {
   return 'agrarian';
 }
 
+// What people believe now. A country without a majority is shown as such.
+const faithKey = nation => !nation?.faith ? 'uninhabited' : nation.faith.share <= 50 ? 'mixedReligion' : nation.faith.top;
+const plagueKey = nation => { const ill = nation?.ill ?? 0; return ill >= 18 ? 'ill4' : ill >= 9 ? 'ill3' : ill >= 4 ? 'ill2' : ill > 0 ? 'ill1' : 'ill0'; };
+const prideKey = nation => { const level = nation?.pride ?? 0; return level >= 82 ? 'pride4' : level >= 60 ? 'pride3' : level >= 38 ? 'pride2' : level >= 18 ? 'pride1' : 'pride0'; };
+export const faithTitle = id => id === 'newfaith' ? app.state.world?.newFaith?.replace(/^./, letter => letter.toUpperCase()) ?? 'A new faith' : FAITHS[id] ?? id;
+
 const step = value => value >= 72 ? 'rich' : value >= 56 ? 'comfortable' : value >= 40 ? 'steady' : value >= 24 ? 'poor' : 'destitute';
 
 function nationLegendKey(nation, view = app.mapView) {
   if (view === 'pulse') return nation?.condition ? `is-${nation.condition}` : 'open';
   if (view === 'prosperity' || view === 'order') return nation?.life ? step(nation.life[view === 'order' ? 'stability' : 'prosperity']) : 'open';
-  if (view === 'religion') return religionMapKey(nation?.historicalEvidence?.religion);
+  if (view === 'religion') return faithKey(nation);
+  if (view === 'plague') return plagueKey(nation);
+  if (view === 'pride') return prideKey(nation);
   if (view === 'civic') {
     const share = civicReading(nation)?.share;
     if (!Number.isFinite(share)) return 'noEvidence';
@@ -113,8 +122,9 @@ function civicReading(nation) {
 
 function beliefsMapSummary(nation) {
   if (app.mapView === 'religion') {
-    const record = nation?.historicalEvidence?.religion;
-    return { label: religionMapLabel(record), detail: record && `${record.source} · ${record.year}` };
+    if (!nation?.faith) return { label: 'Nobody lives here' };
+    const { top, share, rising } = nation.faith;
+    return { label: `${faithTitle(top)}, ${share}%`, detail: rising ? `${faithTitle(rising)} is rising` : '' };
   }
   const reading = civicReading(nation);
   return {
@@ -132,7 +142,18 @@ const CONDITION_MARKS = {
   occupied: [['path', { d: 'M0 0V8', 'stroke-width': 3 }]],
 };
 
+// Pride washes across a country in full colour.
+function rainbowPaint() {
+  if (!byId('condition-proud')) {
+    const gradient = svg('linearGradient', { id: 'condition-proud', x1: 0, y1: 0, x2: 1, y2: 1 });
+    rainbow.forEach((stop, index) => gradient.append(svg('stop', { offset: (index / (rainbow.length - 1)).toFixed(2), 'stop-color': stop })));
+    app.mapDefs.append(gradient);
+  }
+  return 'url(#condition-proud)';
+}
+
 function conditionPaint(id) {
+  if (id === 'proud') return rainbowPaint();
   const marks = CONDITION_MARKS[id];
   if (!marks) return conditionFill[id] ?? color.land;
   const key = `condition-${id}`;
@@ -151,7 +172,9 @@ function conditionPaint(id) {
 function countryColor(nation) {
   if (app.mapView === 'pulse') return conditionPaint(nation?.condition);
   if (app.mapView === 'prosperity' || app.mapView === 'order') return colors[nationLegendKey(nation)];
-  if (app.mapView === 'religion') return colors[religionMapKey(nation?.historicalEvidence?.religion)];
+  if (app.mapView === 'religion') return colors[faithKey(nation)];
+  if (app.mapView === 'plague') return colors[plagueKey(nation)];
+  if (app.mapView === 'pride') return nation && nation.id === app.state.world?.gayest ? conditionPaint('proud') : colors[prideKey(nation)];
   if (app.mapView === 'civic') {
     const share = civicReading(nation)?.share;
     if (!Number.isFinite(share)) return colors.noEvidence;
@@ -826,7 +849,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     if (legendNote) {
       legendNote.hidden = !beliefsLayer;
       const covered = app.mapView === 'civic' && [...app.nations.values()].filter(nation => civicReading(nation)).length;
-      legendNote.textContent = app.mapView === 'religion' ? 'Colors use affiliation records available for the starting year. Select a country for its source and date.'
+      legendNote.textContent = app.mapView === 'religion' ? app.state.world?.newFaith ? `The new faith is ${app.state.world.newFaith}.` : ''
         : covered ? `Share who ${app.civicQuestion.response}. Results for ${covered} of ${app.nations.size} regions.`
           : 'No comparable survey results for this question and starting year.';
     }

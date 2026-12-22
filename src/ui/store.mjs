@@ -3,7 +3,7 @@ import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
 import { DEFAULT_SECTOR_NAMES } from '../sectors.mjs';
 import { CONDITIONS } from '../pulse.mjs';
-import { color, conditionFill, data, playerTones, scale, sides, tones } from './tokens.mjs';
+import { color, conditionFill, data, plagueScale, playerTones, prideScale, rainbow, scale, sides, tones } from './tokens.mjs';
 import * as labels from './war-labels.mjs';
 
 export const byId = id => document.getElementById(id);
@@ -21,6 +21,7 @@ export const playerColors = playerTones;
 export const colors = {
   open: color.land, ai: tones[1], held: playerTones[0], mine: color.moon, occupied: color.occupied, ...data,
   ...Object.fromEntries(Object.entries(conditionFill).map(([id, fill]) => [`is-${id}`, fill])),
+  'is-proud': `linear-gradient(90deg, ${rainbow.join(', ')})`, ...Object.fromEntries(plagueScale.map((fill, index) => [`ill${index}`, fill])), ...Object.fromEntries(prideScale.map((fill, index) => [`pride${index}`, fill])),
   rich: scale.high, comfortable: scale.higher, steady: scale.middle, poor: scale.lower, destitute: scale.low,
 };
 
@@ -33,9 +34,10 @@ export const legends = {
     ['absoluteMonarchy', 'Absolute monarchy'], ['colony', 'Colony / external'], ['oneParty', 'One-party / autocracy'],
     ['military', 'Military'], ['centralized', 'Other'], ['noEvidence', 'Unrecorded']],
   economy: [['market', 'Market'], ['mixed', 'Mixed'], ['planned', 'State led'], ['agrarian', 'Agrarian / other']],
-  religion: [['christianity', 'Christianity'], ['islam', 'Islam'], ['buddhism', 'Buddhism'], ['hinduism', 'Hinduism'],
-    ['judaism', 'Judaism'], ['unaffiliated', 'Unaffiliated'], ['otherReligion', 'Other religion'],
-    ['mixedReligion', 'No majority'], ['noEvidence', 'Shares unavailable'], ['uninhabited', 'No permanent residents']],
+  religion: [['christianity', 'Christianity'], ['islam', 'Islam'], ['hinduism', 'Hinduism'], ['buddhism', 'Buddhism'], ['judaism', 'Judaism'],
+    ['traditional', 'Traditional faiths'], ['none', 'No religion'], ['newfaith', 'New faith'], ['mixedReligion', 'No majority']],
+  plague: [['ill0', 'Healthy'], ['ill1', 'First cases'], ['ill2', '1 in 20 ill'], ['ill3', '1 in 10 ill'], ['ill4', '1 in 5 ill or worse']],
+  pride: [['pride0', 'Hidden'], ['pride1', 'Quiet'], ['pride2', 'Open'], ['pride3', 'Proud'], ['pride4', 'Spectacular']],
   civic: [['civicLow', 'Under 25%'], ['civicLowerMiddle', '25% to under 50%'], ['civicUpperMiddle', '50% to under 75%'], ['civicHigh', '75% or more'],
     ['noEvidence', 'Survey unavailable']],
   military: [['valley', 'Low'], ['middle', 'Medium'], ['peak', 'High']],

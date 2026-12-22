@@ -64,10 +64,10 @@ export function clearMark(nation, tag) {
 
 // Which kinds of recent trouble can explain an event that did not name its own cause.
 const EXPLAINS = {
-  revolution: ['unrest', 'hunger', 'slump', 'scandal', 'sickness'],
+  revolution: ['reaction', 'unrest', 'hunger', 'slump', 'scandal', 'sickness'],
   impeachment: ['scandal'],
   election: ['scandal', 'slump', 'hunger', 'unrest', 'boom'],
-  reform: ['ousted', 'unrest', 'scandal'],
+  reform: ['martyr', 'ousted', 'unrest', 'scandal'],
   war: ['clash', 'ousted'],
 };
 

@@ -1,10 +1,11 @@
 // How each country, and the world as a whole, is doing at a glance.
 import { domesticTime } from './clock.mjs';
 import { GAME_DAY, markOf } from './events.mjs';
+import { illIn } from './currents/health.mjs';
 
 export const CONDITIONS = Object.freeze({
   war: 'At war', plague: 'Plague', revolt: 'In revolt', collapsed: 'Collapsed', occupied: 'Occupied',
-  uneasy: 'Uneasy', thriving: 'Thriving', calm: 'Calm',
+  uneasy: 'Uneasy', proud: 'Rainbow', thriving: 'Thriving', calm: 'Calm',
 });
 const TROUBLE = ['hunger', 'disaster', 'slump', 'unrest'];
 const VITALS_KEPT = 31;
@@ -19,8 +20,9 @@ export function conditionOf(nation, fighting, domesticNow) {
   if (nation.occupiedBy) return 'occupied';
   if (life.stability < 14 || life.prosperity < 6) return 'collapsed';
   if (fighting.has(nation.id)) return 'war';
-  if (markOf(nation, 'sickness', domesticNow)) return 'plague';
+  if (markOf(nation, 'sickness', domesticNow) || illIn(nation) > .02) return 'plague';
   if ((markOf(nation, 'unrest', domesticNow) && life.stability < 48) || (nation.unrestDays ?? 0) > 3) return 'revolt';
+  if ((life.pride?.level ?? 0) >= 60 && (life.pride.wave || life.pride.level >= 90)) return 'proud';
   if (life.stability < 38 || life.prosperity < 26 || TROUBLE.some(tag => markOf(nation, tag, domesticNow))) return 'uneasy';
   return life.prosperity >= 68 && life.stability >= 55 ? 'thriving' : 'calm';
 }
@@ -35,13 +37,13 @@ function measure(world, domesticNow) {
   for (const nation of alive) {
     count[conditionOf(nation, fighting, domesticNow)] += 1;
     if (markOf(nation, 'clash', domesticNow)) clashes += 1;
-    if (markOf(nation, 'sickness', domesticNow)) sick += 1;
+    if (markOf(nation, 'sickness', domesticNow) || illIn(nation) > .02) sick += 1;
     prosperity += nation.life.prosperity;
   }
   const wars = (world.wars ?? []).filter(war => war.status !== 'ended').length;
   const feuds = Object.values(world.relations ?? {}).filter(entry => entry.status === 'rival' && !entry.historical).length;
   const tension = Math.min(100, Math.round(wars * 8 + clashes * 1.2 + feuds * .4 + (world.crises?.active ? 12 : 0)));
-  return { wars, plagues: sick, revolts: count.revolt + count.collapsed, tension, economy: Math.round(prosperity / Math.max(1, alive.length)), thriving: count.thriving };
+  return { wars, plagues: sick, revolts: count.revolt + count.collapsed, tension, economy: Math.round(prosperity / Math.max(1, alive.length)), thriving: count.thriving + count.proud };
 }
 
 // One sample each game day, so that the strip can show which way things are going.
