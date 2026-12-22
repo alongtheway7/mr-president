@@ -1,13 +1,36 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { geoNaturalEarth1 } from 'd3-geo';
 import { topology } from 'topojson-server';
+import { tokensCss } from '../src/ui/tokens.mjs';
 import { colourMap, countryGeometry, inPolygon, subdivisionGeometry } from './geometry.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = async file => JSON.parse(await readFile(new URL(file, root), 'utf8'));
 const index = await read('public/data/index.json');
+
+// The map files take a while to work out and depend only on these inputs, so they are kept until one changes.
+const STAMP = new URL('node_modules/.cache/mr-president-atlas.json', root);
+const inputs = ['public/data/index.json', 'public/data/us-states.geojson', 'scripts/battle-places.json', 'scripts/geometry.mjs', 'scripts/build.mjs', 'package-lock.json',
+  ...index.map(entry => `public/data/${entry.file}`)];
+const inputHash = createHash('sha256');
+for (const file of inputs) inputHash.update(file).update(await readFile(new URL(file, root)));
+const inputKey = inputHash.digest('hex');
+const outputs = ['src/map-catalog.generated.mjs', 'public/data/topo/us-states.json',
+  ...index.flatMap(({ file }) => ['geometry', 'topo'].map(folder => `public/data/${folder}/${file.replace('.geojson', '.json')}`))];
+const held = await readFile(STAMP, 'utf8').then(JSON.parse, () => null);
+// Compares sizes as well, so that a half-written or edited file is made again.
+const sizes = () => Promise.all(outputs.map(file => stat(new URL(file, root)).then(entry => entry.size, () => -1)));
+const current = held?.key === inputKey && JSON.stringify(await sizes()) === JSON.stringify(held.sizes);
+let { dataVersion } = held ?? {};
+if (!current) {
+  dataVersion = await buildAtlas();
+  await mkdir(new URL('.', STAMP), { recursive: true });
+  await writeFile(STAMP, JSON.stringify({ key: inputKey, dataVersion, sizes: await sizes() }));
+}
+
+async function buildAtlas() {
 const usStatesCollection = await read('public/data/us-states.geojson');
 const usStatesSubdivisions = subdivisionGeometry(usStatesCollection);
 const project = geoNaturalEarth1();
@@ -136,7 +159,10 @@ const catalogs = await Promise.all(index.map(async entry => {
     const { home, label, area, outline } = shape;
     // The server orders fronts by distance; the browser draws sectors, labels and colours.
     geometry[id] = { seeds, names, outline };
-    atlas[id] = { home, seeds, names, label, area, outline, tone: tones.get(id), ...(subdivided ? { subdivisions: 'us-states' } : {}) };
+    // City lights: longitude, latitude and brightness of the largest places.
+    const cities = (locations ?? []).flat().filter(place => place[3] > 0).sort((a, b) => b[3] - a[3]).slice(0, 40)
+      .map(([, [lon, lat],, people]) => [Math.round(lon * 100) / 100, Math.round(lat * 100) / 100, Math.round(Math.min(1, Math.sqrt(people / 8e6)) * 100) / 100]);
+    atlas[id] = { home, seeds, names, cities, label, area, outline, tone: tones.get(id), ...(subdivided ? { subdivisions: 'us-states' } : {}) };
   }
   const file = entry.file.replace('.geojson', '.json');
   const files = [['geometry', JSON.stringify(atlas)], ['topo', JSON.stringify(topology({ countries: collection }, QUANTIZATION))]];
@@ -145,8 +171,11 @@ const catalogs = await Promise.all(index.map(async entry => {
   return { ...entry, nations, placesByNation, geometry };
 }));
 await writeFile(new URL('src/map-catalog.generated.mjs', root), `export default ${JSON.stringify(catalogs)};\n`);
+return createHash('sha256').update(versions.sort().join('')).digest('hex').slice(0, 12);
+}
+
+await writeFile(new URL('public/tokens.css', root), tokensCss());
 if (!process.argv.includes('--data-only')) {
-  const dataVersion = createHash('sha256').update(versions.sort().join('')).digest('hex').slice(0, 12);
   await build({ entryPoints: ['src/client.mjs'], outfile: 'public/app.js', bundle: true, format: 'esm', target: 'es2022', minify: true,
     define: { __DATA_VERSION__: JSON.stringify(dataVersion) } });
 }

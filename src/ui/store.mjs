@@ -2,6 +2,8 @@ import { gameTimeAt } from '../clock.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
 import { DEFAULT_SECTOR_NAMES } from '../sectors.mjs';
+import { CONDITIONS } from '../pulse.mjs';
+import { color, conditionFill, data, playerTones, scale, sides, tones } from './tokens.mjs';
 import * as labels from './war-labels.mjs';
 
 export const byId = id => document.getElementById(id);
@@ -9,31 +11,24 @@ export const svgNamespace = 'http://www.w3.org/2000/svg';
 export const formatNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 export const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 export const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+export const longDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-// Muted colours for AI governments; no two neighbours share one. Players get strong ones.
-export const mapTones = ['#3f5873', '#59668c', '#3a6a70', '#6a6285', '#4d7062', '#7a6672', '#486f8c', '#66706a'];
-export const playerColors = ['#e69f00', '#c8609e', '#35a97c', '#d9c936', '#8a7be0', '#e0763a', '#4aa8d8'];
-
-const stripes = (a, b) => `repeating-linear-gradient(135deg, ${a} 0 3px, ${b} 3px 6px)`;
-const blocks = list => `linear-gradient(90deg, ${list.map((c, i) => `${c} ${i * 100 / list.length}% ${(i + 1) * 100 / list.length}%`).join(', ')})`;
+// Quiet tones for AI countries; no two neighbours share one. Players get strong ones.
+export const mapTones = tones;
+export const playerColors = playerTones;
 
 export const colors = {
-  open: '#415975', ai: blocks(mapTones.slice(0, 4)), held: blocks(playerColors.slice(0, 3)), mine: '#f2c14e',
-  occupied: stripes('#4d6580', '#e0763a'),
-  // Okabe-Ito inspired colour-blind-safe data palettes
-  democracy: '#0072b2', republic: '#56b4e9', monarchy: '#009e73', absoluteMonarchy: '#cc79a7',
-  colony: '#e69f00', oneParty: '#d55e00', military: '#b89c2e', centralized: '#6e7b8b',
-  mixed: '#56b4e9', market: '#009e73', planned: '#d55e00', agrarian: '#e69f00',
-  christianity: '#0072b2', islam: '#009e73', buddhism: '#e69f00', hinduism: '#d55e00', judaism: '#cc79a7',
-  unaffiliated: '#56b4e9', otherReligion: '#f0e442', mixedReligion: '#7e7396', uninhabited: '#2b3544', noEvidence: '#414a55',
-  civicLow: '#234663', civicLowerMiddle: '#3c78a3', civicUpperMiddle: '#56b4e9', civicHigh: '#b2e0f5',
-  valley: '#3e4c66', middle: '#7a68a6', peak: '#e69f00',
-  ally: '#009e73', rival: '#d55e00', proposal: '#e69f00', neutral: '#405676',
+  open: color.land, ai: tones[1], held: playerTones[0], mine: color.moon, occupied: color.occupied, ...data,
+  ...Object.fromEntries(Object.entries(conditionFill).map(([id, fill]) => [`is-${id}`, fill])),
+  rich: scale.high, comfortable: scale.higher, steady: scale.middle, poor: scale.lower, destitute: scale.low,
 };
 
 export const legends = {
-  control: [['ai', 'AI nations'], ['held', 'Players'], ['mine', 'Your nation'], ['occupied', 'Occupied']],
+  pulse: Object.entries(CONDITIONS).map(([id, name]) => [`is-${id}`, name]),
+  prosperity: [['rich', 'Rich'], ['comfortable', 'Comfortable'], ['steady', 'Steady'], ['poor', 'Poor'], ['destitute', 'Destitute']],
+  order: [['rich', 'Firm'], ['comfortable', 'Settled'], ['steady', 'Holding'], ['poor', 'Shaky'], ['destitute', 'Failing']],
+  control: [['ai', 'Free countries'], ['held', 'Players'], ['mine', 'Your nation'], ['occupied', 'Occupied']],
   government: [['democracy', 'Electoral'], ['republic', 'Other republic'], ['monarchy', 'Constitutional monarchy'],
     ['absoluteMonarchy', 'Absolute monarchy'], ['colony', 'Colony / external'], ['oneParty', 'One-party / autocracy'],
     ['military', 'Military'], ['centralized', 'Other'], ['noEvidence', 'Unrecorded']],
@@ -53,8 +48,8 @@ export const unitPaths = {
   ships: 'M2 9h12l-2 4H4ZM5 8V5h6v3ZM7 4V2h1v2Z',
   jets: 'M7 1h2l1 6 5 4v2l-5-2-1 3H7l-1-3-5 2v-2l5-4Z',
 };
-export const forceColors = { attackers: '#ff9676', defenders: '#68d4ff' };
-export const watchColors = { attackers: '#ff7d63', defenders: '#5ccfff' };
+export const forceColors = sides;
+export const watchColors = sides;
 export const intelMetricNames = {
   ...UNIT_NAMES,
   troopsJoined: 'Reinforcing troops committed',
@@ -96,21 +91,27 @@ export const app = {
   animatedLosses: new Map(),
   projection: null,
   selected: '',
-  activeTab: 'brief',
+  activeTab: 'world',
   intelTarget: '',
   outreachTarget: '',
   intelReportLimit: 8,
   groupTabs: {},
   openPanels: new Set(),
   nationBarMarkup: '',
-  wireFilter: 'all',
+  country: null,
+  vital: null,
+  storyOpen: null,
+  moreStories: false,
+  digest: null,
+  lowEffects: false,
+  pinLayer: null,
   landingDismissed: false,
   landingMarkup: '',
   warRoomWar: '',
   adviceShown: {},
   deskAdviceShown: {},
   tabBeforeWatch: null,
-  mapView: 'control',
+  mapView: 'pulse',
   legendFilter: null,
   civicQuestion: CIVIC_BELIEF_QUESTIONS[0],
   mapSize: [920, 490],
@@ -121,7 +122,6 @@ export const app = {
   pollPending: false,
   lastAccountKey: '',
   lastDeskTemplate: '',
-  lastNewsKey: '',
   lastNoticesKey: '',
   lastNavKey: '',
   toastTimer: null,
@@ -258,8 +258,8 @@ export function formatGameDuration(gameDays) {
 export function drawClock() {
   const current = gameDate(Date.now() + app.clockOffset);
   const speed = app.state.world?.speed || 12;
-  byId('game-clock').textContent = current && Number.isFinite(+current) ? dateFormat.format(current) : 'Awaiting inauguration';
-  byId('clock-meta').textContent = current ? `${speed}× speed · 1 game day = ${formatRealDuration(86_400_000 / speed)} real` : '';
+  byId('game-clock').textContent = current && Number.isFinite(+current) ? longDate.format(current) : 'Before the beginning';
+  byId('game-clock').title = current ? `Time runs ${speed} times faster here. A day passes in ${formatRealDuration(86_400_000 / speed)}.` : '';
   document.querySelectorAll('[data-countdown]').forEach(node => { node.textContent = countdown(Number(node.dataset.countdown)); });
 }
 

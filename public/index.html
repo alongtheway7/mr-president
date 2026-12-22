@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101722">
-  <meta name="description" content="Take office in a persistent historical world. Govern your nation, build alliances, and write a new history.">
+  <meta name="theme-color" content="#07090b">
+  <meta name="description" content="A world that runs itself. Watch leaders rise and fall, wars begin and faiths spread, and trace why.">
   <title>Mr. President</title>
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -12,70 +12,46 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Mr. President">
   <meta property="og:title" content="Mr. President">
-  <meta property="og:description" content="Take office in a persistent historical world. Govern your nation, build alliances, and write a new history.">
+  <meta property="og:description" content="A world that runs itself. Watch leaders rise and fall, wars begin and faiths spread, and trace why.">
   <meta property="og:url" content="https://mr-president.example.com/">
   <meta property="og:image" content="https://mr-president.example.com/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A world map above the Mr. President crest.">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/office.css">
+  <link rel="stylesheet" href="/watcher.css">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="/app.js" type="module"></script>
 </head>
 <body>
-  <header class="masthead">
-    <a class="brand" href="/" aria-label="Mr. President home">
-      <span class="crest" aria-hidden="true">
-        <svg viewBox="0 0 40 46" width="22" height="26" fill="currentColor">
-          <path d="M20 1C10.5 1 3 5 3 13c0 9.5 7 16.5 17 29 10-12.5 17-19.5 17-29 0-8-7.5-12-17-12zm0 3c7.5 0 14 3.2 14 9 0 7.2-5.5 13.5-14 24.5C11.5 26.5 6 20.2 6 13c0-5.8 6.5-9 14-9z"/>
-          <path d="M20 7l-2 5h-5l4 3-1.5 5L20 17l4.5 3L23 15l4-3h-5l-2-5z" opacity=".75"/>
-        </svg>
-      </span>
-      <span>Mr. President</span>
-    </a>
-    <div class="clock" aria-label="Game date and time">
-      <span class="clock-label">WORLD CALENDAR</span>
-      <strong id="game-clock">Awaiting inauguration</strong>
-      <span class="clock-meta" id="clock-meta"></span>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Mr. President home"><span id="brand-mark"></span><span>Mr. President</span></a>
+    <strong id="game-clock" class="date" aria-label="Date in this world"></strong>
+    <div class="country-search">
+      <label class="visually-hidden" for="country-search">Find a country</label>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+      <input id="country-search" type="search" placeholder="Find a country" autocomplete="off" aria-controls="search-results">
+      <div id="search-results" class="search-results" hidden></div>
     </div>
-    <div id="account" class="account"><span class="subtle">Connecting…</span></div>
+    <div id="account" class="account"><span class="quiet-text">Connecting</span></div>
   </header>
-  <div class="shell">
-    <main class="workspace">
-      <h1 class="visually-hidden">World atlas</h1>
-      <div id="notices" aria-live="polite"></div>
-      <section class="atlas" aria-label="World atlas">
-        <div class="map-toolbar">
-          <div class="world-label"><span id="world-state" class="eyebrow">SHARED WORLD</span><span id="map-reference" class="map-reference"></span></div>
-          <div class="country-search">
-            <label class="visually-hidden" for="country-search">Find a country</label>
-            <input id="country-search" type="search" placeholder="Find a country…" autocomplete="off" aria-controls="search-results">
-            <div id="search-results" class="search-results" hidden></div>
-          </div>
-          <label class="view-picker"><span>Map view</span>
-            <select id="map-mode" aria-label="Map view">
-              <option value="control">Control</option>
-              <option value="government">Government</option>
-              <option value="economy">Economy</option>
-              <option value="religion">Religion</option>
-              <option value="civic">Civic beliefs</option>
-              <option value="military">Military</option>
-              <option value="relations">Relations</option>
-            </select>
-          </label>
-          <label id="civic-question-picker" class="view-picker civic-question-picker" hidden><span>Survey question</span>
-            <select id="civic-question" aria-label="Civic beliefs survey question"></select>
-          </label>
-        </div>
-        <aside id="landing" class="landing" aria-label="About Mr. President" hidden></aside>
-        <div id="map-stage" class="map-stage">
-          <svg id="map" tabindex="0" aria-label="Political world map. Use arrow keys to pan and plus or minus to zoom."></svg>
-          <canvas id="battle-fx-canvas" class="battle-fx-canvas" aria-hidden="true" hidden></canvas>
-          <div id="map-status" class="map-status">Loading atlas…</div>
-          <div id="map-tooltip" class="map-tooltip" role="tooltip" hidden></div>
-          <aside id="map-force-detail" class="map-force-detail" aria-label="Deployed forces" hidden></aside>
-          <aside id="watch-result-card" class="watch-result-card" aria-label="Battle result" hidden></aside>
+  <div id="vitals" class="vitals" role="group" aria-label="The state of the world" hidden></div>
+  <main class="stage">
+    <h1 class="visually-hidden">The world</h1>
+    <section class="world-map" aria-label="Map of the world">
+      <div id="map-stage" class="map-stage">
+        <svg id="map" tabindex="0" aria-label="World map. Use the arrow keys to pan and plus or minus to zoom."></svg>
+        <canvas id="sky" class="sky" aria-hidden="true"></canvas>
+        <canvas id="battle-fx-canvas" class="battle-fx-canvas" aria-hidden="true" hidden></canvas>
+        <div id="map-status" class="map-status">Lighting the map…</div>
+        <div id="notices" class="notices" aria-live="polite"></div>
+        <aside id="landing" class="landing" aria-label="Welcome" hidden></aside>
+        <div id="map-tooltip" class="map-tooltip" role="tooltip" hidden></div>
+        <aside id="map-force-detail" class="map-force-detail" aria-label="The forces in this war" hidden></aside>
+        <aside id="watch-result-card" class="watch-result-card" aria-label="Battle result" hidden></aside>
           <aside id="battle-watch" class="battle-watch" aria-label="Watch battle" hidden>
             <div class="battle-watch-heading">
               <div class="battle-watch-title-group">
@@ -83,7 +59,7 @@
                 <span id="battle-watch-phase" class="watch-phase-badge"></span>
                 <span id="battle-watch-round" class="watch-round" title="A battle round lasts 1 game day and records a named engagement result. Capture all 4 sectors to win the war."></span>
               </div>
-              <button type="button" class="button" data-cmd="close-battle-watch">Back to atlas</button>
+              <button type="button" class="button" data-cmd="close-battle-watch">Back to the world</button>
             </div>
             <div id="watch-score" class="watch-score">
               <div class="watch-score-sides">
@@ -105,37 +81,37 @@
             <div id="watch-domains" class="watch-domains" aria-label="Combined arms domains"></div>
             <div id="watch-stance-bar" class="watch-stance-bar" aria-label="Tactical orders" hidden></div>
           </aside>
-          <div id="map-minimap" class="map-minimap" aria-label="Map overview" hidden>
-            <svg id="minimap-svg" aria-hidden="true"></svg>
-          </div>
-          <div class="zoom" aria-label="Map zoom">
-            <button data-zoom="in" type="button" aria-label="Zoom in">+</button>
-            <button data-zoom="out" type="button" aria-label="Zoom out">−</button>
-            <button data-zoom="reset" type="button" aria-label="Reset map view">⌖</button>
-          </div>
+        <div class="map-key">
+          <label class="layer"><span class="visually-hidden">Map layer</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM4.5 13l7.5 4.200 7.500-4.200"/></svg>
+            <select id="map-mode">
+              <option value="pulse">What is happening</option>
+              <option value="control">Wars and borders</option>
+              <option value="prosperity">Prosperity</option>
+              <option value="order">Order</option>
+              <option value="religion">Faith</option>
+              <option value="relations">Friends and enemies</option>
+              <option value="government">Government</option>
+              <option value="economy">Economy</option>
+              <option value="military">Strength</option>
+              <option value="civic">Beliefs</option>
+            </select>
+          </label>
+          <label id="civic-question-picker" class="layer" hidden><span class="visually-hidden">Survey question</span><select id="civic-question"></select></label>
+          <div id="legend" class="legend" aria-label="Map key"></div>
+          <p id="belief-layer-note" class="quiet-text" hidden></p>
         </div>
-        <div class="map-footer">
-          <div id="legend" class="legend" aria-label="Map legend"></div>
-          <p id="belief-layer-note" class="small subtle" hidden></p>
-          <span><a href="/data/ATTRIBUTION.txt" target="_blank" rel="noopener">Map sources</a> · <a href="/data/ruling-parties-sources.txt" target="_blank" rel="noopener">Party sources</a> · <a href="/privacy.html">Privacy</a></span>
+        <div id="map-minimap" class="map-minimap" aria-label="Map overview" hidden><svg id="minimap-svg" aria-hidden="true"></svg></div>
+        <div class="zoom" role="group" aria-label="Map zoom">
+          <button data-zoom="in" type="button" aria-label="Zoom in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button data-zoom="out" type="button" aria-label="Zoom out"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <button data-zoom="reset" type="button" aria-label="Show the whole world"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
-      </section>
-      <section id="wire" class="wire panel" aria-labelledby="wire-title">
-        <div class="section-heading">
-          <h2 id="wire-title">World Wire</h2>
-          <p id="wire-ticker" class="wire-ticker"></p>
-          <span id="wire-status" class="live-status">Standby</span>
-          <button type="button" id="wire-toggle" class="quiet wire-toggle" data-cmd="wire-toggle" aria-expanded="false" aria-controls="wire-body">Show</button>
-        </div>
-        <div id="wire-body" class="wire-body">
-          <div id="wire-filters" class="wire-filters" role="group" aria-label="Filter dispatches"></div>
-          <div id="news" class="news"><p class="empty">Waiting for the first dispatch.</p></div>
-        </div>
-      </section>
-    </main>
-    <aside class="desk panel" aria-label="Nation desk">
+      </div>
+    </section>
+    <aside class="rail" aria-label="Details">
+      <nav id="screens" class="screens" aria-label="Screens"></nav>
       <div id="nation-bar" class="nation-bar" hidden></div>
-      <nav id="desk-nav" class="desk-nav" aria-label="Nation desk views"></nav>
+      <nav id="desk-nav" class="desk-nav" aria-label="Your office"></nav>
       <div id="watch-panel" class="watch-panel" hidden>
         <button type="button" id="watch-sheet-handle" class="watch-sheet-handle" data-cmd="watch-sheet" aria-expanded="false" aria-controls="watch-panel-body">
           <span class="watch-sheet-grip" aria-hidden="true"></span><span id="watch-sheet-label">Forces and battle log</span>
@@ -149,14 +125,16 @@
           </section>
         </div>
       </div>
-      <div id="desk" class="desk-body"><h2>Choose your nation</h2><p class="subtle">Select a country on the map to open its briefing.</p></div>
+      <div id="desk" class="desk-body"><div class="waiting" aria-label="Loading"><i></i><i></i><i></i></div></div>
+      <footer class="fine-print"><span id="map-reference"></span> <a href="/data/ATTRIBUTION.txt" target="_blank" rel="noopener">Map sources</a> <a href="/data/ruling-parties-sources.txt" target="_blank" rel="noopener">Party sources</a> <a href="/privacy.html">Privacy</a> <button type="button" class="text-button" data-cmd="effects" aria-pressed="false">Fewer effects</button></footer>
     </aside>
-  </div>
+  </main>
+  <div id="ticker" class="ticker" aria-label="Latest news" hidden></div>
   <dialog id="dialog" aria-labelledby="dialog-title">
     <form id="dialog-form" method="dialog">
       <div class="dialog-heading">
         <h2 id="dialog-title"></h2>
-        <button type="button" class="quiet close" data-close-dialog aria-label="Close">×</button>
+        <button type="button" class="quiet close" data-close-dialog aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <div id="dialog-body"></div>
       <div id="dialog-actions" class="actions"></div>

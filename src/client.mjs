@@ -12,12 +12,17 @@ import {
   patchLiveMetrics, pendingAdvice, request, restoreOpenPanels, shortDate, stateQueryParams,
   stripLiveMetricValues, toast, warRoomWars,
 } from './ui/store.mjs';
-import { foldSections, renderLanding, renderNationBar, renderNavigation } from './ui/shell.mjs';
-import { WIRE_FILTERS, wireGroups, wireIcon } from './ui/wire.mjs';
+import { foldSections, isOffice, renderLanding, renderNationBar, renderNavigation, renderScreens } from './ui/shell.mjs';
+import { chronicle, loadCauses, loadChronicle, renderChronicle } from './ui/chronicle-view.mjs';
+import { loadCountry, renderCountry } from './ui/country-view.mjs';
+import { alertFollowed, digestOf, lastVisit, rememberVisit, switchAlerts, toggleFollow } from './ui/follow.mjs';
+import { mark, tintFor } from './ui/icons.mjs';
+import { drawSky, pulseAt, pulseNews } from './ui/sky.mjs';
+import { rankedStories, renderTicker, renderVitals, renderWorld, vitalOf } from './ui/world-view.mjs';
 import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
 import { createLiveChannel } from './ui/live.mjs';
 import { dispatchBrowserNotifications, registerNotificationWorker, requestBrowserNotifications } from './ui/notifications.mjs';
-import { reformOptions, renderAdmin, renderBrief, renderCouncil, renderEconomy, renderOffice } from './ui/desk-domestic.mjs';
+import { reformOptions, renderAdmin, renderCouncil, renderEconomy, renderOffice } from './ui/desk-domestic.mjs';
 import { renderForeign } from './ui/desk-diplomacy.mjs';
 import { intelMissionTime, outreachProjection, renderIntel } from './ui/desk-intel.mjs';
 import { renderWarRoom } from './ui/desk-war.mjs';
@@ -32,7 +37,7 @@ let changeWaiting = false;
 let changeTimer = null;
 
 function allTabs(own) {
-  const tabs = [['brief', 'Briefing']];
+  const tabs = [['world', 'World'], ['brief', 'Country'], ['chronicle', 'Chronicle']];
   if (own) tabs.push(['office', 'Office'], ['council', 'Council'], ['economy', 'Development'], ['foreign', 'Diplomacy'], ['intel', 'Intelligence Center'], ...featureTabs());
   if (app.state.user?.admin) tabs.push(['admin', 'Admin']);
   if (own && warRoomWars(own.id).length) tabs.push(['war-room', 'War Room']);
@@ -51,17 +56,25 @@ function onWatchChange(open) {
     app.tabBeforeWatch = app.activeTab;
     app.activeTab = 'battle';
     setWatchSheet(false);
-  } else if (app.activeTab === 'battle') app.activeTab = app.tabBeforeWatch ?? 'brief';
+  } else if (app.activeTab === 'battle') app.activeTab = app.tabBeforeWatch ?? 'world';
   renderDesk(true);
   showLanding();
 }
 
+const refreshDesk = () => renderDesk();
+
 function renderDesk(force = false) {
   const own = app.nations.get(app.state.nationId);
-  const country = app.nations.get(app.selected);
-  const feature = app.features.get(app.selected)?.properties;
   const tabs = allTabs(own);
-  if (!tabs.some(([id]) => id === app.activeTab)) app.activeTab = 'brief';
+  if (!tabs.some(([id]) => id === app.activeTab)) app.activeTab = 'world';
+  if (app.activeTab === 'brief') loadCountry(app.selected, refreshDesk);
+  if (app.activeTab === 'chronicle') loadChronicle(refreshDesk);
+  const screens = renderScreens(Boolean(own));
+  if (screens !== app.lastScreens) {
+    app.lastScreens = screens;
+    byId('screens').innerHTML = screens;
+  }
+  renderVitals();
   const attention = app.state.officeDecisions?.length ?? 0;
   const unreadCables = app.state.cables?.unread ?? 0;
   const unreadIntel = app.state.intelligence?.unread ?? 0;
@@ -84,13 +97,19 @@ function renderDesk(force = false) {
   renderNationBar();
   const root = byId('desk');
   // On a phone the battle panel is a sheet over the full-screen battle, whatever tab is chosen.
+  root.classList.toggle('office', isOffice(app.activeTab) || app.activeTab === 'admin');
   const showBattle = Boolean(app.watchView) && (app.activeTab === 'battle' || phoneScreen.matches);
   byId('watch-panel').hidden = !showBattle;
   root.hidden = showBattle;
-  if (!force && root.contains(document.activeElement) && document.activeElement.closest('form')) return;
+  // Typing is never interrupted, except in the chronicle, whose search box is put back afterwards.
+  const typing = root.contains(document.activeElement) ? document.activeElement.closest('form') : null;
+  if (!force && typing && !typing.matches('[data-chronicle]')) return;
+  const typed = typing?.matches('[data-chronicle]') ? { name: document.activeElement.name, at: document.activeElement.selectionStart, value: document.activeElement.value } : null;
   const views = {
     battle: () => '',
-    brief: () => renderBrief(country, feature, own),
+    world: renderWorld,
+    brief: () => renderCountry(own),
+    chronicle: renderChronicle,
     office: () => renderOffice(own),
     council: () => renderCouncil(own),
     economy: () => renderEconomy(own),
@@ -108,7 +127,10 @@ function renderDesk(force = false) {
     return;
   }
   const openPanels = captureOpenPanels(root);
-  const scrollTop = root.scrollTop;
+  // Another screen or another country starts from the top.
+  const place = `${app.activeTab}|${app.activeTab === 'brief' ? app.selected : ''}`;
+  const scrollTop = app.deskPlace === place ? root.scrollTop : 0;
+  app.deskPlace = place;
   app.lastDeskTemplate = template;
   root.innerHTML = markup;
   foldSections(root, app.activeTab);
@@ -116,6 +138,14 @@ function renderDesk(force = false) {
   for (const key of openPanels) app.openPanels.add(key);
   restoreOpenPanels(root, app.openPanels);
   root.scrollTop = scrollTop;
+  if (typed) {
+    const field = root.querySelector(`form[data-chronicle] [name="${typed.name}"]`);
+    if (field) {
+      if (typed.name === 'search') field.value = typed.value;
+      field.focus({ preventScroll: true });
+      if (typed.name === 'search') field.setSelectionRange(typed.at, typed.at);
+    }
+  }
   drawClock();
 }
 
@@ -189,27 +219,29 @@ function renderNotices() {
   byId('notices').innerHTML = announcements.map(note => `<div class="notice"><div><h3>World announcement</h3><p>${html(note.message)}</p></div><button type="button" class="quiet" data-cmd="dismiss" data-id="${html(note.id)}">Mark read</button></div>`).join('');
 }
 
-function renderNews() {
-  const filter = WIRE_FILTERS.find(item => item.id === app.wireFilter) ?? WIRE_FILTERS[0];
-  const feed = (app.state.world?.news ?? []).filter(entry => !filter.kinds || filter.kinds.includes(entry.kind));
-  const own = app.nations.get(app.state.nationId);
-  const key = JSON.stringify([app.state.world?.id, filter.id, own?.name, feed]);
-  const wireStatus = byId('wire-status');
-  wireStatus.textContent = app.state.world ? 'Live' : 'Standby';
-  wireStatus.classList.toggle('online', Boolean(app.state.world));
-  if (key === app.lastNewsKey) return;
-  app.lastNewsKey = key;
-  byId('wire-filters').innerHTML = WIRE_FILTERS.map(item =>
-    `<button type="button" class="wire-chip" data-cmd="wire-filter" data-id="${item.id}" aria-pressed="${item === filter}">${item.label}</button>`).join('');
-  byId('wire-ticker').textContent = app.state.world?.news?.[0]?.message ?? '';
-  const day = entry => {
-    const date = gameDate(entry.at);
-    return date && Number.isFinite(+date) ? shortDate.format(date) : '';
-  };
-  const groups = wireGroups(feed, day, own ? [own.name, own.historicalName] : []);
-  byId('news').innerHTML = groups.length ? groups.map(group => `<section class="wire-day"><h3>${html(group.day)}</h3><ul>${group.items.map(item =>
-    `<li class="dispatch${item.own ? ' own' : ''}${item.level ? ' headline' : ''}"><svg viewBox="0 0 16 16" role="img" aria-label="${html(label(item.kind))}"><path d="${wireIcon(item.kind)}"></path></svg><p class="dispatch-message">${html(item.message)}${item.why ? `<small>${html(item.why)}</small>` : ''}</p></li>`).join('')}</ul></section>`).join('')
-    : `<p class="empty">${app.state.world ? 'No dispatches in this view.' : 'Waiting for the first dispatch.'}</p>`;
+const AWAY = 2 * 3_600_000;
+
+// Catches the reader up once per visit, if they have been away long enough to miss something.
+async function prepareDigest() {
+  const { world } = app.state;
+  if (!world?.vitals || app.digestFor === world.id) return;
+  app.digestFor = world.id;
+  const since = lastVisit(world.id);
+  if (!since || app.lastResponse - since < AWAY) return;
+  try {
+    const { events } = await request('/api/chronicle?level=headline&limit=100');
+    app.digest = digestOf(events, since);
+    if (app.digest.length) renderDesk(true);
+  } catch { /* The world itself is already on screen. */ }
+}
+
+function followNews() {
+  const { world } = app.state;
+  if (!world?.vitals) return;
+  alertFollowed(pulseNews(world.ticker, tintFor));
+  renderTicker();
+  prepareDigest();
+  if (!document.hidden) rememberVisit(world.id, app.lastResponse);
 }
 
 function applyState(payload, force = false) {
@@ -232,7 +264,8 @@ function applyState(payload, force = false) {
     app.viewTouched = false;
     app.selected = app.state.nationId || '';
     app.outreachTarget = '';
-    app.activeTab = app.state.nationId ? 'office' : app.state.user?.admin ? 'admin' : 'brief';
+    app.activeTab = 'world';
+    Object.assign(app, { country: null, storyOpen: null, digest: null, tickerId: undefined });
     mapController.resetView();
   } else if (oldNation !== app.state.nationId && app.state.nationId) {
     app.selected = app.state.nationId;
@@ -246,13 +279,13 @@ function applyState(payload, force = false) {
       mapController.paintMap();
     });
   }
-  if (!app.state.user && ['office', 'admin', 'council', 'economy', 'foreign', 'intel'].includes(app.activeTab)) app.activeTab = 'brief';
+  if (!app.state.user && ['office', 'admin', 'council', 'economy', 'foreign', 'intel'].includes(app.activeTab)) app.activeTab = 'world';
   if (app.state.user?.admin && !app.state.world) app.activeTab = 'admin';
   drawClock();
   renderAccount();
   renderNotices();
-  renderNews();
   renderDesk(force || lostAdmin);
+  followNews();
   showLanding();
   mapController.syncMap();
   dispatchBrowserNotifications(app.state, tab => {
@@ -287,10 +320,11 @@ async function poll() {
   app.pollPending = true;
   try {
     const response = await readState(true);
+    document.body.classList.remove('offline');
     if (!app.actionPending) applyState(response);
   } catch (error) {
-    byId('wire-status').textContent = 'Offline';
-    byId('wire-status').classList.remove('online');
+    document.body.classList.add('offline');
+    console.error(error);
     if (!app.lastResponse) {
       byId('account').textContent = 'Connection unavailable';
       byId('map-status').textContent = error.message;
@@ -534,7 +568,7 @@ async function handleCommand(target) {
       app.activeTab = 'war-room';
       app.warRoomWar = id;
       renderDesk(true);
-      byId('desk').scrollIntoView({ block: 'start' });
+      byId('desk').scrollTop = 0;
       break;
     case 'intel-sharing':
       await act('intelSharing', { enabled: fields.enabled === 'true' }, 'Sharing preference updated.');
@@ -546,7 +580,7 @@ async function handleCommand(target) {
     case 'map-select':
       byId('country-search').value = '';
       renderSearch();
-      mapController.selectCountry(id, true, true);
+      mapController.selectCountry(id, true);
       break;
     case 'watch-battle':
       mapController.openBattleWatch(id);
@@ -568,23 +602,83 @@ async function handleCommand(target) {
       mapController.paintMap();
       break;
     }
-    case 'wire-toggle': {
-      const open = !byId('wire').classList.contains('open');
-      byId('wire').classList.toggle('open', open);
-      target.setAttribute('aria-expanded', String(open));
-      target.textContent = open ? 'Hide' : 'Show';
+    case 'vital': {
+      const vital = vitalOf(id);
+      const off = app.vital === id;
+      app.vital = off ? null : id;
+      app.mapView = off ? 'pulse' : vital.view;
+      app.legendFilter = !off && vital.filter ? { view: 'pulse', key: `is-${vital.filter}` } : null;
+      byId('map-mode').value = app.mapView;
+      if (!app.watchView) app.activeTab = 'world';
+      renderDesk(true);
+      mapController.paintMap();
       break;
     }
-    case 'wire-filter':
-      app.wireFilter = id;
-      renderNews();
-      document.querySelector(`[data-cmd="wire-filter"][data-id="${id}"]`)?.focus({ preventScroll: true });
+    case 'story': {
+      const story = rankedStories().find(item => item.id === id);
+      if (!story) break;
+      const opening = app.storyOpen !== id;
+      app.storyOpen = opening ? id : null;
+      if (!app.watchView) app.activeTab = 'world';
+      renderDesk(true);
+      if (opening && story.nations[0]) {
+        mapController.frameCountry(story.nations[0]);
+        story.nations.slice(0, 6).forEach(nation => pulseAt(nation, tintFor(story.kind)));
+      }
+      mapController.paintMap();
+      document.querySelector(`#desk [data-cmd="story"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      break;
+    }
+    case 'more-stories':
+      app.moreStories = !app.moreStories;
+      renderDesk(true);
+      break;
+    case 'digest-close':
+      app.digest = null;
+      renderDesk(true);
+      break;
+    case 'ticker':
+    case 'show-nation':
+      if (id) {
+        mapController.frameCountry(id);
+        pulseAt(id);
+      }
+      if (cmd === 'ticker' && id) mapController.selectCountry(id);
+      break;
+    case 'follow':
+      toast(toggleFollow(id) ? 'Following. Its stories will come first.' : 'No longer following.');
+      renderDesk(true);
+      document.querySelector('#desk [data-cmd="follow"]')?.focus({ preventScroll: true });
+      break;
+    case 'alerts': {
+      const result = await switchAlerts();
+      toast({ on: 'You will hear about big news from countries you follow.', off: 'Alerts are off.', blocked: 'Your browser is blocking notifications for this site.', unsupported: 'This browser cannot show notifications.' }[result], ['blocked', 'unsupported'].includes(result));
+      renderDesk(true);
+      break;
+    }
+    case 'history-of':
+      Object.assign(chronicle, { nation: id, search: '', topic: 'all' });
+      app.activeTab = 'chronicle';
+      renderDesk(true);
+      byId('desk').scrollTop = 0;
+      break;
+    case 'causes':
+      await loadCauses(Number(id), () => renderDesk(true));
+      break;
+    case 'chronicle-older':
+      loadChronicle(refreshDesk, true);
+      break;
+    case 'effects':
+      app.lowEffects = !app.lowEffects;
+      try { localStorage.setItem('watcher-effects', app.lowEffects ? 'low' : 'full'); } catch { /* Storage can be unavailable. */ }
+      target.setAttribute('aria-pressed', String(app.lowEffects));
+      drawSky();
       break;
     case 'browse-nations':
       app.landingDismissed = true;
       try { sessionStorage.setItem('mr-landing', 'seen'); } catch { /* Storage can be unavailable. */ }
       showLanding();
-      byId('country-search').focus();
+      byId('map').focus({ preventScroll: true });
       break;
     case 'watch-sheet':
       setWatchSheet(!byId('watch-panel').classList.contains('expanded'));
@@ -784,7 +878,27 @@ function onFormInput(event) {
   }
 }
 
-document.addEventListener('input', onFormInput);
+let searchTimer = null;
+function onChronicleInput(event) {
+  const form = event.target.closest('form[data-chronicle]');
+  if (!form) return false;
+  const { search, topic, level } = fieldValues(form);
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    if (search === chronicle.search && topic === chronicle.topic && level === chronicle.level) return;
+    Object.assign(chronicle, { search, topic, level });
+    const { name, selectionStart } = document.activeElement ?? {};
+    renderDesk(true);
+    const field = document.querySelector(`form[data-chronicle] [name="${name}"]`);
+    field?.focus({ preventScroll: true });
+    if (name === 'search') field?.setSelectionRange(selectionStart, selectionStart);
+  }, event.target.name === 'search' ? 350 : 0);
+  return true;
+}
+document.addEventListener('input', event => { if (!onChronicleInput(event)) onFormInput(event); });
+document.addEventListener('submit', event => { if (event.target.matches('form[data-chronicle]')) event.preventDefault(); });
+byId('brand-mark').innerHTML = mark(30);
+try { app.lowEffects = localStorage.getItem('watcher-effects') === 'low'; } catch { /* Storage can be unavailable. */ }
 document.addEventListener('change', onFormInput);
 byId('country-search').addEventListener('input', renderSearch);
 byId('country-search').addEventListener('focus', renderSearch);
@@ -800,8 +914,10 @@ byId('country-search').addEventListener('keydown', event => {
   } else if (event.key === 'Escape') byId('search-results').hidden = true;
 });
 byId('map-mode').addEventListener('change', event => {
-  app.mapView = Object.hasOwn(legends, event.target.value) ? event.target.value : 'control';
+  app.mapView = Object.hasOwn(legends, event.target.value) ? event.target.value : 'pulse';
   app.legendFilter = null;
+  app.vital = null;
+  renderVitals();
   const picker = byId('civic-question-picker');
   if (picker) picker.hidden = app.mapView !== 'civic';
   mapController.paintMap();
@@ -815,7 +931,7 @@ if (civicSelect) {
   });
 }
 document.querySelector('.zoom').addEventListener('click', event => {
-  const { zoom } = event.target.dataset;
+  const { zoom } = event.target.closest('button')?.dataset ?? {};
   if (zoom === 'reset') mapController.resetView();
   if (zoom === 'in' || zoom === 'out') mapController.zoomAt(app.transform.k * (zoom === 'in' ? 1.42 : 1 / 1.42), app.mapSize[0] / 2, app.mapSize[1] / 2);
 });
@@ -827,7 +943,7 @@ const coordinates = event => {
 };
 const distance = ([x, y], [otherX, otherY]) => Math.hypot(x - otherX, y - otherY);
 canvas.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || event.target.closest('.war-marker')) return;
+  if (event.button !== 0 || event.target.closest('.war-marker, .story-pin')) return;
   const point = coordinates(event);
   app.pointerPositions.set(event.pointerId, point);
   if (!app.gesture) app.gesture = { start: point, id: event.target.dataset.country, moved: false };
@@ -868,14 +984,14 @@ function finishPointer(event, choose) {
   const target = app.gesture;
   app.gesture = null;
   canvas.classList.remove('dragging');
-  if (choose && !target.moved && target.id) mapController.selectCountry(target.id, false, event.pointerType !== 'mouse');
+  if (choose && !target.moved && target.id) mapController.selectCountry(target.id);
 }
 canvas.addEventListener('pointerup', event => finishPointer(event, true));
 canvas.addEventListener('pointercancel', event => finishPointer(event, false));
 canvas.addEventListener('lostpointercapture', event => finishPointer(event, false));
 canvas.addEventListener('pointerleave', () => { byId('map-tooltip').hidden = true; });
 canvas.addEventListener('keydown', event => {
-  const badge = event.target.closest('.war-marker');
+  const badge = event.target.closest('.war-marker, .story-pin');
   if (!badge || !['Enter', ' '].includes(event.key)) return;
   event.preventDefault();
   handleCommand(badge);

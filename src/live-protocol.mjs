@@ -12,6 +12,8 @@ const SHAPE = map({
   world: map({
     nations: list(),
     news: list(),
+    ticker: list(),
+    stories: list(),
     wars: list(map({ battles: list(), reports: list() })),
   }),
 });

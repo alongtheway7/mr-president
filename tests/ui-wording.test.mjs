@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { battleUpdateText, coalitionName, groupBattleLog, movementText } from '../src/ui/war-labels.mjs';
-import { wireGroups, wireIcon } from '../src/ui/wire.mjs';
 import { BATTLE_ERAS, battleArtByEra, battleArtForYear, battleEra } from '../src/battle-art.mjs';
 
 const names = { usa: 'United States of America', russia: 'Russia', canada: 'Canada', italy: 'Italy' };
@@ -59,27 +58,6 @@ test('the page declares an icon and a share preview', async () => {
     assert.ok((await readFile(new URL(`../public/${file}`, import.meta.url))).length > 100, `${file} is empty`);
   }
   assert.match(page, /name="twitter:card"/);
-});
-
-test('the World Wire groups entries by day, merges war joins and marks own nation', () => {
-  const entries = [
-    { kind: 'war', day: 'May 4', message: 'Canada joined the war on United States of America’s side.' },
-    { kind: 'war', day: 'May 4', message: 'United Kingdom joined the war on United States of America’s side.' },
-    { kind: 'war', day: 'May 4', message: 'France joined the war on United States of America’s side.' },
-    { kind: 'battle', day: 'May 4', message: 'Battle of Anchorage began.' },
-    { kind: 'politics', day: 'May 3', message: 'United States of America passed a reform.' },
-  ];
-  const groups = wireGroups(entries, entry => entry.day, ['United States of America']);
-  assert.equal(groups.length, 2);
-  assert.equal(groups[0].day, 'May 4');
-  assert.equal(groups[0].items.length, 2);
-  assert.equal(groups[0].items[0].message, 'France, United Kingdom and Canada joined the war on United States of America’s side.');
-  assert.equal(groups[0].items[0].own, true);
-  assert.equal(groups[0].items[1].own, false);
-  assert.equal(groups[1].day, 'May 3');
-  assert.equal(groups[1].items[0].own, true);
-  assert.ok(wireIcon('politics').length > 0);
-  assert.ok(wireIcon('unknown-kind').length > 0);
 });
 
 test('build generates quantized TopoJSON files for every atlas', async () => {

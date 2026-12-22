@@ -1,10 +1,9 @@
-import { geoArea, geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
+import { geoArea, geoNaturalEarth1, geoPath } from 'd3-geo';
 import { feature as topoFeatures } from 'topojson-client';
 import { FRONT_SECTORS } from '../diplomacy.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
 import { berthRoute, routePosition, waterGrid, waterRoute } from '../atlas-water.mjs';
 import { watchFormations } from '../watch-formations.mjs';
-import { countryOverview } from '../features/agenda.mjs';
 import {
   amount, app, button, byId, clamp, coalitionName, colors, forceColors, html, isParticipant, legends,
   mapTones, movementText, normalized, playerColors, relation, svg, unitPaths,
@@ -17,6 +16,11 @@ import {
 } from './battle-watch.mjs';
 import { clearGeometry, countryShape, ringPath, sectorAt, sectorShapes } from './geometry.mjs';
 import { paintCountryLabels } from './map-labels.mjs';
+import { CONDITIONS } from '../pulse.mjs';
+import { conditionTint, icon, iconFor, ICONS, tintFor } from './icons.mjs';
+import { drawSky, placeLights, pulseAt } from './sky.mjs';
+import { color, conditionFill } from './tokens.mjs';
+import { rankedStories } from './world-view.mjs';
 
 // Set by the build. Map files are cached under it until their content changes.
 const DATA_VERSION = typeof __DATA_VERSION__ === 'string' ? __DATA_VERSION__ : 'local';
@@ -60,7 +64,11 @@ function economyKey(nation) {
   return 'agrarian';
 }
 
+const step = value => value >= 72 ? 'rich' : value >= 56 ? 'comfortable' : value >= 40 ? 'steady' : value >= 24 ? 'poor' : 'destitute';
+
 function nationLegendKey(nation, view = app.mapView) {
+  if (view === 'pulse') return nation?.condition ? `is-${nation.condition}` : 'open';
+  if (view === 'prosperity' || view === 'order') return nation?.life ? step(nation.life[view === 'order' ? 'stability' : 'prosperity']) : 'open';
   if (view === 'religion') return religionMapKey(nation?.historicalEvidence?.religion);
   if (view === 'civic') {
     const share = civicReading(nation)?.share;
@@ -75,8 +83,9 @@ function nationLegendKey(nation, view = app.mapView) {
     return strength >= 115 ? 'peak' : strength >= 70 ? 'middle' : 'valley';
   }
   if (view === 'relations') {
-    if (nation.id === app.state.nationId) return 'mine';
-    const status = relation(app.state.nationId, nation.id)?.status;
+    const centre = app.state.nationId || app.selected;
+    if (nation.id === centre) return 'mine';
+    const status = relation(centre, nation.id)?.status;
     return { allied: 'ally', rival: 'rival', proposed: 'proposal' }[status] || 'neutral';
   }
   if (nation.id === app.state.nationId) return 'mine';
@@ -114,7 +123,34 @@ function beliefsMapSummary(nation) {
   };
 }
 
+// Each condition has a pattern as well as a colour, so it can be told apart without colour.
+const CONDITION_MARKS = {
+  war: [['path', { d: 'M0 0V8M4 0V8', 'stroke-width': 1.6 }]],
+  plague: [['circle', { cx: 2, cy: 2, r: 1.1 }], ['circle', { cx: 6, cy: 6, r: 1.1 }]],
+  revolt: [['path', { d: 'M0 4H8', 'stroke-width': 1.4, 'stroke-dasharray': '3 2' }]],
+  collapsed: [['path', { d: 'M0 0L8 8M8 0L0 8', 'stroke-width': .9 }]],
+  occupied: [['path', { d: 'M0 0V8', 'stroke-width': 3 }]],
+};
+
+function conditionPaint(id) {
+  const marks = CONDITION_MARKS[id];
+  if (!marks) return conditionFill[id] ?? color.land;
+  const key = `condition-${id}`;
+  if (!byId(key)) {
+    const pattern = svg('pattern', { id: key, class: 'hatch', width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: `rotate(45) scale(${1 / app.transform.k})` });
+    pattern.append(svg('rect', { width: 8, height: 8, fill: conditionFill[id] }));
+    for (const [name, attributes] of marks) {
+      const line = name === 'path';
+      pattern.append(svg(name, { ...attributes, fill: line ? 'none' : color[id], stroke: line ? color[id] : 'none', opacity: .34 }));
+    }
+    app.mapDefs.append(pattern);
+  }
+  return `url(#${key})`;
+}
+
 function countryColor(nation) {
+  if (app.mapView === 'pulse') return conditionPaint(nation?.condition);
+  if (app.mapView === 'prosperity' || app.mapView === 'order') return colors[nationLegendKey(nation)];
   if (app.mapView === 'religion') return colors[religionMapKey(nation?.historicalEvidence?.religion)];
   if (app.mapView === 'civic') {
     const share = civicReading(nation)?.share;
@@ -129,8 +165,9 @@ function countryColor(nation) {
     return colors[strength >= 115 ? 'peak' : strength >= 70 ? 'middle' : 'valley'];
   }
   if (app.mapView === 'relations') {
-    if (nation.id === app.state.nationId) return colors.mine;
-    const status = relation(app.state.nationId, nation.id)?.status;
+    const centre = app.state.nationId || app.selected;
+    if (nation.id === centre) return colors.mine;
+    const status = relation(centre, nation.id)?.status;
     return colors[{ allied: 'ally', rival: 'rival', proposed: 'proposal' }[status] || 'neutral'];
   }
   return controlColor(nation);
@@ -151,7 +188,7 @@ function occupantColor(id) {
   if (id === app.state.nationId) return colors.mine;
   const nation = app.nations.get(id);
   if (nation?.owner) return controlColor(nation);
-  return `hsl(${hash(id) % 360} 64% 62%)`;
+  return playerColors[hash(id) % playerColors.length];
 }
 
 // Occupied land blends toward the occupier's colour with a fine diagonal accent instead of harsh stripes.
@@ -327,7 +364,46 @@ function paintSectors(id, sectors, front, watched, extraContested = []) {
   }
 }
 
-const SWORDS = 'M-9 -9L5 5M2 8L8 2M5 5L9 9M9 -9L-5 5M-2 8L-8 2M-5 5L-9 9';
+const SWORDS = 'M-8 -8L5 5M8 -8L-5 5M-8 2L-2 8M8 2L2 8M-7 7L-8.500 8.500M7 7L8.500 8.500';
+
+// Signs for the main stories, on the country they concern. Wars have markers of their own.
+function paintStoryPins(watched) {
+  app.pinLayer.replaceChildren();
+  if (watched || app.mapView !== 'pulse') return;
+  const taken = new Set();
+  for (const story of rankedStories()) {
+    const [id] = story.nations;
+    if (story.warId || !id || taken.has(id) || !app.shapes.has(id) || taken.size >= 8) continue;
+    const point = countryShape(id)?.label;
+    if (!point) continue;
+    taken.add(id);
+    const pin = svg('g', { class: `story-pin${app.storyOpen === story.id ? ' open' : ''}`, role: 'button', tabindex: '0', 'data-cmd': 'story', 'data-id': story.id,
+      'data-map-x': point[0], 'data-map-y': point[1], 'aria-label': story.title, style: `--tint:${tintFor(story.kind, story.type)}` });
+    const title = svg('title');
+    title.textContent = story.title;
+    const drawing = svg('g', { transform: 'translate(-8.500 -8.500) scale(.71)', class: 'pin-icon' });
+    drawing.innerHTML = ICONS[iconFor(story.kind, story.type)];
+    pin.append(title, svg('circle', { r: 14, class: 'pin-disc' }), drawing);
+    app.pinLayer.append(pin);
+  }
+  placeStoryPins();
+}
+
+function placeStoryPins() {
+  const k = app.transform.k;
+  const size = app.mapSize[0] < 700 ? .72 : 1;
+  const placed = [...(app.forceLayer?.querySelectorAll('.war-marker') ?? [])].map(node => [Number(node.dataset.mapX), Number(node.dataset.mapY) - 42 / k]);
+  for (const pin of app.pinLayer?.children ?? []) {
+    const [x, y] = [Number(pin.dataset.mapX), Number(pin.dataset.mapY)];
+    // Signs that would cover one another wait until the map is closer.
+    const covered = placed.some(([a, b]) => Math.hypot(a - x, b - y) * k < 30 * size);
+    pin.style.display = covered ? 'none' : '';
+    if (covered) continue;
+    placed.push([x, y]);
+    // Above the country's name rather than over it.
+    pin.setAttribute('transform', `translate(${x} ${y - 21 * size / k}) scale(${size / k})`);
+  }
+}
 
 // One marker per war, on the front: crossed swords and the number of countries on each side.
 function paintWarMarker(war, anchor) {
@@ -378,8 +454,8 @@ function projectedWater() {
   context.fillStyle = '#fff';
   const globe = new Path2D(geoPath(app.projection)({ type: 'Sphere' }));
   context.fill(globe);
-  context.fillStyle = '#000';
-  context.strokeStyle = '#000';
+  context.fillStyle = 'black';
+  context.strokeStyle = 'black';
   context.lineWidth = 13;
   context.stroke(globe);
   for (const shape of app.shapes.values()) {
@@ -423,8 +499,8 @@ function regionalWater() {
   context.fillStyle = '#fff';
   context.fillRect(0, 0, width, height);
   context.setTransform(k, 0, 0, k, x, y);
-  context.fillStyle = '#000';
-  context.strokeStyle = '#000';
+  context.fillStyle = 'black';
+  context.strokeStyle = 'black';
   context.lineWidth = 10 / k;
   for (const shape of app.shapes.values()) {
     const outline = shape.getAttribute('d');
@@ -554,8 +630,8 @@ export function renderForceDetail() {
   const name = id => app.nations.get(id)?.name ?? id;
   const markup = `<header><div><strong>${html(name(war.attacker))} vs. ${html(name(war.defender))}</strong><p>${html(title)}</p><p>${html(movementText(war))}</p>
     ${war.aim?.motive === 'coalition' ? '<p>A coalition formed against an aggressor.</p>' : ''}
-    ${watching ? '' : button('Watch battle', 'watch-battle', { id: war.id }, 'primary')}</div>
-    <button type="button" class="quiet force-close" data-cmd="close-force-map" aria-label="Close war details">×</button></header>
+    ${watching ? '' : button('Watch the front', 'watch-battle', { id: war.id }, 'primary')}</div>
+    <button type="button" class="quiet force-close" data-cmd="close-force-map" aria-label="Close">${icon('close')}</button></header>
     ${sides}${!participant && withheld ? '<p class="small subtle">Exact force counts are not public.</p>' : ''}`;
   if (app.forceDetailKey !== markup) {
     const focused = root.contains(document.activeElement);
@@ -594,14 +670,12 @@ export function renderSearch() {
   if (results) results.splice(0, results.length, ...results.sort((a, b) => rank(a) - rank(b)).slice(0, 10));
   root.hidden = !query;
   if (!query) return;
-  const allNations = [...app.nations.values()];
   root.innerHTML = results.length ? results.map(feature => {
     const { id, historicalName } = feature.properties;
     const nation = app.nations.get(id);
     const name = nation?.name || historicalName;
     const startingName = nation?.startingName ?? historicalName;
-    const overview = nation ? countryOverview(nation, allNations) : null;
-    const badge = overview ? `<span class="difficulty-chip ${overview.rating.toLowerCase()}">${html(overview.rating)}</span>` : '';
+    const badge = nation?.condition ? `<span class="tip-condition" style="--tint:${conditionTint(nation.condition)}">${icon(nation.condition)}${CONDITIONS[nation.condition]}</span>` : '';
     return `<button type="button" data-cmd="map-select" data-id="${html(id)}"><span>${html(name)}${name === startingName ? '' : ` <small class="subtle">${html(startingName)}</small>`}</span>${badge}</button>`;
   }).join('') : '<p class="small subtle">No matching country.</p>';
 }
@@ -610,7 +684,7 @@ export function mapReference(world) {
   const map = world?.map;
   if (!map) return 'Modern reference · Natural Earth 5.1.2';
   const borders = map.label || map.source || `${map.year} border reference`;
-  return `${world.startYear} start · ${borders}`;
+  return `World began in ${world.startYear}. ${borders}.`;
 }
 
 export function createMapController({ renderDesk, onWatchChange }) {
@@ -622,8 +696,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
     app.transform.x = clamp(app.transform.x, width * (1 - app.transform.k), 0);
     app.transform.y = clamp(app.transform.y, height * (1 - app.transform.k), 0);
     app.mapGroup?.setAttribute('transform', `translate(${app.transform.x} ${app.transform.y}) scale(${app.transform.k})`);
-    // The grid is context for the whole globe. It fades out between 4× and 6× zoom.
-    byId('map-stage').style.setProperty('--graticule-fade', clamp((6 - app.transform.k) / 2, 0, 1).toFixed(2));
+    drawSky();
+    placeStoryPins();
     const watched = app.watchView && app.state.world?.wars.find(war => war.id === app.watchView.warId);
     byId('watch-stripes')?.setAttribute('patternTransform', `rotate(35) scale(${1 / app.transform.k})`);
     byId('battle-stripes')?.setAttribute('patternTransform', `rotate(35) scale(${1 / app.transform.k})`);
@@ -674,7 +748,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
       const nation = app.nations.get(id);
       const background = !app.features.get(id).properties.playable;
       const occupier = nation?.occupiedBy && nation.occupiedBy !== id ? nation.occupiedBy : null;
-      let fill = background ? '#273347' : countryColor(nation);
+      let fill = background ? color.idle : countryColor(nation);
       if (watched) fill = watchTerritoryColor(watched, occupier ?? id, Boolean(occupier));
       else if (occupier && app.mapView === 'control') fill = hatch(controlColor(nation), occupantColor(occupier));
       shape.setAttribute('fill', fill);
@@ -740,6 +814,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
       paintWatchSprites(war, anchor, formations, front);
     }
     updateForceTransforms();
+    paintStoryPins(watched);
+    drawSky();
     paintWatchOverlay(watched);
     paintCountryLabels();
     if (focused) warMarkerNode(focused)?.focus({ preventScroll: true });
@@ -759,7 +835,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
   function paintLegend(watched, mapWars) {
     const swatch = (color, label) => `<span><i class="swatch" style="--color:${color}" aria-hidden="true"></i>${html(label)}</span>`;
     if (watched) {
-      byId('legend').innerHTML = swatch('#ff7d63', coalitionName(watched, 'attackers')) + swatch('#5ccfff', coalitionName(watched, 'defenders'))
+      byId('legend').innerHTML = swatch(forceColors.attackers, coalitionName(watched, 'attackers')) + swatch(forceColors.defenders, coalitionName(watched, 'defenders'))
         + '<span><i class="swatch watch-contested-swatch" aria-hidden="true"></i>Contested sector</span>'
         + (isParticipant(watched) ? '<span>Unit bars show confirmed remaining strength</span>' : '');
       return;
@@ -820,7 +896,11 @@ export function createMapController({ renderDesk, onWatchChange }) {
     const [width, height] = app.mapSize;
     const [, north] = app.projection([0, VIEW_NORTH]);
     const [, south] = app.projection([0, VIEW_SOUTH]);
-    if (!matchMedia('(max-width: 760px)').matches) return { x: 0, y: 0, k: 1 };
+    if (!matchMedia('(max-width: 760px)').matches) {
+      // Fill the stage a little more, giving up empty Pacific in the west so that New Zealand stays in view.
+      const k = clamp(height / (south - north), 1, 1.07);
+      return { k, x: width * (1 - k), y: clamp(height / 2 - (north + south) / 2 * k, height * (1 - k), 0) };
+    }
     const k = clamp(height / (south - north), 1, 6);
     const focus = countryShape(app.state.nationId)?.label ?? app.projection([10, 22]);
     return {
@@ -836,7 +916,6 @@ export function createMapController({ renderDesk, onWatchChange }) {
     clearGeometry();
     const [width, height] = app.mapSize;
     canvas.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    const globe = { type: 'Sphere' };
     const band = { type: 'MultiPoint', coordinates: Array.from({ length: 37 }, (_, i) => i * 10 - 180)
       .flatMap(longitude => [[longitude, VIEW_NORTH], [longitude, VIEW_SOUTH]]) };
     app.projection = geoNaturalEarth1().fitExtent([[6, 6], [width - 6, height - 6]], band);
@@ -844,17 +923,15 @@ export function createMapController({ renderDesk, onWatchChange }) {
     canvas.replaceChildren();
     const defs = svg('defs');
     const stripes = svg('pattern', { id: 'battle-stripes', width: '6', height: '6', patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
-    stripes.append(svg('rect', { width: '6', height: '6', fill: '#e8b66c', 'fill-opacity': '.14' }));
-    stripes.append(svg('path', { d: 'M 0 0 V 6', stroke: '#f5d496', 'stroke-opacity': '.48', 'stroke-width': '1' }));
+    stripes.append(svg('rect', { width: '6', height: '6', fill: color.war, 'fill-opacity': '.16' }));
+    stripes.append(svg('path', { d: 'M 0 0 V 6', stroke: color.war, 'stroke-opacity': '.7', 'stroke-width': '1' }));
     const watchStripes = svg('pattern', { id: 'watch-stripes', width: '9', height: '9', patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
-    watchStripes.append(svg('rect', { width: '9', height: '9', fill: '#f0c478', 'fill-opacity': '.06' }));
-    watchStripes.append(svg('path', { d: 'M 0 0 V 9', stroke: '#f3d299', 'stroke-opacity': '.2', 'stroke-width': '1' }));
+    watchStripes.append(svg('rect', { width: '9', height: '9', fill: color.war, 'fill-opacity': '.06' }));
+    watchStripes.append(svg('path', { d: 'M 0 0 V 9', stroke: color.war, 'stroke-opacity': '.3', 'stroke-width': '1' }));
     defs.append(stripes, watchStripes);
     app.mapDefs = defs;
     canvas.append(defs);
     app.mapGroup = svg('g');
-    app.mapGroup.append(svg('path', { d: path(globe), class: 'ocean' }));
-    app.mapGroup.append(svg('path', { d: path(geoGraticule10()), class: 'graticule' }));
     const territoryLayer = svg('g');
     const subdivisionLayer = svg('g', { class: 'subdivision-borders', 'aria-hidden': 'true' });
     app.warLayer = svg('g', { 'aria-hidden': 'true' });
@@ -880,11 +957,13 @@ export function createMapController({ renderDesk, onWatchChange }) {
     app.nameLayer = svg('g', { 'aria-hidden': 'true', class: 'country-names' });
     app.battlePin = svg('g', { 'aria-hidden': 'true', class: 'battle-pin' });
     app.forceLayer = svg('g', { class: 'force-layer' });
+    app.pinLayer = svg('g', { class: 'story-pins' });
     app.watchLayer = svg('g', { class: 'watch-overlay', 'aria-hidden': 'true' });
     app.watchLabels = svg('g', { class: 'watch-overlay', 'aria-hidden': 'true' });
-    app.mapGroup.append(territoryLayer, subdivisionLayer, app.warLayer, app.glowLayer, app.nameLayer, app.watchLayer, app.forceLayer, app.watchLabels, app.battlePin);
+    app.mapGroup.append(territoryLayer, subdivisionLayer, app.warLayer, app.glowLayer, app.nameLayer, app.watchLayer, app.pinLayer, app.forceLayer, app.watchLabels, app.battlePin);
     canvas.append(app.mapGroup);
     buildMinimap();
+    placeLights();
     if (!app.viewTouched && !app.watchView) app.transform = homeView();
     applyTransform();
     paintMap();
@@ -893,8 +972,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
   async function syncMap() {
     const current = app.state.world;
     const next = current?.map?.file || 'world-modern-expanded.geojson';
-    byId('world-state').textContent = current ? 'SHARED WORLD' : 'ATLAS PREVIEW';
-    byId('map-reference').textContent = mapReference(current);
+    byId('map-reference').textContent = current ? `World began in ${current.startYear}.` : '';
+    byId('map-reference').title = mapReference(current);
     if (app.mapFile === next) {
       paintMap();
       return;
@@ -902,7 +981,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     if (!/^[a-zA-Z0-9.-]+$/.test(next)) return;
     const ticket = ++app.mapTicket;
     byId('map-status').hidden = false;
-    byId('map-status').textContent = 'Loading atlas…';
+    byId('map-status').textContent = 'Lighting the map…';
     try {
       const load = async url => {
         const response = await fetch(url);
@@ -987,17 +1066,15 @@ export function createMapController({ renderDesk, onWatchChange }) {
     applyTransform();
   }
 
-  function selectCountry(id, center = false, scroll = false) {
+  function selectCountry(id, center = false) {
     if (!app.features.has(id) && !app.nations.has(id)) return;
     app.selected = id;
     // While a battle is on screen the desk keeps showing it.
     if (app.activeTab !== 'foreign' && !app.watchView) app.activeTab = 'brief';
+    pulseAt(id);
     if (center && app.projection && !app.watchView) frameCountry(id);
     renderDesk(true);
     paintMap();
-    if (scroll && innerWidth <= 760) {
-      byId('desk-nav').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-    }
   }
 
   function showTooltip(event) {
@@ -1030,7 +1107,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
         information = `<dl class="battle-tooltip">${members('attackers')}${members('defenders')}<dt>Controls this sector</dt><dd>${html(nameOf(battle.heldBy))}</dd><dt>Battle advantage</dt><dd>${html(advantage)}${war.status === 'paused' ? ' · combat paused' : ''}</dd></dl>`;
       }
     }
-    tip.innerHTML = `<strong>${html(name)}</strong>${name === startingName ? '' : `<span class="subtle">Historical name: ${html(startingName)}</span>`}${information}`;
+    const state = country?.condition && app.mapView === 'pulse' ? `<span class="tip-condition" style="--tint:${conditionTint(country.condition)}">${icon(country.condition)}${CONDITIONS[country.condition]}</span>` : '';
+    tip.innerHTML = `<strong>${html(name)}</strong>${state}${name === startingName ? '' : `<span class="subtle">Once ${html(startingName)}</span>`}${information}`;
     tip.hidden = false;
     tip.style.left = `${clamp(event.clientX - rect.left + 12, 4, Math.max(4, rect.width - tip.offsetWidth - 4))}px`;
     tip.style.top = `${clamp(event.clientY - rect.top + 14, 4, Math.max(4, rect.height - tip.offsetHeight - 4))}px`;
@@ -1038,7 +1116,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
 
   return {
     applyTransform, paintMap, buildMap, syncMap, resetView, focusBattle, zoomAt, panBy, updateMinimap,
-    selectCountry, showTooltip, openBattleWatch: watchController.openBattleWatch,
+    selectCountry, frameCountry, showTooltip, openBattleWatch: watchController.openBattleWatch,
     closeBattleWatch: watchController.closeBattleWatch, frameWatch: watchController.frameWatch,
   };
 }

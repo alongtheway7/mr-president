@@ -1909,8 +1909,8 @@ function reviewRegion(world, region, key, to, emit) {
     }
     if (best) {
       const clash = markOf(best.first, 'clash', now);
-      declare(world, best.first, best.second, to, because(emit, clash?.message ||
-        (hasTrait(best.first, 'warlike') ? `${best.first.leader} has wanted this war for a long time.` : `The two countries have been rivals for years.`), clash?.event));
+      const why = clash?.message || (hasTrait(best.first, 'warlike') ? `${best.first.leader} has wanted this war for a long time.` : 'The two countries have been rivals for years.');
+      declare(world, best.first, best.second, to, because(emit, why, clash?.event), undefined, { why });
     }
     return;
   }

@@ -71,6 +71,17 @@ test('a running campaign comes alive in place and its history is kept, paged and
   assert.ok((await get(object, `?nation=${nation}`)).events.every(event => event.nations.includes(nation)));
   assert.equal((await get(object, "?nation=x'%20OR%201=1")).status, 400);
   assert.equal((await get(object, '?level=loud')).status, 400);
+  const wars = (await get(object, '?kinds=war,battle&level=murmur')).events;
+  assert.ok(wars.every(event => ['war', 'battle'].includes(event.kind)));
+  const word = first.events[0].message.split(' ')[0];
+  assert.ok((await get(object, `?q=${encodeURIComponent(word.toUpperCase())}`)).events.some(event => event.id === first.events[0].id));
+  assert.equal((await get(object, "?q=%25'%22;DROP")).events.length, 0);
+  assert.deepEqual((await get(object, '?ids=3,1')).events.map(event => event.id), [3, 1]);
+
+  const country = await object.fetch(new Request(`https://room.internal/country?id=${nation}`));
+  assert.equal(country.status, 200);
+  assert.equal((await country.json()).id, nation);
+  assert.equal((await object.fetch(new Request('https://room.internal/country?id=atlantis'))).status, 404);
 
   // A restart continues where the campaign stopped.
   const again = room(db).object;

@@ -4,9 +4,7 @@ import { advisor, CIVIC_PRIORITIES, civicModifiers, constitutionOf, DEVELOPMENT_
 import { BRANCHES, DOCTRINE_RULES, doctrineFor, NATIONAL_DOCTRINES, programLevel, programName, PROGRAMS } from '../programs.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { GAME_SPEEDS } from '../clock.mjs';
-import { TRAITS } from '../leaders.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
-import { countryOverview } from '../features/agenda.mjs';
 import {
   advisorMarkup, amount, app, briefingRows, button, dateFormat, due, evidenceLink,
   featureState, formatGameDuration, gameDate, html, label, metric, sendButton, shortDate, units,
@@ -138,53 +136,20 @@ function renderIncomeBreakdownDetails(nation) {
   return `<details class="card" data-panel-key="income-breakdown"><summary>Daily income breakdown · <strong data-live-metric="effectiveIncome">${treasury(breakdown.effective)}</strong></summary>${briefingRows(rows)}</details>`;
 }
 
-export function renderBrief(country, feature, own) {
-  if (!country && !feature) {
-    return `<div class="nation-head"><p class="eyebrow">NATION BRIEFING</p><h2>Choose your nation</h2></div>
-      <p class="subtle">${app.state.world ? 'Select a country on the map or search by name. AI governs nations available to claim.' : 'Explore the preview map. The shared world will open after the administrator chooses its starting year.'}</p>
-      ${own ? button(`Open ${own.name}`, 'tab', { id: 'office' }, 'primary') : ''}`;
-  }
-  const historicalName = country?.startingName ?? (country || feature).historicalName;
-  const name = country?.name ?? historicalName;
-  const mine = country && country.id === app.state.nationId;
-  const status = country ? mine ? 'Your government' : country.owner ? 'Player government' : 'AI government' : 'Atlas preview';
-  const overview = country ? countryOverview(country, [...app.nations.values()]) : null;
-  const diffChip = overview ? `<span class="difficulty-chip ${overview.rating.toLowerCase()}" title="${html(overview.tierTag)}">${html(overview.rating)}</span>` : '';
-  const lead = `<div class="nation-head"><p class="eyebrow">NATION BRIEFING</p><h2 title="${html(historicalName)}">${html(name)}</h2>
-    ${name !== historicalName ? `<p class="small subtle">Historical name: ${html(historicalName)}</p>` : ''}
-    <div class="brief-chips"><span class="status-chip${mine ? ' mine' : ''}">${status}</span>${diffChip}</div></div>
-    ${overview ? `<p class="brief-summary">${html(overview.summary)}</p>` : ''}`;
-  if (!country) return `${lead}<p class="small subtle">The starting year determines which countries and historical regions are available.</p>`;
+// The sourced starting record of a country, kept apart from what has happened to it in this world.
+export function countryRecords(country) {
   const evidence = country.historicalEvidence;
   const population = evidence?.population;
-  const incumbent = country.startingOffice && country.historicalLeader;
-  const standing = featureState('reputation')?.watched.find(entry => entry.id === country.id);
+  const historicalName = country.startingName ?? country.historicalName;
   const rows = [
-    [country.leaderTitle ?? 'Leader', incumbent || country.leader],
-    ['Leader’s character', country.life?.traits.map(id => TRAITS[id]?.name).filter(Boolean).join(', ')],
-    ['Living conditions', country.life && (country.life.prosperity >= 70 ? 'Thriving' : country.life.prosperity >= 45 ? 'Steady' : country.life.prosperity >= 25 ? 'Hard' : 'Desperate')],
-    ['Order', country.life && (country.life.stability >= 65 ? 'Firm' : country.life.stability >= 40 ? 'Holding' : country.life.stability >= 25 ? 'Shaky' : 'Close to collapse')],
-    ['Starting officeholder', country.startingOffice ? null : country.historicalLeader],
-    ['Government', country.government], ['Legislature', country.legislature], ['Court', country.court], ['Economy', country.economy],
-    ['Party', country.party],
-    ['National doctrine', doctrineFor(country.doctrine)?.name],
-    ['Aggressor reputation', standing && label(standing.level)],
-    ['Population at start', population ? `${units(population.value)} · ${population.kind}` : 'Historical estimate unavailable'],
-    ['Starting authority', country.startingAuthority],
-    ['Atlas reference authority', !country.startingName && country.historicalAuthority !== historicalName ? country.historicalAuthority : null],
-    ['Occupied by', country.occupiedBy ? app.nations.get(country.occupiedBy)?.name : null],
+    ['Name at the start', historicalName === country.name ? null : historicalName],
+    ['Leader at the start', country.historicalLeader],
+    ['Legislature', country.legislature], ['Court', country.court], ['Economy', country.economy],
+    ['Population at the start', population ? `${units(population.value)}, ${population.kind}` : 'No estimate available'],
+    ['Authority at the start', country.startingAuthority],
   ];
-  const statusMetrics = `<div class="metric-grid">${metric('Combat strength', amount(country.combatStrength))}${metric('Technology', amount(country.techLevel))}</div>`;
-  const choices = [];
-  if (mine) choices.push(button('Open your office', 'tab', { id: 'office' }, 'primary'));
-  else if (own) choices.push(button('Open diplomacy', 'tab', { id: 'foreign' }));
-  if (!country.owner && app.state.user) choices.push(button(own ? 'Switch to this nation' : 'Take office', 'claim', { id: country.id }, own ? '' : 'primary'));
-  if (!app.state.user && !country.owner) choices.push(`<p class="subtle small">${app.state.googleClientId || app.state.development ? 'Sign in to take office in this nation.' : 'Sign-in must be configured before you can take office.'}</p>`);
-  return `${lead}${statusMetrics}${briefingRows(rows)}
-    ${renderReligion(country)}${renderCivicBeliefs(evidence?.civicBeliefs)}
-    <p class="small subtle">${html(country.historicalNotes || 'This nation uses modeled starting conditions for gameplay.')}</p>
-    ${renderHistorySources(evidence)}
-    ${choices.length ? `<div class="actions">${choices.join('')}</div>` : ''}`;
+  return `${briefingRows(rows)}${renderReligion(country)}${renderCivicBeliefs(evidence?.civicBeliefs)}
+    <p class="small subtle">${html(country.historicalNotes || 'This country uses modelled starting conditions.')}</p>${renderHistorySources(evidence)}`;
 }
 
 export function renderOffice(nation) {

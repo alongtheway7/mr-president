@@ -9,13 +9,14 @@ import {
   amount, app, button, byId, clamp, coalitionName, countdown, dateFormat, forceColors, gameDate, html, intelMetricNames,
   isParticipant, movementText, sectorCountOf, sectorName, shortDate, svg, unitPaths, units as compactUnits, watchSide,
 } from './store.mjs';
+import { color } from './tokens.mjs';
 import { joinButtons } from './desk-diplomacy.mjs';
 import { battleUpdateText, groupBattleLog } from './war-labels.mjs';
 
 export const watchTerritoryColor = (war, id, captured = false) => {
   const side = watchSide(war, id);
-  if (captured) return side === 'attackers' ? '#7a2f3b' : side === 'defenders' ? '#1f5e82' : '#263447';
-  return side === 'attackers' ? '#3a2029' : side === 'defenders' ? '#163044' : '#182332';
+  if (captured) return side === 'attackers' ? '#8a3524' : side === 'defenders' ? '#2f5f8c' : color.edge;
+  return side === 'attackers' ? '#43201a' : side === 'defenders' ? '#1b3146' : color.land;
 };
 
 export function unitIcon(kind, x, y) {
@@ -876,7 +877,6 @@ export function createWatchController({ applyTransform, paintMap, closeForceDeta
       paintMap();
       app.watchView.painted = true;
     }
-    byId('map-stage').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     byId('battle-watch').querySelector('button')?.focus({ preventScroll: true });
   }
 

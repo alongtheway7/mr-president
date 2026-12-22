@@ -10,6 +10,7 @@ local.properties
 *.key
 *.keystore
 public/app.js
+public/tokens.css
 public/app.js.map
 src/map-catalog.generated.mjs
 public/data/geometry/

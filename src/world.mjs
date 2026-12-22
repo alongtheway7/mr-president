@@ -13,6 +13,8 @@ import { frontOrder, locateLegacyBattle, regionalBattlePlaces, sectorCountOf } f
 import { viewWarAdvice } from './features/war-advisor.mjs';
 import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
 import { recordEvent } from './events.mjs';
+import { conditionOf, fightingNations, viewVitals } from './pulse.mjs';
+import { trackStory, viewStories } from './stories.mjs';
 import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
 
 export const DAY = 86_400_000;
@@ -180,8 +182,9 @@ export function emit(world, kind, message, now, details = {}) {
   if (world.living) {
     now = details.at ?? now;
     event = recordEvent(world, kind, message, now, details);
+    trackStory(world, event);
     if (event.level === 'murmur') return event;
-    extra = { level: event.level, ...(event.why ? { why: event.why } : {}) };
+    extra = { level: event.level, type: event.type, event: event.id, nations: event.nations, ...(event.why ? { why: event.why } : {}) };
   }
   world.news.unshift({ id: ++world.sequence, kind, message, at: now, gameAt: gameNow(world, now), ...extra });
   if (world.news.length > 160) world.news.length = 160;
@@ -499,6 +502,9 @@ export function viewWorld(world, user, options = {}) {
   const nation = nationOf(world, user?.id);
   const read = user ? world.players[user.id]?.read || [] : [];
   const fields = compact ? livePublicFields : publicFields;
+  const fighting = fightingNations(world);
+  const domesticNow = domesticTime(world, world.lastTick);
+  const features = featureViews(world, nation, world.lastTick);
   return {
     nationId: nation?.id || null,
     referenceVersion: referenceVersion(world),
@@ -506,7 +512,7 @@ export function viewWorld(world, user, options = {}) {
     officeDecisions: officeDecisions(world, nation, world.lastTick),
     intelligence: viewIntelligence(world, nation, domesticTime(world, world.lastTick)),
     cables: viewCables(world, nation),
-    features: featureViews(world, nation, world.lastTick),
+    features,
     statecraft: viewStatecraft(world, nation, world.lastTick),
     ...(includeOutreach ? { publicOutreach: nation ? viewPublicOutreach(world, nation, world.lastTick) : null } : {}),
     world: {
@@ -547,6 +553,8 @@ export function viewWorld(world, user, options = {}) {
         }
         // Traits and condition are public; the exact figures behind them are rounded.
         delete publicNation.marks;
+        const condition = conditionOf(n, fighting, domesticNow);
+        if (condition) publicNation.condition = condition;
         if (n.life) publicNation.life = { traits: n.life.traits, prosperity: Math.round(n.life.prosperity / 5) * 5, stability: Math.round(n.life.stability / 5) * 5 };
         return { ...publicNation, combatStrength, militaryStrength: n === nation ? militaryStrength : tenth(militaryStrength), owner: Boolean(n.owner),
           startingOffice: !n.owner && n.officeSince === world.startedAt && n.leader === 'AI administration',
@@ -558,6 +566,10 @@ export function viewWorld(world, user, options = {}) {
           ? { ...pact, closeness: allianceCloseness(world, pact, world.lastTick) } : pact,
       ])),
       news: world.news.slice(0, 100),
+      ...(world.living ? {
+        vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
+        ticker: (world.events ?? []).slice(0, 16).map(({ id, kind, level, message, nations, at }) => ({ id, kind, level, message, nations, at })),
+      } : {}),
       outreach: nation && Object.fromEntries(Object.entries(world.outreach ?? {}).filter(([key]) => key.startsWith(`${nation.id}|`))),
       announcements: user ? world.announcements.filter(item => !read.includes(item.id)) : [],
     },

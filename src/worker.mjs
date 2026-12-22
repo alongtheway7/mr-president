@@ -7,7 +7,7 @@ import { cookieHeader, cookieValue, development, googleUser, pack, unpack } from
 import { mailReady, sendWarEmail } from './mail.mjs';
 import { seedNationalIntelligence } from './intelligence.mjs';
 import { upgradeFeatures } from './features.mjs';
-import { enableLivingWorld } from './features/living.mjs';
+import { countryDetails, enableLivingWorld } from './features/living.mjs';
 import { LEVELS, levelRank } from './events.mjs';
 import { makeDelta } from './live-protocol.mjs';
 import { fromRows, toRows } from './storage.mjs';
@@ -96,7 +96,7 @@ async function api(request, env, url) {
     const version = url.searchParams.get('v') || '';
     return room(env).fetch(`https://room.internal/reference?v=${encodeURIComponent(version)}`);
   }
-  if (!post && path === '/api/chronicle') return room(env).fetch(`https://room.internal/chronicle${url.search}`);
+  if (!post && ['/api/chronicle', '/api/country'].includes(path)) return room(env).fetch(`https://room.internal${path.slice(4)}${url.search}`);
   if (!post && path === '/api/state') {
     const compact = url.searchParams.get('compact') === '1';
     const includeOutreach = url.searchParams.get('outreach') !== '0';
@@ -358,7 +358,7 @@ export class WorldRoom extends DurableObject {
     this.world = world;
   }
 
-  // A page of history, newest first. Filters: before (event id), level (this or more important), nation, limit.
+  // A page of history, newest first. Filters: before (event id), level (this or more important), nation, kinds, q (words), ids, limit.
   chronicle(params) {
     const before = Number.parseInt(params.get('before') ?? '', 10);
     const limit = Math.max(1, Math.min(100, Number.parseInt(params.get('limit') ?? '', 10) || 50));
@@ -366,9 +366,16 @@ export class WorldRoom extends DurableObject {
     if (nation && !Object.hasOwn(this.world?.nations ?? {}, nation)) throw new ActionError('Choose a country in this world.');
     const level = params.get('level') ?? 'story';
     if (!LEVELS.includes(level)) throw new ActionError('Choose one of the event levels.');
-    const rows = this.sql.exec(
-      'SELECT details FROM chronicle WHERE id < ? AND level >= ? AND (? = \'\' OR instr(nations, ?) > 0) ORDER BY id DESC LIMIT ?',
-      Number.isFinite(before) ? before : Number.MAX_SAFE_INTEGER, levelRank(level), nation, `|${nation}|`, limit).toArray();
+    const kinds = (params.get('kinds') ?? '').split(',').filter(Boolean).slice(0, 12);
+    const search = (params.get('q') ?? '').trim().toLowerCase().slice(0, 60);
+    const ids = (params.get('ids') ?? '').split(',').filter(Boolean).map(Number).filter(Number.isSafeInteger).slice(0, 20);
+    const where = ['id < ?', 'level >= ?'];
+    const values = [Number.isFinite(before) ? before : Number.MAX_SAFE_INTEGER, ids.length ? 0 : levelRank(level)];
+    if (nation) { where.push('instr(nations, ?) > 0'); values.push(`|${nation}|`); }
+    if (kinds.length) { where.push(`json_extract(details, '$.kind') IN (${kinds.map(() => '?').join(', ')})`); values.push(...kinds); }
+    if (search) { where.push("instr(lower(json_extract(details, '$.message')), ?) > 0"); values.push(search); }
+    if (ids.length) { where.push(`id IN (${ids.map(() => '?').join(', ')})`); values.push(...ids); }
+    const rows = this.sql.exec(`SELECT details FROM chronicle WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`, ...values, limit).toArray();
     const events = rows.map(row => JSON.parse(row.details));
     return { worldId: this.world?.id ?? null, events, next: events.length === limit ? events.at(-1).id : null };
   }
@@ -529,9 +536,13 @@ export class WorldRoom extends DurableObject {
       return new Response(null, { status: 204 });
     }
     if (path === '/live') return this.connect(request);
-    if (path === '/chronicle') {
+    if (path === '/chronicle' || path === '/country') {
       try {
-        return json(this.chronicle(new URL(request.url).searchParams));
+        const { searchParams } = new URL(request.url);
+        if (path === '/chronicle') return json(this.chronicle(searchParams));
+        const id = searchParams.get('id') ?? '';
+        if (!this.world?.living || !Object.hasOwn(this.world.nations, id)) throw new ActionError('Choose a country in this world.', 404);
+        return json(countryDetails(this.world, this.world.nations[id]));
       } catch (error) {
         if (error instanceof ActionError) return json({ error: error.message }, error.status);
         throw error;

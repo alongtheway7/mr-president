@@ -13,6 +13,9 @@ import { nearby } from '../geography.mjs';
 import { hasTrait, inventLeader, inventTraits, regionOf, traitSum } from '../leaders.mjs';
 import { LIVING_EVENTS } from '../living-events.mjs';
 import { chance, pick, seedOf, stream } from '../seeded.mjs';
+import { combatPower } from '../battle-units.mjs';
+import { daysLeft, sampleTrend, sampleVitals, TREND_KEYS } from '../pulse.mjs';
+import { closeStories, PROSPECTS } from '../stories.mjs';
 
 const VERSION = 1;
 export const DIRECTOR = Object.freeze({
@@ -78,6 +81,7 @@ function review(world, nation, day, now) {
   const backing = clamp(nation.approval * 1.15 - 14 + (nation.party === nation.chamberParty ? 6 : -4));
   nation.legislatureSupport = clamp(nation.legislatureSupport + (backing - nation.legislatureSupport) * .3);
   if (nation.population > 0) nation.population = Math.round(nation.population * (1 + .0003 * (.4 + life.prosperity / 100) - (fighting ? .0002 : 0)));
+  sampleTrend(world, nation, combatPower(nation));
   setBoost(nation, 'life', { income: Math.round((life.prosperity - 50) / 2.5) / 100 }, { until: null, label: 'Living conditions' });
   // Tired or unpopular leaders do not stand again.
   nation.candidate = Boolean(nation.nextElectionAt) && nation.approval > 30 && (nation.terms ?? 0) < 2;
@@ -236,6 +240,37 @@ export function playEvent(world, id, nation, now, emit) {
   return true;
 }
 
+// What the state of a country makes likely, most likely first. Shares are of everything that could happen there.
+export function prospects(world, nation) {
+  if (!nation.life || !lives(nation)) return [];
+  const now = world.lastTick;
+  const t = domesticTime(world, now);
+  const c = context(world, nation, now, t, stream(`${world.id}:prospects:${nation.id}`));
+  const options = LIVING_EVENTS.flatMap(entry => {
+    if (entry.level === 'murmur' || (entry.years && (c.year < entry.years[0] || c.year > entry.years[1])) || (entry.from && !c.mark(entry.from))) return [];
+    let weight = entry.weight(c);
+    if (!(weight > 0) || (entry.other && !entry.other(c))) return [];
+    if (entry.from) weight *= 5;
+    return [[entry, weight]];
+  });
+  const total = options.reduce((sum, [, weight]) => sum + weight, 0);
+  return options.sort((a, b) => b[1] - a[1]).filter(([entry]) => PROSPECTS[entry.id]).slice(0, 4)
+    .map(([entry, weight]) => ({ id: entry.id, kind: entry.kind, label: PROSPECTS[entry.id], share: Math.round(weight / total * 100) }));
+}
+
+// The details of one country that are only sent when someone looks at it.
+export function countryDetails(world, nation) {
+  const t = domesticTime(world, world.lastTick);
+  const people = status => Object.values(world.relations).filter(entry => entry.status === status && entry.countries.includes(nation.id))
+    .map(entry => entry.countries.find(id => id !== nation.id)).filter(id => world.nations[id]);
+  return {
+    id: nation.id, trends: Object.fromEntries(TREND_KEYS.map((key, index) => [key, world.trends?.[nation.id]?.[index] ?? []])),
+    marks: (nation.marks ?? []).filter(mark => mark.until > t).map(({ tag, until, event, message }) => ({ tag, days: daysLeft(until, t), event, message })),
+    prospects: prospects(world, nation), friends: people('allied').slice(0, 12), foes: people('rival').slice(0, 12),
+    since: nation.life?.since ? realDomesticDeadline(world, nation.life.since) : null, terms: nation.terms ?? 0,
+  };
+}
+
 function direct(world, ctx) {
   const { living } = world;
   const first = Math.floor(ctx.domesticFrom / DIRECTOR.slot) + 1;
@@ -284,6 +319,8 @@ export default {
       for (const nation of nations) if ((day + seedOf(nation.id)) % REVIEW_DAYS === 0) review(world, nation, day, day * GAME_DAY);
     }
     world.living.day = today;
+    sampleVitals(world, today, ctx.domesticTo);
+    closeStories(world, ctx.domesticTo);
     direct(world, ctx);
     forgetWars(world);
   },

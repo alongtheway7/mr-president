@@ -1,0 +1,99 @@
+// One country on one screen: its condition, its leader, how it is moving, who it loves and hates, and what may come next.
+import { CONDITIONS } from '../pulse.mjs';
+import { TRAITS } from '../leaders.mjs';
+import { follows } from './follow.mjs';
+import { conditionTint, icon, tintFor } from './icons.mjs';
+import { app, html, request, shortDate, gameDate, units, warsFor, coalitionName } from './store.mjs';
+import { eventRow, nationChip } from './world-view.mjs';
+import { countryRecords } from './desk-domestic.mjs';
+
+const FRESH = 45_000;
+
+// Fetched when a country is opened, and again now and then while it stays open.
+export async function loadCountry(id, onReady) {
+  if (!id || !app.state.world?.vitals) return;
+  const held = app.country;
+  if (held?.id === id && (held.loading || Date.now() - held.at < FRESH)) return;
+  app.country = { ...(held?.id === id ? held : {}), id, loading: true, at: Date.now() };
+  try {
+    const query = encodeURIComponent(id);
+    const [details, history] = await Promise.all([request(`/api/country?id=${query}`), request(`/api/chronicle?nation=${query}&limit=5`)]);
+    if (app.country.id !== id) return;
+    app.country = { id, details, events: history.events, at: Date.now() };
+  } catch {
+    if (app.country.id === id) app.country = { ...app.country, loading: false, failed: true };
+  }
+  onReady();
+}
+
+const word = (value, steps) => steps.find(([line]) => value >= line)[1];
+const TRENDS = [
+  { key: 'happiness', name: 'Happiness', show: value => `${value}%`, of: 100 },
+  { key: 'approval', name: 'Approval', show: value => `${value}%`, of: 100 },
+  { key: 'prosperity', name: 'Prosperity', show: value => word(value, [[70, 'Rich'], [45, 'Steady'], [25, 'Poor'], [0, 'Destitute']]), of: 100 },
+  { key: 'stability', name: 'Order', show: value => word(value, [[65, 'Firm'], [40, 'Holding'], [25, 'Shaky'], [0, 'Failing']]), of: 100 },
+  { key: 'population', name: 'People', show: value => units(value * 1000) },
+  { key: 'strength', name: 'Strength', show: value => String(value) },
+];
+
+export function sparkline(values, of) {
+  if (values.length < 2) return '<svg class="spark" viewBox="0 0 100 28" aria-hidden="true"><path d="M0 14H100"/></svg>';
+  const low = of ? Math.max(0, Math.min(...values) - 6) : Math.min(...values);
+  const high = of ? Math.min(of, Math.max(...values) + 6) : Math.max(...values);
+  const span = high - low || 1;
+  const points = values.map((value, index) => [(index / (values.length - 1) * 97).toFixed(1), (high === low ? 14 : 25 - (value - low) / span * 22).toFixed(1)]);
+  return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path d="M${points.map(point => point.join(' ')).join('L')}"/></svg>`;
+}
+
+function trend({ key, name, show, of }, values) {
+  const now = values.at(-1);
+  if (now === undefined) return '';
+  const change = now - values[0];
+  const direction = Math.abs(change) < Math.max(1, Math.abs(values[0]) * .015) ? 'steady' : change > 0 ? 'rising' : 'falling';
+  return `<div class="trend-cell ${direction}"><dt>${name}</dt><dd><strong>${show(now)}</strong><span class="visually-hidden">, ${direction} over six months</span></dd>${sparkline(values, of)}</div>`;
+}
+
+const MARKS = {
+  drought: 'Drought', hunger: 'Hunger', unrest: 'Unrest', clash: 'Border trouble', scandal: 'Scandal', ill: 'The leader is ill', sickness: 'Sickness', disaster: 'After the disaster',
+  boom: 'Boom years', slump: 'Slump', faith: 'New faith stirring', resource: 'New riches', ousted: 'Exiles plotting', refugees: 'Refugees arriving',
+};
+const MARK_TINT = { sickness: 'plague', unrest: 'revolt', clash: 'war', hunger: 'revolt', boom: 'thriving', resource: 'thriving', faith: 'faith' };
+
+export function renderCountry(own) {
+  const nation = app.nations.get(app.selected);
+  const feature = app.features.get(app.selected)?.properties;
+  if (!nation) {
+    return `<section><h2>${feature ? html(feature.historicalName) : 'Choose a country'}</h2>
+      <p class="quiet-text">${feature ? 'Nobody governs this land.' : 'Pick one on the map, or search for it by name.'}</p></section>`;
+  }
+  const held = app.country?.id === nation.id ? app.country : null;
+  const details = held?.details;
+  const following = follows(nation.id);
+  const traits = nation.life?.traits.map(id => TRAITS[id]?.name).filter(Boolean) ?? [];
+  const since = details?.since && !nation.owner ? gameDate(details.since) : null;
+  const wars = warsFor(nation.id);
+  const names = ids => ids.map(nationChip).join('');
+  const holder = nation.occupiedBy ? app.nations.get(nation.occupiedBy) : null;
+  const leader = nation.owner ? `${nation.leader}, a player` : nation.leader;
+  return `<section class="country-head" style="--tint:${conditionTint(nation.condition)}">
+      <header><h2 class="country-title">${html(nation.name)}</h2>
+        <button type="button" class="icon-button follow" data-cmd="follow" data-id="${html(nation.id)}" aria-pressed="${following}" aria-label="${following ? 'Stop following' : 'Follow'} ${html(nation.name)}">${icon('star')}</button></header>
+      ${nation.condition ? `<p class="condition">${icon(nation.condition)}${CONDITIONS[nation.condition]}${holder ? ` by ${html(holder.name)}` : ''}</p>` : '<p class="quiet-text">No permanent residents.</p>'}
+    </section>
+    ${nation.life ? `<section class="leader"><div>${icon('person')}</div><div><p><strong>${html(leader)}</strong></p>
+      <p class="quiet-text">${html([nation.leaderTitle, traits.join(' and ').toLowerCase()].filter(Boolean).join(', '))}${since ? `. In office since ${shortDate.format(since)}` : ''}</p>
+      <p class="quiet-text">${html(nation.government)}${nation.party ? `, ${html(nation.party)}` : ''}</p></div></section>` : ''}
+    ${wars.map(war => `<section class="at-war"><p>${icon('war')}<span>${html(coalitionName(war, 'attackers'))} against ${html(coalitionName(war, 'defenders'))}</span></p>
+      <button type="button" class="button" data-cmd="watch-battle" data-id="${html(war.id)}">Watch the front</button></section>`).join('')}
+    ${details ? `<section><h3 class="visually-hidden">Over the last six months</h3><dl class="trends">${TRENDS.map(item => trend(item, details.trends[item.key])).join('')}</dl></section>
+      ${details.marks.length ? `<section><h3>Still felt</h3><ul class="marks">${details.marks.map(mark => `<li style="--tint:${conditionTint(MARK_TINT[mark.tag])}"><strong>${MARKS[mark.tag] ?? html(mark.tag)}</strong><span>${html(mark.message)}</span></li>`).join('')}</ul></section>` : ''}
+      ${details.prospects.length ? `<section><h3>What may come next</h3><ul class="prospects">${details.prospects.map(item => `<li style="--tint:${tintFor(item.kind, item.id)}"><span>${html(item.label)}</span><i style="width:${Math.max(4, item.share)}%"></i><b>${item.share}%</b></li>`).join('')}</ul></section>` : ''}
+      ${details.friends.length || details.foes.length ? `<section class="ties">${details.friends.length ? `<h3>Friends</h3><div class="chips">${names(details.friends)}</div>` : ''}${details.foes.length ? `<h3>Enemies</h3><div class="chips">${names(details.foes)}</div>` : ''}</section>` : ''}
+      <section><header><h3>Recently</h3><button type="button" class="text-button" data-cmd="history-of" data-id="${html(nation.id)}">Full history</button></header>
+        ${held.events?.length ? `<ol class="events">${held.events.map(eventRow).join('')}</ol>` : '<p class="quiet-text">Nothing worth writing down yet.</p>'}</section>`
+    : held?.failed ? `<section><p class="quiet-text">The details could not be loaded. They will be tried again shortly.</p></section>`
+      : nation.life ? '<section class="waiting" aria-label="Loading"><i></i><i></i><i></i></section>' : ''}
+    <section><details data-panel-key="country:records"><summary>Historical record</summary>${countryRecords(nation)}</details></section>
+    ${own && own.id !== nation.id ? `<section><button type="button" class="text-button" data-cmd="tab" data-id="foreign">Open your diplomacy</button></section>`
+    : !nation.owner && nation.life && app.state.user && !own ? `<section><button type="button" class="text-button" data-cmd="claim" data-id="${html(nation.id)}">Govern this country yourself</button></section>` : ''}`;
+}

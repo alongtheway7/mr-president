@@ -32,7 +32,9 @@ This folder is ready to open in Google Antigravity in Local mode. Mr. President 
 - `src/events.mjs` records events with a level (murmur, story, headline, epoch), countries and cause. `world.events` keeps the latest 200; the Worker copies every event to the `chronicle` table, read through `/api/chronicle` (`before`, `level`, `nation`, `limit`). Use the seeded helpers in `src/seeded.mjs` for chance in the living world, never `Math.random`.
 - `node scripts/soak.mjs` runs worlds without players and reports how lively and stable they are. Run it after changing events, pacing or AI diplomacy.
 - `src/programs.mjs` defines the research branches, repeatable national programs and national doctrines. Their rules run in `src/domestic.mjs`.
-- `src/client.mjs`, `public/index.html`, and `public/style.css` own the browser interface.
+- `src/client.mjs` and `public/index.html` own the browser interface. Its screens are `src/ui/world-view.mjs`, `country-view.mjs` and `chronicle-view.mjs`; `sky.mjs` draws city lights and event ripples on one canvas.
+- `src/ui/tokens.mjs` holds every colour, size and timing. The build writes it to `public/tokens.css`. New styles go in `public/watcher.css`, with no raw colours (a test checks). `public/office.css` holds the leader's office and battle view until they are replaced. All icons are in `src/ui/icons.mjs`.
+- `src/pulse.mjs` decides each country's condition and the world's vitals; `src/stories.mjs` joins linked events into running stories. Both travel in the state payload. `/api/country?id=` gives the trends and prospects of one country.
 - `src/profiles.mjs` and the historical data modules provide dated starting conditions. Keep measured records distinct from game estimates.
 
 

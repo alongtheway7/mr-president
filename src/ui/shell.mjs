@@ -1,10 +1,21 @@
 // The frame around the map: grouped navigation, the nation header, the signed-out introduction
 // and long desk sections that open on request.
 import { formatDollars as treasury } from '../domestic.mjs';
-import { amount, app, byId, compact, html, shortDate, gameDate, warsFor } from './store.mjs';
+import { icon, mark } from './icons.mjs';
+import { amount, app, byId, compact, html, gameDate, warsFor } from './store.mjs';
+
+const SCREENS = [['world', 'World', 'world'], ['brief', 'Country', 'country'], ['chronicle', 'Chronicle', 'history']];
+export const isOffice = tab => !['world', 'brief', 'chronicle', 'battle', 'admin'].includes(tab);
+
+// The main screens. Leaders who still hold a country get one more, for their office.
+export function renderScreens(ownsNation) {
+  const items = [...(app.watchView ? [['battle', 'Battle', 'war']] : []), ...SCREENS, ...(ownsNation ? [['office', 'Office', 'office']] : [])];
+  const current = isOffice(app.activeTab) ? 'office' : app.activeTab;
+  return items.map(([id, title, sign]) => `<button type="button" class="screen" data-cmd="tab" data-id="${id}"${current === id ? ' aria-current="page"' : ''}>${icon(sign)}<span>${title}</span></button>`).join('');
+}
 
 const NAV_GROUPS = [
-  { id: 'overview', title: 'Overview', tabs: ['brief', 'office', 'agenda'],
+  { id: 'overview', title: 'Overview', tabs: ['office', 'agenda'],
     icon: 'M8 1 1 7h2v8h4v-5h2v5h4V7h2z' },
   { id: 'government', title: 'Government', tabs: ['council', 'economy', 'legacy'],
     icon: 'M8 1l7 4H1zM2 6h2v6H2zm5 0h2v6H7zm5 0h2v6h-2zM1 13h14v2H1z' },
@@ -13,9 +24,8 @@ const NAV_GROUPS = [
   { id: 'war', title: 'War Room', tabs: ['war-room'],
     icon: 'M2 1l9 9 1-1 2 3-2 2-3-2 1-1-9-9zM14 1l-9 9-1-1-2 3 2 2 3-2-1-1 9-9z' },
 ];
-const BATTLE_GROUP = { id: 'battle', title: 'Battle', tabs: ['battle'], icon: 'M3 1h2v14H3zM5 2h9l-2 3.5L14 9H5z' };
 // The administrator's tools live in the account menu rather than the nation's navigation.
-const OUTSIDE_NAV = ['admin'];
+const OUTSIDE_NAV = ['admin', 'world', 'brief', 'chronicle', 'battle'];
 
 const badgeMarkup = (count, description) => count > 0
   ? `<span aria-label="${count} ${description}" class="office-badge">${count > 9 ? '9+' : count}</span>` : '';
@@ -24,10 +34,11 @@ const badgeMarkup = (count, description) => count > 0
 export function renderNavigation(tabs, badges) {
   const titles = new Map(tabs);
   const grouped = new Set(NAV_GROUPS.flatMap(group => group.tabs));
-  const groups = [...(titles.has('battle') ? [BATTLE_GROUP] : []), ...NAV_GROUPS].map(group => ({
+  if (!isOffice(app.activeTab)) return '';
+  const groups = NAV_GROUPS.map(group => ({
     ...group,
     // A tab no group claims stays reachable under Overview.
-    tabs: [...group.tabs, ...(group.id === 'overview' ? tabs.map(([id]) => id).filter(id => !grouped.has(id) && id !== 'battle' && !OUTSIDE_NAV.includes(id)) : [])]
+    tabs: [...group.tabs, ...(group.id === 'overview' ? tabs.map(([id]) => id).filter(id => !grouped.has(id) && !OUTSIDE_NAV.includes(id)) : [])]
       .filter(id => titles.has(id)),
   })).filter(group => group.tabs.length);
   const current = groups.find(group => group.tabs.includes(app.activeTab));
@@ -51,7 +62,7 @@ export function renderNavigation(tabs, badges) {
 export function renderNationBar() {
   const root = byId('nation-bar');
   const nation = app.nations.get(app.state.nationId);
-  const show = Boolean(nation) && !(app.watchView && app.activeTab === 'battle');
+  const show = Boolean(nation) && isOffice(app.activeTab);
   root.hidden = !show;
   if (!show) return;
   const stats = [['Treasury', treasury(nation.treasury)], ['Approval', `${Math.round(nation.approval)}%`], ['Influence', amount(Math.floor(nation.influence))]];
@@ -74,19 +85,12 @@ export function renderLanding() {
     root.replaceChildren();
     return false;
   }
-  const players = world.nations.filter(nation => nation.owner).length;
-  const wars = world.wars.filter(war => war.status !== 'ended').length;
   const date = gameDate(Date.now() + app.clockOffset);
-  const signIn = app.state.development ? '<button type="button" class="button primary" data-cmd="devlogin">Sign in</button>'
+  const signIn = app.state.development ? '<button type="button" class="button" data-cmd="devlogin">Sign in</button>'
     : app.state.googleClientId ? '<div id="landing-login" class="landing-login"></div>' : '';
-  const markup = `<h2>Run a nation in a shared historical world</h2>
-    <p>Take office, pass laws, build alliances and fight wars. Every country belongs to one campaign, and it keeps moving while you are away.</p>
-    <dl class="landing-counts">
-      <div><dt>${players === 1 ? 'Leader' : 'Leaders'}</dt><dd>${players}</dd></div>
-      <div><dt>${wars === 1 ? 'War' : 'Wars'}</dt><dd>${wars}</dd></div>
-      <div><dt>Game date</dt><dd>${shortDate.format(date)}</dd></div>
-    </dl>
-    <div class="actions">${signIn}<button type="button" class="button" data-cmd="browse-nations">Browse nations</button></div>`;
+  const markup = `${mark(56)}<h2>A world that runs itself</h2>
+    <p>${world.nations.length} countries, living through ${date.getUTCFullYear()}. Leaders rise and fall, wars start for reasons you can trace, and it never stops. Watch.</p>
+    <div class="actions"><button type="button" class="button primary" data-cmd="browse-nations">Start watching</button>${signIn}</div>`;
   if (app.landingMarkup === markup) return false;
   app.landingMarkup = markup;
   root.innerHTML = markup;

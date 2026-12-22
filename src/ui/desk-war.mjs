@@ -135,7 +135,7 @@ export function renderWarRoom(nation) {
   if (!war) return '<div class="nation-head"><h2>War Room</h2></div><p class="subtle">Your country is at peace.</p>';
   const ended = war.status === 'ended';
   const watch = ended ? '' : app.watchView?.warId === war.id
-    ? button('Back to atlas', 'close-battle-watch', {}, 'primary') : button('Watch battle', 'watch-battle', { id: war.id }, 'primary');
+    ? button('Back to the world', 'close-battle-watch', {}, 'primary') : button('Watch battle', 'watch-battle', { id: war.id }, 'primary');
   const title = item => `${html(name(item.attacker))} vs. ${html(name(item.defender))}`;
   const picker = wars.length > 1 ? `<div class="war-picker" role="group" aria-label="Choose a war">${wars.map(item =>
     `<button type="button" class="war-chip" data-cmd="war-pick" data-id="${html(item.id)}" aria-pressed="${item === war}">${title(item)}${item.status === 'ended' ? ' · ended' : ''}</button>`).join('')}</div>` : '';
