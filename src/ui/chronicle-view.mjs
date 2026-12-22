@@ -1,6 +1,7 @@
 // The Chronicle: everything that has happened, searchable, with what led to what.
 import { icon, iconFor, tintFor } from './icons.mjs';
 import { app, html, request, toast } from './store.mjs';
+import { renderAges } from './fate-view.mjs';
 import { dayOf } from './world-view.mjs';
 
 export const TOPICS = [
@@ -8,6 +9,7 @@ export const TOPICS = [
   { id: 'war', name: 'War', kinds: ['war', 'battle', 'victory'] },
   { id: 'power', name: 'Power', kinds: ['politics', 'government', 'election', 'revolution', 'reform', 'impeachment', 'law'] },
   { id: 'pacts', name: 'Pacts and feuds', kinds: ['diplomacy'] },
+  { id: 'ages', name: 'Ages and borders', kinds: ['era', 'borders', 'divine'] },
   { id: 'nature', name: 'Disaster and disease', kinds: ['disaster', 'health'] },
   { id: 'life', name: 'Faith, art and trade', kinds: ['faith', 'culture', 'economy', 'research', 'construction'] },
   { id: 'strange', name: 'Strange', kinds: ['strange'] },
@@ -114,7 +116,7 @@ export function renderChronicle() {
       <label><span class="visually-hidden">Subject</span><select name="topic">${TOPICS.map(topic => option(topic.id, topic.name, chronicle.topic)).join('')}</select></label>
       <label><span class="visually-hidden">How much detail</span><select name="level">${LEVEL_NAMES.map(([id, name]) => option(id, name, chronicle.level)).join('')}</select></label>
     </form>
-    ${nation ? '<button type="button" class="text-button" data-cmd="history-of" data-id="">Show the whole world</button>' : ''}
+    ${nation ? '<button type="button" class="text-button" data-cmd="history-of" data-id="">Show the whole world</button>' : `<button type="button" class="button replay-open" data-cmd="replay">${icon('play')}Replay the map</button>${renderAges()}`}
     ${days.map(group => `<section class="day"><h3>${html(group.day)}</h3><ol class="events">${group.events.map(row).join('')}</ol></section>`).join('')}
     ${chronicle.loading ? '<div class="waiting" aria-label="Loading"><i></i><i></i><i></i></div>' : ''}
     ${!chronicle.loading && !days.length ? `<p class="quiet-text">${chronicle.failed ? 'The chronicle could not be reached. It will be tried again shortly.' : 'Nothing in the record matches.'}</p>` : ''}

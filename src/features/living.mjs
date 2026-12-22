@@ -11,7 +11,7 @@ import { adoptGovernment, isRunnable, replaceLeader } from '../domestic.mjs';
 import { clearMark, GAME_DAY, levelRank, markOf, setMark } from '../events.mjs';
 import { neighboursOf } from '../geography.mjs';
 import { hasTrait, inventLeader, inventTraits, regionOf, traitSum } from '../leaders.mjs';
-import { LIVING_EVENTS } from '../living-events.mjs';
+import { DRY, inside, LIVING_EVENTS, QUAKES } from '../living-events.mjs';
 import { chance, pick, seedOf, stream } from '../seeded.mjs';
 import { combatPower } from '../battle-units.mjs';
 import { daysLeft, sampleTrend, sampleVitals, TREND_KEYS } from '../pulse.mjs';
@@ -20,6 +20,7 @@ import { LEANS } from '../watcher/powers.mjs';
 import { faithName, seedFaith } from '../currents/faith.mjs';
 import { seedPride } from '../currents/pride.mjs';
 import { SYSTEMS } from '../currents/systems.mjs';
+import { divideNation, divisible, free, uniteNations } from '../currents/nations.mjs';
 import { divineDetails } from './watcher.mjs';
 
 const VERSION = 1;
@@ -128,6 +129,18 @@ function context(world, nation, now, t, next) {
     atWar: (other = nation) => atWar(world, other),
     relation: other => world.relations[pairKey(nation.id, other.id)],
     since: what => what === 'occupied' && nation.life.occupiedAt ? (t - nation.life.occupiedAt) / GAME_DAY : 0,
+    quakes: () => inside(nation, QUAKES),
+    dry: () => inside(nation, DRY),
+    // Plots rarely succeed against a leader a god is shielding.
+    get guard() { return nation.shield?.until > t ? .05 : 1; },
+    // Left to itself, the map changes rarely.
+    settled: () => t - (world.landAt ?? domesticTime(world, world.startedAt) - 360 * GAME_DAY) > 420 * GAME_DAY && Object.keys(world.lands ?? {}).length < 24,
+    canDivide: () => c.settled() && free(world, nation) && divisible(world, nation),
+    canUnite(other = neighboursOf(world, nation).find(item => c.relation(item)?.status === 'allied')) {
+      return Boolean(other && other !== nation && c.settled() && free(world, nation) && free(world, other) && c.relation(other)?.status === 'allied' && (nation.population ?? 0) + (other.population ?? 0) < 2.5e8);
+    },
+    divide() { world.landAt = t; return divideNation(world, nation, t); },
+    unite(other) { world.landAt = t; return uniteNations(world, nation, other); },
     neighbour(test) {
       const found = neighboursOf(world, nation).filter(other => isRunnable(other) && test(other));
       return found.length ? found[seedOf(`${world.id}:${nation.id}:${Math.floor(t / GAME_DAY)}`) % found.length] : null;
@@ -186,7 +199,8 @@ function choose(world, level, now, t, slot) {
     const rested = clamp((t - (nation.life.eventAt ?? 0)) / (20 * GAME_DAY), .1, 1);
     const crowded = recent.slice(0, 4).filter(entry => entry[1] === regionOf(nation)).length;
     for (const entry of LIVING_EVENTS) {
-      if (entry.level !== level || (entry.years && (year < entry.years[0] || year > entry.years[1]))) continue;
+      // The rarest turns come in place of a headline.
+      if ((entry.level === 'epoch' ? 'headline' : entry.level) !== level || (entry.years && (year < entry.years[0] || year > entry.years[1]))) continue;
       if (entry.from && !c.mark(entry.from)) continue;
       let weight = entry.weight(c);
       if (!(weight > 0)) continue;

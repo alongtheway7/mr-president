@@ -12,15 +12,15 @@ import { quote, relationBetween } from './powers.mjs';
 
 export const PANTHEON = [
   { id: 'korrin', name: 'Korrin', title: 'the Red', nature: 'Loves war, and those who win them.', domain: 'war', loves: ['warlike', 'reckless'], hue: 'ember',
-    likes: { tide: 5, distrust: 4, whisper: 3, stir: 1 }, lean: 'war' },
+    likes: { tide: 5, distrust: 4, whisper: 3, stir: 1, topple: 1, hatred: 4, divide: 1 }, lean: 'war' },
   { id: 'vesna', name: 'Vesna', title: 'the Gardener', nature: 'Protects the weak and feeds the hungry.', domain: 'earth', loves: ['reformer', 'beloved', 'pious'], hue: 'leaf',
-    likes: { bless: 5, soothe: 4, mend: 3, heal: 3, cure: 6, ward: 2, rainbow: 1, tide: 1 }, lean: 'peace' },
+    likes: { bless: 5, soothe: 4, mend: 3, heal: 3, cure: 6, ward: 2, rainbow: 1, tide: 1, muse: 3, peace: 5 }, lean: 'peace' },
   { id: 'ilvane', name: 'Ilvane', title: 'the Whisperer', nature: 'Collects crowns, and the people under them.', domain: 'crowns', loves: ['paranoid', 'corrupt'], hue: 'violet',
-    likes: { whisper: 5, sway: 5, regime: 3, sicken: 2, stir: 2 }, lean: 'order' },
+    likes: { whisper: 5, sway: 5, regime: 3, sicken: 2, stir: 2, topple: 4, shield: 3, divide: 2 }, lean: 'order' },
   { id: 'morwen', name: 'Morwen', title: 'the Pale', nature: 'Believes that endings are beautiful.', domain: 'life', loves: ['frail', 'pious'], hue: 'frost',
-    likes: { sicken: 4, blight: 4, plague: 1.5, death: 2, stir: 2, distrust: 1 }, lean: 'reform' },
+    likes: { sicken: 4, blight: 4, plague: 1.5, death: 2, stir: 2, distrust: 1, cataclysm: 3, topple: 1 }, lean: 'reform' },
   { id: 'thessaly', name: 'Thessaly', title: 'the Devout', nature: 'Wants every bell in the world to ring at once.', domain: 'faith', loves: ['pious', 'beloved'], hue: 'gold',
-    likes: { prophet: 6, ward: 3, soothe: 3, bless: 2, whisper: 1 }, lean: 'peace' },
+    likes: { prophet: 6, ward: 3, soothe: 3, bless: 2, whisper: 1, muse: 2, unite: 1 }, lean: 'peace' },
 ];
 export const TEMPERS = { off: { name: 'None', gods: 0, rate: 0 }, gentle: { name: 'Gentle', gods: 2, rate: .03 }, fierce: { name: 'Fierce', gods: 4, rate: .06 } };
 export const natureOf = id => PANTHEON.find(god => god.id === id);
@@ -79,12 +79,21 @@ function wishes(world, rival, nature, next, now, gentle) {
     want('death', harm * (markOf(nation, 'ill', now) ? 2 : .3), { target });
     want('prophet', mine, { target, option: creedOf(world, rival) });
     want('regime', stability < 50 ? harm : 0, { target, option: nation.democratic ? 'One-party republic' : 'Absolute monarchy' });
+    want('muse', mine * (prosperity > 40 ? .7 : .1), { target });
+    want('shield', own.has(target) && !(nation.shield?.until > now) ? 1 : 0, { target });
+    want('topple', harm * (stability < 50 ? 1 : .3), { target });
+    want('cataclysm', harm * .3, { target, option: ['great-quake', 'great-storm', 'eruption'][Math.floor(next() * 3)] });
+    want('hatred', own.has(target) ? 0 : harm * .12, { target });
+    want('peace', mine * .12, { target });
+    // A map redrawn too often is no map at all.
+    if (now - (world.landAt ?? 0) > 700 * GAME_DAY) want('divide', harm * .06, { target });
     want('sicken', harm * (hasTrait(nation, 'frail') ? 1.5 : .6), { target });
     if (nation.democratic && nation.nextElectionAt && nation.nextElectionAt - now < 200 * GAME_DAY) want('sway', nature.loves.some(trait => hasTrait(nation, trait)) ? 1.5 : .8, { target, option: nature.loves.some(trait => hasTrait(nation, trait)) ? 'incumbent' : 'challenger' });
     const neighbour = alive.find(other => other !== nation && nearby(nation, other));
     if (neighbour) {
       const status = relationBetween(world, target, neighbour.id)?.status;
       want('distrust', status === 'rival' || own.has(neighbour.id) ? 0 : harm, { target, other: neighbour.id });
+      if (now - (world.landAt ?? 0) > 700 * GAME_DAY) want('unite', status === 'allied' ? .06 : 0, { target, other: neighbour.id });
       want('mend', status === 'rival' ? mine : .2, { target, other: neighbour.id });
     }
   }

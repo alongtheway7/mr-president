@@ -1,7 +1,27 @@
 import mapCatalog from './map-catalog.generated.mjs';
+import { isAltered, pieceGeometry } from './borders.mjs';
 import { DEFAULT_SECTOR_NAMES, sectorOrder } from './sectors.mjs';
 
-const geometryOf = (world, id) => mapCatalog.find(map => map.file === world.map?.file)?.geometry[id];
+const catalogOf = world => mapCatalog.find(map => map.file === world.map?.file);
+const geometryOf = (world, id) => {
+  const base = catalogOf(world)?.geometry;
+  if (!isAltered(world, id)) return base?.[id];
+  // Worked out once for each change of borders.
+  const key = `${world.id}|${world.landKey}|${id}`;
+  if (!altered.has(key)) {
+    if (altered.size > 400) altered.clear();
+    altered.set(key, world.lands[id].length ? pieceGeometry(other => base?.[other], world.lands[id]) : undefined);
+  }
+  return altered.get(key);
+};
+const altered = new Map();
+export const landGeometry = geometryOf;
+
+// Towns by sector: for each, a list of [name, coordinates, nearby, population].
+export function landPlaces(world, id) {
+  const places = catalogOf(world)?.placesByNation;
+  return isAltered(world, id) ? world.lands[id].flatMap(([base, sectors]) => sectors.map(sector => places?.[base]?.[sector] ?? [])) : places?.[id] ?? [];
+}
 
 export const sectorName = (world, region, sector) => geometryOf(world, region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector] ?? `Sector ${sector + 1}`;
 
@@ -11,8 +31,7 @@ export const sectorCountOf = (world, region) => geometryOf(world, region)?.names
 export const frontOrder = (world, target, advancer) => sectorOrder(geometryOf(world, target), geometryOf(world, advancer));
 
 export function regionalBattlePlaces(world, regions) {
-  const catalog = mapCatalog.find(map => map.file === world.map?.file)?.placesByNation;
-  const places = regions.flatMap(region => (catalog?.[region] ?? []).flatMap((sectorPlaces, sector) =>
+  const places = regions.flatMap(region => landPlaces(world, region).flatMap((sectorPlaces, sector) =>
     sectorPlaces.map(([name, coordinates, nearby, population]) => ({
       name, coordinates, region, sector, nearby: Boolean(nearby), population: population || 0,
     }))));
@@ -21,7 +40,7 @@ export function regionalBattlePlaces(world, regions) {
 
 export function battlePlace(world, region, sector, number) {
   const nation = world.nations[region];
-  const places = mapCatalog.find(map => map.file === world.map?.file)?.placesByNation[region]?.[sector];
+  const places = landPlaces(world, region)[sector];
   if (!places?.length) {
     const name = nation.historicalName;
     return world.map && name && nation.centroid ? { name: `Battle in ${name}`, location: name, coordinates: nation.centroid } : null;

@@ -79,7 +79,7 @@ function following() {
   return `<section><header><h2>Following</h2><button type="button" class="text-button" data-cmd="alerts" aria-pressed="${alertsOn()}">${icon('bell')}${alertsOn() ? 'Alerts on' : 'Alert me'}</button></header><ul class="rows">${rows}</ul></section>`;
 }
 
-export function renderWorld(extras = '', lead = '') {
+export function renderWorld(extras = '', lead = '', fate = '', era = '') {
   const { world } = app.state;
   if (!world) return `<section><h2>No world yet</h2><p class="quiet-text">It will appear here once the administrator opens one.</p></section>`;
   const stories = rankedStories();
@@ -89,10 +89,11 @@ export function renderWorld(extras = '', lead = '') {
     <button type="button" class="text-button" data-cmd="vital" data-id="${filter.key}">Show everything</button></header>` : '<h2>What the world is doing</h2>';
   const covered = new Set(shown.map(story => story.title));
   const latest = (world.news ?? []).filter(item => !covered.has(item.message) && (!filter || filter.kinds.includes(item.kind))).slice(0, 6);
-  return `${lead}${digest()}<section>${title}
+  return `${era}${lead}${digest()}<section>${title}
       ${shown.length ? `<ol class="stories">${shown.map(storyCard).join('')}</ol>` : `<p class="quiet-text">${filter ? 'Nothing of the kind is under way. Enjoy it while it lasts.' : 'The world is holding its breath. The first stories will appear here.'}</p>`}
       ${stories.length > 5 ? `<button type="button" class="text-button" data-cmd="more-stories">${app.moreStories ? 'Show fewer' : `Show ${stories.length - 5} more`}</button>` : ''}</section>
     ${extras}
+    ${fate}
     ${following()}
     <section><header><h2>Latest</h2><button type="button" class="text-button" data-cmd="tab" data-id="chronicle">Open the chronicle</button></header>
       <ol class="events">${latest.map(eventRow).join('')}</ol></section>`;

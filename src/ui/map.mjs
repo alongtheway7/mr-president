@@ -6,7 +6,7 @@ import { berthRoute, routePosition, waterGrid, waterRoute } from '../atlas-water
 import { watchFormations } from '../watch-formations.mjs';
 import {
   amount, app, button, byId, clamp, coalitionName, colors, forceColors, html, isParticipant, legends,
-  mapTones, movementText, normalized, playerColors, relation, svg, unitPaths,
+  landlord, mapTones, movementText, normalized, playerColors, relation, svg, unitPaths,
 } from './store.mjs';
 import {
   battleSprite, contestedFront, createWatchController, fixedForceMarker,
@@ -15,6 +15,8 @@ import {
   watchFormationFrame, watchFormationPosition, watchTerritoryColor, withinWatchFrame,
 } from './battle-watch.mjs';
 import { clearGeometry, countryShape, ringPath, sectorAt, sectorShapes } from './geometry.mjs';
+import { applyLands, drawnLand } from './lands.mjs';
+import { conditionNow } from './replay.mjs';
 import { paintCountryLabels } from './map-labels.mjs';
 import { CONDITIONS } from '../pulse.mjs';
 import { conditionTint, icon, iconFor, ICONS, tintFor } from './icons.mjs';
@@ -74,7 +76,7 @@ export const faithTitle = id => id === 'newfaith' ? app.state.world?.newFaith?.r
 const step = value => value >= 72 ? 'rich' : value >= 56 ? 'comfortable' : value >= 40 ? 'steady' : value >= 24 ? 'poor' : 'destitute';
 
 function nationLegendKey(nation, view = app.mapView) {
-  if (view === 'pulse') return nation?.condition ? `is-${nation.condition}` : 'open';
+  if (view === 'pulse') { const condition = conditionNow(nation); return condition ? `is-${condition}` : 'open'; }
   if (view === 'prosperity' || view === 'order') return nation?.life ? step(nation.life[view === 'order' ? 'stability' : 'prosperity']) : 'open';
   if (view === 'religion') return faithKey(nation);
   if (view === 'plague') return plagueKey(nation);
@@ -170,7 +172,7 @@ function conditionPaint(id) {
 }
 
 function countryColor(nation) {
-  if (app.mapView === 'pulse') return conditionPaint(nation?.condition);
+  if (app.mapView === 'pulse') return conditionPaint(conditionNow(nation));
   if (app.mapView === 'prosperity' || app.mapView === 'order') return colors[nationLegendKey(nation)];
   if (app.mapView === 'religion') return colors[faithKey(nation)];
   if (app.mapView === 'plague') return colors[plagueKey(nation)];
@@ -392,7 +394,7 @@ const SWORDS = 'M-8 -8L5 5M8 -8L-5 5M-8 2L-2 8M8 2L2 8M-7 7L-8.500 8.500M7 7L8.5
 // Signs for the main stories, on the country they concern. Wars have markers of their own.
 function paintStoryPins(watched) {
   app.pinLayer.replaceChildren();
-  if (watched || app.mapView !== 'pulse') return;
+  if (watched || app.mapView !== 'pulse' || app.replay) return;
   const taken = new Set();
   for (const story of rankedStories()) {
     const [id] = story.nations;
@@ -746,7 +748,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     watchController.updateBattleWatch();
     const watched = conflicts.find(war => war.id === app.watchView?.warId);
     const beliefsLayer = !watched && (app.mapView === 'religion' || app.mapView === 'civic');
-    const mapWars = beliefsLayer ? [] : ongoing;
+    const mapWars = beliefsLayer || app.replay ? [] : ongoing;
     const fronts = new Map();
     app.contestedSectors.clear();
     for (const war of mapWars) {
@@ -812,7 +814,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     }
     // A glow picks out the player's own country and the selected one.
     for (const [id, kind] of [[app.state.nationId, 'mine'], [app.selected, 'selected']]) {
-      const d = !watched && app.shapes.get(id)?.getAttribute('d');
+      const d = !watched && (app.edges.get(id) ?? app.shapes.get(id)?.getAttribute('d'));
       if (d) app.glowLayer.append(svg('path', { d, class: `map-glow ${kind}` }));
     }
     app.mapGroup.classList.toggle('has-selection', Boolean(!watched && app.selected && app.shapes.has(app.selected)));
@@ -959,13 +961,19 @@ export function createMapController({ renderDesk, onWatchChange }) {
     const subdivisionLayer = svg('g', { class: 'subdivision-borders', 'aria-hidden': 'true' });
     app.warLayer = svg('g', { 'aria-hidden': 'true' });
     app.shapes = new Map();
+    app.edges = new Map();
     for (const [id, feature] of app.features) {
       const playable = feature.properties.playable;
-      const shape = svg('path', { d: path(feature), class: `territory${playable ? '' : ' background'}`, 'data-country': playable ? id : '' });
+      const { fill, edge } = drawnLand(id, path);
+      const shape = svg('path', { d: fill, class: `territory${playable ? '' : ' background'}${edge ? ' pieced' : ''}`, 'data-country': playable ? id : '' });
+      if (edge) {
+        app.edges.set(id, edge);
+        subdivisionLayer.append(svg('path', { d: edge, class: 'land-edge', 'pointer-events': 'none' }));
+      }
       if (playable) shape.setAttribute('aria-label', feature.properties.historicalName);
       territoryLayer.append(shape);
       app.shapes.set(id, shape);
-      const subKey = app.geometry.get(id)?.subdivisions;
+      const subKey = app.base.geometry.get(id)?.subdivisions;
       const subFeatures = subKey ? app.subdivisions.get(subKey) : null;
       if (subFeatures?.length) {
         for (const sub of subFeatures) {
@@ -997,8 +1005,11 @@ export function createMapController({ renderDesk, onWatchChange }) {
     const next = current?.map?.file || 'world-modern-expanded.geojson';
     byId('map-reference').textContent = current ? `World began in ${current.startYear}.` : '';
     byId('map-reference').title = mapReference(current);
-    if (app.mapFile === next) {
-      paintMap();
+    if (app.mapFile === next && app.base) {
+      if (applyLands()) {
+        app.selected = landlord(app.selected);
+        buildMap();
+      } else paintMap();
       return;
     }
     if (!/^[a-zA-Z0-9.-]+$/.test(next)) return;
@@ -1024,8 +1035,9 @@ export function createMapController({ renderDesk, onWatchChange }) {
       }
       if (ticket !== app.mapTicket) return;
       app.mapFile = next;
-      app.geometry = new Map(Object.entries(geometry));
-      app.features = new Map(data.features.map(prepareFeature).map(feature => [feature.properties.id, feature]));
+      app.base = { geometry: new Map(Object.entries(geometry)), features: new Map(data.features.map(prepareFeature).map(feature => [feature.properties.id, feature])) };
+      app.landKey = null;
+      applyLands();
       if (app.selected && !app.features.has(app.selected)) app.selected = '';
       byId('map-status').hidden = true;
       buildMap();
@@ -1078,7 +1090,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
   }
 
   // Frames a country's main landmass, leaving some of its neighbourhood in view.
-  function frameCountry(id) {
+  function frameCountry(country) {
+    const id = landlord(country);
     const bounds = countryShape(id)?.mainBounds;
     if (!bounds) return;
     const [width, height] = app.mapSize;
@@ -1089,7 +1102,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
     applyTransform();
   }
 
-  function selectCountry(id, center = false) {
+  function selectCountry(country, center = false) {
+    const id = landlord(country);
     if (!app.features.has(id) && !app.nations.has(id)) return;
     app.selected = id;
     // While a battle is on screen the desk keeps showing it.
@@ -1130,7 +1144,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
         information = `<dl class="battle-tooltip">${members('attackers')}${members('defenders')}<dt>Controls this sector</dt><dd>${html(nameOf(battle.heldBy))}</dd><dt>Battle advantage</dt><dd>${html(advantage)}${war.status === 'paused' ? ' · combat paused' : ''}</dd></dl>`;
       }
     }
-    const state = country?.condition && app.mapView === 'pulse' ? `<span class="tip-condition" style="--tint:${conditionTint(country.condition)}">${icon(country.condition)}${CONDITIONS[country.condition]}</span>` : '';
+    const condition = conditionNow(country);
+    const state = condition && app.mapView === 'pulse' ? `<span class="tip-condition" style="--tint:${conditionTint(condition)}">${icon(condition)}${CONDITIONS[condition]}</span>` : '';
     tip.innerHTML = `<strong>${html(name)}</strong>${state}${name === startingName ? '' : `<span class="subtle">Once ${html(startingName)}</span>`}${information}`;
     tip.hidden = false;
     tip.style.left = `${clamp(event.clientX - rect.left + 12, 4, Math.max(4, rect.width - tip.offsetWidth - 4))}px`;

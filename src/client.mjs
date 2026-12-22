@@ -1,15 +1,19 @@
 import { POWERS } from './watcher/powers.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from './civic-belief-questions.mjs';
-import { app, byId, captureOpenPanels, clamp, drawClock, ensureReference, html, hydrateNationsFromReference, legends,
+import { app, byId, captureOpenPanels, clamp, drawClock, ensureReference, html, hydrateNationsFromReference, landlord, legends,
   patchLiveMetrics, request, restoreOpenPanels, stateQueryParams, stripLiveMetricValues, toast } from './ui/store.mjs';
 import { renderLanding, renderScreens } from './ui/shell.mjs';
 import { chronicle, loadCauses, loadChronicle, renderChronicle } from './ui/chronicle-view.mjs';
 import { loadCountry, renderCountry } from './ui/country-view.mjs';
-import { alertFollowed, digestOf, lastVisit, rememberVisit, switchAlerts, toggleFollow } from './ui/follow.mjs';
+import { alertFollowed, digestOf, follows, lastVisit, rememberVisit, switchAlerts, toggleFollow } from './ui/follow.mjs';
 import { companyLine, genesisForm, renderGenesis, renderRise } from './ui/genesis.mjs';
 import { icon, mark, tintFor } from './ui/icons.mjs';
 import { loadQuote, renderHand, renderInfluence, renderPowers } from './ui/powers-view.mjs';
 import { castAt, drawSky, pulseAt, pulseNews } from './ui/sky.mjs';
+import { ageSummary, announceFate, eraLine, renderOmens, stakeNow } from './ui/fate-view.mjs';
+import { closeMoment, forgetMoments, nextMoment, showMoment } from './ui/globe.mjs';
+import { closeReplay, openReplay, toggleReplay } from './ui/replay.mjs';
+import { playSound, soundOn, switchSound, wakeSound } from './ui/sound.mjs';
 import { rankedStories, renderTicker, renderVitals, renderWorld, vitalOf } from './ui/world-view.mjs';
 import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
 import { createLiveChannel } from './ui/live.mjs';
@@ -73,7 +77,7 @@ function renderDesk(force = false) {
   const typed = typing?.matches('[data-chronicle]') ? { name: document.activeElement.name, at: document.activeElement.selectionStart, value: document.activeElement.value } : null;
   const views = {
     battle: () => '',
-    world: () => renderWorld(renderHand(), firstSteps()),
+    world: () => renderWorld(renderHand(), firstSteps(), renderOmens(), eraLine()),
     brief: renderCountry,
     powers: renderPowers,
     chronicle: renderChronicle,
@@ -170,6 +174,12 @@ async function renderGoogle(key) {
   }
 }
 
+function renderSound() {
+  const root = byId('sound');
+  root.innerHTML = icon(soundOn() ? 'sound' : 'mute');
+  root.setAttribute('aria-pressed', String(soundOn()));
+}
+
 function renderNotices() {
   const announcements = app.state.world?.announcements ?? app.state.announcements ?? [];
   const key = JSON.stringify(announcements);
@@ -197,7 +207,12 @@ async function prepareDigest() {
 function followNews() {
   const { world } = app.state;
   if (!world?.vitals) return;
-  alertFollowed(pulseNews(world.ticker, tintFor));
+  const fresh = pulseNews(world.ticker, tintFor);
+  alertFollowed(fresh);
+  announceFate();
+  const loud = fresh.filter(event => ['headline', 'epoch'].includes(event.level) || (event.level === 'story' && event.nations.some(follows)));
+  if (loud.length) playSound(loud.some(event => event.level === 'epoch') ? 'epoch' : loud[0].kind);
+  for (const event of fresh.filter(item => item.level === 'epoch').reverse()) showMoment(event, event.type === 'era-ends' && world.ages[0] ? ageSummary(world.ages[0]) : '');
   renderTicker();
   prepareDigest();
   if (!document.hidden) rememberVisit(world.id, app.lastResponse);
@@ -216,6 +231,8 @@ function applyState(payload, force = false) {
     app.state.publicOutreach = previousOutreach;
   }
   if (oldWorld !== app.state.world?.id) {
+    closeReplay();
+    forgetMoments();
     if (app.referenceCache.version !== app.state.referenceVersion) app.referenceCache = { version: null, nations: {} };
     app.animatedLosses.clear();
     app.fleetProgress.clear();
@@ -404,12 +421,14 @@ async function release() {
   setTimeout(() => document.body.classList.remove('hush'), 2200);
   const fields = { power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(option ? { option } : {}), boost, price: terms.cost };
   if (await act('cast', fields)) {
+    playSound('cast');
     app.casting = null;
     const places = war ? (app.state.world.wars.find(item => item.id === war) ?? {}) : null;
     const lit = places ? [places[option === 'attackers' ? 'attacker' : 'defender']].filter(Boolean) : [target, other].filter(Boolean);
     if (lit[0]) mapController.frameCountry(lit[0]);
     castAt(lit);
-    toast(terms.days ? `Done. The world will answer in ${terms.days} ${terms.days === 1 ? 'day' : 'days'}.` : 'Done. It is already at work.');
+    const seen = power === 'sight' && app.state.world.watcher.acts.find(item => item.power === 'sight');
+    toast(seen ? seen.note : terms.days ? `Done. The world will answer in ${terms.days} ${terms.days === 1 ? 'day' : 'days'}.` : 'Done. It is already at work.');
     renderDesk(true);
   } else {
     casting.sending = false;
@@ -440,8 +459,9 @@ document.addEventListener('change', event => {
 // A country chosen while a power is waiting for its target goes to the power.
 function pickTarget(id) {
   const { casting } = app;
-  if (!casting?.picking || app.activeTab !== 'powers' || !app.nations.get(id)?.life) return false;
-  casting[casting.picking] = id;
+  const land = landlord(id);
+  if (!casting?.picking || app.activeTab !== 'powers' || !app.nations.get(land)?.life) return false;
+  casting[casting.picking] = land;
   pulseAt(id);
   const pair = POWERS[casting.power].target === 'pair';
   casting.picking = pair && !casting.other ? 'other' : pair && !casting.target ? 'target' : null;
@@ -557,12 +577,47 @@ async function handleCommand(target) {
     case 'respec':
       openDialog('Start over', '<p>Every point you have spent comes back to you. You can do this once every four years of this world.</p>', 'Take them back', () => act('respec', {}, 'Your points are yours again.'));
       break;
+    case 'stake':
+      app.stake = Number(id);
+      renderDesk(true);
+      document.querySelector(`#desk [data-cmd="stake"][data-id="${id}"]`)?.focus({ preventScroll: true });
+      break;
+    case 'omen':
+      if (await act('omen', { id, stake: stakeNow() })) toast('So you have said. Now watch.');
+      break;
+    case 'vow':
+      await act('vow', { id }, 'You have given your word.');
+      break;
+    case 'vow-break':
+      openDialog('Break your vow', '<p>Nothing is lost but the reward. A new vow will come to mind in a while.</p>', 'Break it', () => act('vow', {}, 'It is forgotten.'));
+      break;
+    case 'moment-close':
+      closeMoment();
+      break;
+    case 'replay':
+      if (app.watchView) mapController.closeBattleWatch(true);
+      Object.assign(app, { mapView: 'pulse', vital: null, legendFilter: null });
+      byId('map-mode').value = 'pulse';
+      mapController.resetView();
+      await openReplay(() => mapController.paintMap());
+      break;
+    case 'replay-play':
+      toggleReplay();
+      break;
+    case 'replay-close':
+      closeReplay();
+      break;
+    case 'sound':
+      switchSound();
+      renderSound();
+      break;
     case 'truce':
       await act('truce', { accept: fields.accept === 'true' }, fields.accept === 'true' ? 'A truce, for a year.' : 'They will remember that.');
       break;
     case 'rise-close':
       byId('rise').hidden = true;
       byId('rise').replaceChildren();
+      nextMoment();
       if (app.state.world?.watcher?.unspent) {
         app.casting = null;
         app.activeTab = 'powers';
@@ -749,6 +804,8 @@ function onChronicleInput(event) {
 document.addEventListener('input', onChronicleInput);
 document.addEventListener('submit', event => { if (event.target.matches('form[data-chronicle]')) event.preventDefault(); });
 byId('brand-mark').innerHTML = mark(30);
+renderSound();
+for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, wakeSound, { passive: true });
 try { app.risen = Number(localStorage.getItem('watcher-level')) || null; } catch { /* Storage can be unavailable. */ }
 try { app.lowEffects = localStorage.getItem('watcher-effects') === 'low'; } catch { /* Storage can be unavailable. */ }
 byId('country-search').addEventListener('input', renderSearch);
@@ -765,6 +822,7 @@ byId('country-search').addEventListener('keydown', event => {
   } else if (event.key === 'Escape') byId('search-results').hidden = true;
 });
 byId('map-mode').addEventListener('change', event => {
+  closeReplay();
   app.mapView = Object.hasOwn(legends, event.target.value) ? event.target.value : 'pulse';
   app.legendFilter = null;
   app.vital = null;
@@ -852,6 +910,7 @@ byId('map-force-detail').addEventListener('keydown', event => {
 });
 // Keyboard map controls: arrow keys pan, +/- zoom, 0 resets view.
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !byId('moment').hidden) { closeMoment(); return; }
   if (!app.mapGroup || event.metaKey || event.ctrlKey || event.altKey) return;
   const tag = document.activeElement?.tagName;
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement?.isContentEditable || document.querySelector('dialog[open]')) return;
@@ -910,7 +969,7 @@ new ResizeObserver(([entry]) => {
 }).observe(byId('map-stage'));
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) poll();
+  if (!document.hidden) { poll(); nextMoment(); }
 });
 window.addEventListener('storage', event => {
   if (event.key !== 'mr-account') return;

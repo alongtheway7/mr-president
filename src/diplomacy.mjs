@@ -10,7 +10,7 @@ import { INTELLIGENCE, spyPoints } from './intelligence.mjs';
 import { battlePlace, frontOrder, sectorCountOf, sectorName } from './battle-places.mjs';
 import { sectorThresholdsFor, sectorUnit } from './sectors.mjs';
 import { nearby } from './geography.mjs';
-import { markOf } from './events.mjs';
+import { GAME_DAY, markOf } from './events.mjs';
 import { hasTrait, regionOf, REGIONS } from './leaders.mjs';
 import { chance, pick, stream } from './seeded.mjs';
 import { fadeFates, fateOf, pushEvents } from './watcher/pushes.mjs';
@@ -1054,6 +1054,9 @@ function sectorChanges(before, after) {
   }));
 }
 
+// Ends a war where it stands, without a winner.
+export const callTruce = (world, war, now, emit) => finishWar(world, war, 'peace', now, emit);
+
 function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
   if (world.living && ['attackers', 'defenders'].includes(result)) {
     // A small country can beat a giant but cannot hold it. It takes a border region instead.
@@ -1905,7 +1908,9 @@ function reviewRegion(world, region, key, to, emit) {
       for (const [first, second] of [entry.countries, [...entry.countries].reverse()].map(pair => pair.map(id => world.nations[id]))) {
         const ratio = (combatPower(first) || 1) / (combatPower(second) || 1);
         const appetite = next() + (hasTrait(first, 'warlike') ? .7 : 0) + (hasTrait(first, 'reckless') ? .4 : 0) + (markOf(first, 'clash', now) ? .5 : 0) + (first.life.lean?.until > now ? { war: .7, peace: -.9 }[first.life.lean.to] ?? 0 : 0) +
-          clamp(Math.log2(ratio) * .3, -.8, .4) - (Math.log2((second.population || 1) / (first.population || 1)) > 2 ? .6 : 0);
+          clamp(Math.log2(ratio) * .3, -.8, .4) - (Math.log2((second.population || 1) / (first.population || 1)) > 2 ? .6 : 0) -
+          // The world watches over a country in its first year and a half.
+          (second.life.bornAt && now - second.life.bornAt < 540 * GAME_DAY ? 1.1 : 0);
         if (appetite > (best?.appetite ?? .75) && !declarationBlocker(world, first, second, to)) best = { appetite, first, second };
       }
     }

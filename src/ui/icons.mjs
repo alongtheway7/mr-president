@@ -35,6 +35,7 @@ export const ICONS = {
   clash: '<path d="M4 12h5M20 12h-5M12 3l-1.500 5 3 1.500L11 14l2 2-1 5"/>',
   sickness: '<path d="M10 14.500V5a2 2 0 1 1 4 0v9.500a4 4 0 1 1-4 0zM12 10v7"/>',
   hand: '<path d="M7 12V6.500a1.500 1.500 0 0 1 3 0V11M10 10V4.500a1.500 1.500 0 0 1 3 0V11M13 10.500V6a1.500 1.500 0 0 1 3 0v6M16 10a1.500 1.500 0 0 1 3 0v4c0 4-2.500 7-6.500 7-3.500 0-5-1.800-6.500-4.500L4.500 13.500a1.500 1.500 0 0 1 2.500-1.500z"/>',
+  sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>', mute: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>',
   pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4.500v15l12-7.500z"/>',
   pride: '<path d="M3 19a9 9 0 0 1 18 0M6.500 19a5.500 5.500 0 0 1 11 0M10 19a2 2 0 0 1 4 0"/>',
   build: '<path d="M4 20V10l5-3v13M9 20h11V4l-6 3v13M17 9v.01M17 13v.01M17 17v.01"/>',
@@ -56,15 +57,16 @@ export const ICONS = {
 const KINDS = {
   war: 'war', battle: 'war', victory: 'victory', diplomacy: 'pact', election: 'vote', government: 'crown', politics: 'person', reform: 'law', law: 'law', impeachment: 'law',
   revolution: 'revolt', disaster: 'quake', health: 'plague', faith: 'faith', culture: 'art', economy: 'market', research: 'idea', construction: 'build', strange: 'strange', murmur: 'watch',
-  world: 'world', announcement: 'world', season: 'world', divine: 'hand',
+  world: 'world', announcement: 'world', season: 'world', divine: 'hand', borders: 'layers', era: 'history',
 };
 const TYPES = {
-  'pride-spreads': 'pride', gayest: 'pride', pushback: 'revolt', plague: 'plague', movement: 'law', heirs: 'crown', 'calm-succession': 'crown', 'power-struggle': 'crown', 'snap-election': 'vote', 'martyr-rises': 'faith',
+  'pride-spreads': 'pride', gayest: 'pride', pushback: 'revolt', plague: 'plague', movement: 'law', heirs: 'crown', tsunami: 'storm', 'great-frost': 'storm', heatwave: 'drought', locusts: 'drought', 'great-fire': 'revolt', 'silent-spring': 'sickness', rescue: 'heart', 'spy-ring': 'watch', 'river-dispute': 'clash', jealous: 'clash', 'great-hatred': 'clash', 'civil-war': 'revolt', separatists: 'revolt', 'general-strike': 'revolt',
+  'calm-succession': 'crown', 'power-struggle': 'crown', 'snap-election': 'vote', 'martyr-rises': 'faith',
   storm: 'storm', 'great-storm': 'storm', flood: 'storm', drought: 'faith', pride: 'pride', protest: 'revolt', crackdown: 'revolt', uprising: 'revolt', 'bread-riot': 'revolt',
   rebuilt: 'build', 'leader-ill': 'person', 'leader-dies': 'person', 'leader-recovers': 'person', boom: 'thriving', wildfire: 'revolt', pandemic: 'plague', depression: 'market', world_war: 'war',
 };
 const TINTS = {
-  war: color.war, battle: color.war, victory: color.war, health: color.plague, revolution: color.revolt, politics: color.revolt, disaster: color.uneasy, faith: color.faith,
+  war: color.war, battle: color.war, victory: color.war, health: color.plague, borders: color.light, era: color.light, divine: color.light, revolution: color.revolt, politics: color.revolt, disaster: color.uneasy, faith: color.faith,
   economy: color.thriving, culture: color.thriving, construction: color.thriving, research: color.thriving, strange: color.strange,
 };
 export const iconFor = (kind, type) => TYPES[type] ?? KINDS[kind] ?? 'world';

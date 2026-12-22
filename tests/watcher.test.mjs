@@ -5,7 +5,7 @@ import { enableLivingWorld } from '../src/features/living.mjs';
 import { enterWorld, recordOf, viewWatcher, WATCHER_ACTIONS, witness } from '../src/features/watcher.mjs';
 import { cast, changeDevotion, settle } from '../src/watcher/acts.mjs';
 import { influenceCap, levelAt, MAX_LEVEL, pointsFor, rankAt, unspentPoints } from '../src/watcher/levels.mjs';
-import { BOOSTS, POWERS, quote } from '../src/watcher/powers.mjs';
+import { CERTAIN, BOOSTS, POWERS, quote } from '../src/watcher/powers.mjs';
 import { attackerOdds, FATE_MOST, fateOf, SWAY_MOST, swayOf } from '../src/watcher/pushes.mjs';
 import { answerOffer } from '../src/watcher/rivals.mjs';
 import { beginPlague } from '../src/currents/health.mjs';
@@ -70,7 +70,8 @@ test('no power is ever certain, and none can be aimed at nonsense', () => {
   made.watcher.god.domains = { crowns: 10, life: 10, earth: 10, heart: 10, war: 10 };
   for (const [power, { target, kind }] of Object.entries(POWERS)) {
     assert.ok(ICONS[POWERS[power].icon], power);
-    if (target !== 'nation' || power === 'ward') continue;
+    if (target !== 'nation' || CERTAIN.has(power)) continue;
+    if (power === 'peace') made.relations['france|spain'] = { countries: ['france', 'spain'], status: 'rival', since: start };
     for (const stability of [5, 50, 95]) {
       calm(made, 'france', { stability });
       if (power === 'heal') setMark(made.nations.france, 'ill', 40, domesticTime(made, start), { id: 1, message: 'Ill.' });
@@ -136,12 +137,14 @@ test('what follows from an act carries the hand of the god who began it', () => 
 
 test('every power has a story for success and for going wrong', () => {
   for (const [power, definition] of Object.entries(POWERS)) {
-    if (['war', 'election'].includes(definition.target) || power === 'ward') continue;
+    if (['war', 'election'].includes(definition.target) || CERTAIN.has(power)) continue;
     for (const [odds, backfire, status] of [[1, 0, 'worked'], [0, 1, 'backfired'], [0, 0, 'failed']]) {
       const made = world('off', { ...strong, id: `story-${power}` });
       calm(made, 'france');
       calm(made, 'spain');
-      delete made.relations['france|spain'];
+      if (power === 'peace') made.relations['france|spain'] = { countries: ['france', 'spain'], status: 'rival', since: start };
+      else delete made.relations['france|spain'];
+      if (['divide', 'unite'].includes(power)) made.wars = [];
       if (power === 'heal') setMark(made.nations.france, 'ill', 40, domesticTime(made, start), { id: 1, message: 'Ill.' });
       if (power === 'cure') beginPlague(made, made.nations.france, domesticTime(made, start));
       const act = cast(made, made.watcher.god, { power, target: 'france', ...(definition.target === 'pair' ? { other: 'spain' } : {}), option: definition.options?.[0][0] }, start, say(made));

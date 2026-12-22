@@ -13,7 +13,9 @@ import { hasTrait } from '../leaders.mjs';
 import { chance as rollOf } from '../seeded.mjs';
 import { shiftNation, forceEvent } from '../features/living.mjs';
 import { levelAt } from './levels.mjs';
-import { LEANS, POWERS, quote, relationBetween, WARD_DAYS } from './powers.mjs';
+import { LEANS, POWERS, quote, regionAround, relationBetween, SHIELD_DAYS, WARD_DAYS } from './powers.mjs';
+import { divideNation, uniteNations } from '../currents/nations.mjs';
+import { callTruce } from '../diplomacy.mjs';
 
 const ACTS_KEPT = 40;
 const RECENT_KEPT = 40;
@@ -60,6 +62,15 @@ export function titleOf(world, request) {
     case 'prophet': return `Raised a prophet of ${faithName(world, option)} in ${name(target)}`;
     case 'regime': return `Planted the idea of ${SYSTEMS[option]} in ${name(target)}`;
     case 'death': return `Reached for ${world.nations[target].leader} of ${name(target)}`;
+    case 'muse': return `Sent a muse to ${name(target)}`;
+    case 'shield': return `Shielded ${world.nations[target].leader} of ${name(target)}`;
+    case 'topple': return `Moved against ${world.nations[target].leader} of ${name(target)}`;
+    case 'sight': return `Looked for other gods in ${name(target)}`;
+    case 'cataclysm': return `Called down ${option === 'eruption' ? 'fire' : option === 'great-storm' ? 'the sea' : 'an earthquake'} on ${name(target)}`;
+    case 'peace': return `Willed a Great Peace around ${name(target)}`;
+    case 'hatred': return `Willed a Great Hatred around ${name(target)}`;
+    case 'divide': return `Set out to split ${name(target)}`;
+    case 'unite': return `Set out to unite ${name(target)} and ${name(other)}`;
     default: {
       const war = world.wars.find(item => item.id === request.war);
       return `Leaned on the war for ${name(war[option === 'attackers' ? 'attacker' : 'defender'])}`;
@@ -116,7 +127,7 @@ function details(act, extra = {}) {
 function finish(act, status, note, event) {
   act.status = status;
   act.note = note;
-  if (event && act.by === 'you') act.event = event.id;
+  if (event) act.event = event.id;
 }
 
 // The world answers.
@@ -147,6 +158,14 @@ export function settle(world, actor, act, real, emit) {
     if (act.option === 'incumbent') nation.candidate = true;
     return finish(act, 'working', 'At work until polling day.', event);
   }
+  // Borders move while a power is on its way.
+  if (!nation?.life || (act.other && !other?.life)) return finish(act, 'missed', 'There is no such country any more.');
+  if (act.power === 'shield') {
+    nation.shield = { until: now + SHIELD_DAYS * GAME_DAY, by: act.by };
+    changeDevotion(world, nation.id, act.by, 3);
+    return finish(act, 'worked', `Out of reach for ${SHIELD_DAYS} days.`, tell('government', `${nation.leader} of ${nation.name} seems to walk between raindrops.`, { level: 'murmur' }));
+  }
+  if (act.power === 'sight') return finish(act, 'worked', whoTouched(world, nation, real));
   if (act.power === 'ward') {
     nation.ward = { until: now + WARD_DAYS * GAME_DAY, by: act.by };
     changeDevotion(world, nation.id, act.by, 5);
@@ -165,6 +184,20 @@ export function settle(world, actor, act, real, emit) {
   }
   return finish(act, worked ? 'worked' : backfired ? 'backfired' : 'failed',
     worked ? event?.message ?? 'It took hold.' : backfired ? event?.message ?? POWERS[act.power].risk : 'The world shrugged it off.', event || null);
+}
+
+// Names the gods behind what has happened to a country lately.
+const DEEDS = { tide: 'leaned on its war', sway: 'swayed its voters', whisper: 'whispered to its leader', stir: 'stirred its crowds', soothe: 'calmed its crowds', bless: 'blessed its fields', blight: 'blighted its fields', distrust: 'poisoned its friendships', mend: 'mended its friendships',
+  sicken: 'struck its leader ill', heal: 'healed its leader', ward: 'warded it', rainbow: 'made it dance', cure: 'lifted its plague', plague: 'loosed a plague there', prophet: 'sent it a prophet', regime: 'planted a movement', death: 'reached for its leader', muse: 'sent it a muse', shield: 'shielded its leader',
+  topple: 'moved against its leader', cataclysm: 'broke its cities', peace: 'willed it to peace', hatred: 'willed it to hatred', divide: 'tried to split it', unite: 'tried to unite it with another' };
+export function whoTouched(world, nation, real) {
+  const span = 180 * GAME_DAY * 12 / (world.speed ?? 12);
+  const found = world.watcher.rivals.flatMap(rival => {
+    const wars = new Set(world.wars.filter(war => [...war.attackers, ...war.defenders].includes(nation.id)).map(war => war.id));
+    const deeds = [...new Set((rival.acts ?? []).filter(act => real - act.at < span && (act.target === nation.id || act.other === nation.id || wars.has(act.war)) && !['failed', 'missed'].includes(act.status)).map(act => DEEDS[act.power]))];
+    return deeds.length ? [`${rival.id[0].toUpperCase()}${rival.id.slice(1)} ${deeds.slice(0, 3).join(' and ')}.`] : [];
+  });
+  return found.length ? found.join(' ') : `No other god has touched ${nation.name} in half a year.`;
 }
 
 const relate = (world, a, b, status, real) => {
@@ -256,6 +289,53 @@ const SUCCESS = {
     return event;
   },
   heal: ({ world, nation, real, emit, act, why }) => forceEvent(world, 'leader-recovers', nation, real, emit, details(act, { why: why(`You healed ${nation.leader}.`, 'The doctors call it a miracle.') })),
+  muse({ world, nation, real, emit, act, why, shift }) {
+    shift({ prosperity: 7, happiness: 9, stability: 4 });
+    nation.techLevel = Math.min(100, (nation.techLevel ?? 0) + 2);
+    return forceEvent(world, 'art', nation, real, emit, details(act, { why: why('You sent a muse.', 'Nobody can say why it happened here.') }));
+  },
+  topple({ world, nation, act, real, emit, why }) {
+    const how = !nation.democratic || nation.life.stability < 32 ? 'coup' : 'resignation';
+    return forceEvent(world, how, nation, real, emit, details(act, { why: why('You pulled the chair away.', 'Their friends all left on the same evening.') }));
+  },
+  cataclysm: ({ world, nation, real, emit, act, why }) => forceEvent(world, act.option, nation, real, emit, details(act, { level: 'headline', why: why('You called it down.', 'There was no warning.') })),
+  peace({ world, nation, real, emit, tell, why, act }) {
+    const region = regionAround(world, nation);
+    const ids = new Set(region.map(item => item.id));
+    for (const war of world.wars) if (war.status !== 'ended' && ids.has(war.attacker) && ids.has(war.defender)) callTruce(world, war, real, (kind, message) => emit(kind, message, { at: real }));
+    for (const [key, entry] of Object.entries(world.relations)) if (entry.status === 'rival' && entry.countries.every(id => ids.has(id))) { delete world.relations[key]; (world.relationOverrides ??= {})[key] = true; }
+    for (const item of region) { shiftNation(item, { stability: 9, happiness: 7 }); clearMark(item, 'clash'); if (item !== nation) changeDevotion(world, item.id, act.by, 3); }
+    return tell('diplomacy', `From ${nation.name} to every border around it, soldiers put down their rifles and go home.`, { level: 'headline', type: 'great-peace', nations: region.map(item => item.id), why: why('You willed it.', 'Nobody gave the order.') });
+  },
+  hatred({ world, nation, now, real, tell, why }) {
+    const region = regionAround(world, nation);
+    const event = tell('war', `An old song about old wrongs is heard in ${nation.name} and in every country around it. By morning nobody is on speaking terms.`, { level: 'headline', type: 'great-hatred', nations: region.map(item => item.id), why: why('You willed it.', 'Nobody knows who wrote the song.'), tags: ['clash'] });
+    region.forEach((item, index) => {
+      for (const other of region.slice(index + 1)) if (rollOf(`${world.id}:hate:${item.id}:${other.id}:${now}`) < .7 && !relationBetween(world, item.id, other.id)?.historical) relate(world, item, other, 'rival', real);
+      setMark(item, 'clash', 200, now, event);
+      shiftNation(item, { stability: -5, happiness: -5 });
+    });
+    return event;
+  },
+  divide({ world, nation, now, real, tell, why }) {
+    world.landAt = now;
+    const born = divideNation(world, nation, now);
+    if (!born) return null;
+    relate(world, nation, born, 'rival', real);
+    const event = tell('borders', `${born.name} declares independence from ${nation.name}. By nightfall it has a flag, an anthem and a border.`, { level: 'epoch', type: 'secession', nations: [born.id, nation.id], why: why('You drew the line.', 'Everyone had the same dream about a river.'), tags: ['newborn'] });
+    shiftNation(nation, { stability: -8, happiness: -8, approval: -12 });
+    setMark(nation, 'clash', 160, now, event);
+    setMark(born, 'newborn', 260, now, event);
+    return event;
+  },
+  unite({ world, nation, other, now, tell, why }) {
+    const [one, two] = [nation.name, other.name];
+    const name = uniteNations(world, nation, other);
+    if (!name) return null;
+    world.landAt = now;
+    shiftNation(nation, { stability: 9, happiness: 10, approval: 10 });
+    return tell('borders', `${one} and ${two} wake up as one country. The new passports say ${name}.`, { level: 'epoch', type: 'union', why: why('You joined their hands.', 'Nobody can remember who proposed it.') });
+  },
 };
 const BACKFIRE = {
   whisper({ nation, tell, why }) {
@@ -322,6 +402,45 @@ const BACKFIRE = {
     return tell('government', `${nation.leader} of ${nation.name} recovers, and fears nothing any more.`, { why: why('Your cure changed them.', 'The doctors are uneasy.') });
   },
 };
+Object.assign(BACKFIRE, {
+  muse({ world, nation, now, tell, why, shift }) {
+    shift({ happiness: 3 });
+    const event = tell('culture', `${nation.name} talks of nothing but its own genius, and its neighbours have had enough.`, { why: why('Your muse was a little loud.', 'Nobody asked for so much poetry.'), tags: ['jealous'] });
+    for (const other of regionAround(world, nation).slice(1, 5)) setMark(other, 'jealous', 90, now, event);
+    return event;
+  },
+  topple({ nation, tell, why, shift }) {
+    if (!hasTrait(nation, 'paranoid')) nation.life.traits = [nation.life.traits[0], 'paranoid'];
+    shift({ stability: 6, happiness: -9 });
+    return tell('politics', `${nation.leader} of ${nation.name} reads out the names of the plotters at dinner. They are all at the table.`, { why: why('Your plot was found out.', 'Nobody knows whose plot it was.') });
+  },
+  cataclysm({ world, nation, now, real, tell, why, shift }) {
+    shift({ prosperity: -6, happiness: -3 });
+    const friends = regionAround(world, nation).slice(1).filter(other => relationBetween(world, nation.id, other.id)?.status === 'rival').slice(0, 4);
+    for (const other of friends) relate(world, nation, other, null, real);
+    const event = tell('disaster', `The disaster in ${nation.name} brings help from every side${friends.length ? `. ${friends[0].name}, an old enemy, is the first to arrive` : ''}.`, { why: why('It was smaller than you hoped, and kinder.', 'There was no warning.'), tags: ['disaster'] });
+    setMark(nation, 'disaster', 50, now, event);
+    return event;
+  },
+  peace: ({ nation, tell, why, shift }) => (shift({ stability: -5 }), tell('diplomacy', `Every country around ${nation.name} offers peace on the same morning, so nobody believes it.`, { why: why('It was too much, too soon.', 'It smelled of a trick.') })),
+  hatred({ world, nation, real, tell, why }) {
+    const region = regionAround(world, nation).slice(1, 5);
+    for (const other of region) if (relationBetween(world, nation.id, other.id)?.status !== 'allied') relate(world, nation, other, 'allied', real);
+    return tell('diplomacy', `${nation.name} and its neighbours sit down to find out who is turning them against each other, and get along rather well.`, { why: why('They noticed.', 'Somebody had been careless.') });
+  },
+  divide({ nation, now, tell, why, shift }) {
+    shift({ stability: -26, prosperity: -12, happiness: -14 });
+    const event = tell('revolution', `Civil war in ${nation.name}. Brothers dig trenches across the same field, and the country does not break.`, { level: 'headline', type: 'civil-war', why: why('It tore, but it did not part.', 'It had been coming for years, people say now.'), tags: ['unrest'] });
+    setMark(nation, 'unrest', 150, now, event);
+    return event;
+  },
+  unite({ world, nation, other, now, real, tell, why }) {
+    relate(world, nation, other, 'rival', real);
+    const event = tell('diplomacy', `${nation.name} and ${other.name} get as far as the signing table, and then the inkwells fly.`, { why: why('You hurried them.', 'Nobody will say who threw the first one.'), tags: ['clash'] });
+    for (const side of [nation, other]) setMark(side, 'clash', 120, now, event);
+    return event;
+  },
+});
 const FAILURE = {};
 
 // Pushes on wars and elections end with them.
@@ -335,6 +454,7 @@ export function closePushes(world) {
       finish(act, side === act.option ? 'worked' : ['attackers', 'defenders'].includes(side) ? 'failed' : 'faded', side === act.option ? 'Your side won the war.' : ['attackers', 'defenders'].includes(side) ? 'The other side won regardless.' : 'The war ended without a winner.');
     } else {
       const nation = world.nations[act.target];
+      if (!nation?.life) { finish(act, 'faded', 'There is no such country any more.'); continue; }
       if (nation.sways?.some(sway => sway.by === act.by) && !nation.occupiedBy) continue;
       const result = nation.lastElection;
       const won = result?.won === (act.option === 'incumbent');

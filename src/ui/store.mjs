@@ -74,6 +74,11 @@ export const app = {
   mapGroup: null,
   geometry: new Map(),
   subdivisions: new Map(),
+  base: null, // the atlas as published, before borders moved
+  landKey: null,
+  edges: new Map(),
+  replay: null,
+  stake: null,
   nameLayer: null,
   glowLayer: null,
   viewTouched: false,
@@ -268,6 +273,13 @@ export function drawClock() {
   byId('game-clock').textContent = current && Number.isFinite(+current) ? longDate.format(current) : 'Before the beginning';
   byId('game-clock').title = current ? `Time runs ${speed} times faster here. A day passes in ${formatRealDuration(86_400_000 / speed)}.` : '';
   document.querySelectorAll('[data-countdown]').forEach(node => { node.textContent = countdown(Number(node.dataset.countdown)); });
+}
+
+// A country that joined another is found where it went.
+export function landlord(id) {
+  let found = id;
+  for (let step = 0; step < 8 && app.nations.get(found)?.gone; step += 1) found = app.nations.get(found).gone;
+  return found;
 }
 
 export function relation(a, b) {

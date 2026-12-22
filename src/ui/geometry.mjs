@@ -72,8 +72,23 @@ function middle(rings, fallback) {
 
 export function countryShape(id) {
   if (cache.has(id)) return cache.get(id);
-  const geo = app.geometry.get(id);
-  const feature = app.features.get(id);
+  const { pieces, label } = app.geometry.get(id) ?? {};
+  if (!pieces) return atlasShape(id);
+  // Land made of parts of the original countries.
+  const sectors = pieces.map(([base, sector]) => atlasSectors(base)?.[sector]).filter(Boolean);
+  if (!sectors.length) return null;
+  const rings = sectors.flatMap(sector => sector.rings);
+  const shape = { rings, seeds: pieces.map(([base, sector]) => atlasShape(base).seeds[sector]), mainBounds: ringBounds(rings), label: app.projection(label), sectors };
+  cache.set(id, shape);
+  return shape;
+}
+
+// The country as the atlas first drew it.
+function atlasShape(id) {
+  const key = `atlas:${id}`;
+  if (cache.has(key)) return cache.get(key);
+  const geo = app.base?.geometry.get(id);
+  const feature = app.base?.features.get(id);
   if (!geo || !feature || !app.projection) return null;
   const { type, coordinates } = feature.geometry;
   const polygons = type === 'Polygon' ? [coordinates] : coordinates;
@@ -81,17 +96,21 @@ export function countryShape(id) {
   const rings = home.flat();
   const seeds = geo.seeds.map(point => app.projection(point));
   const shape = { rings, seeds, mainBounds: ringBounds(home[0]), label: app.projection(geo.label), sectors: null };
-  cache.set(id, shape);
+  cache.set(key, shape);
   return shape;
 }
 
 // Each sector is either a real subdivision polygon (e.g. 50 US states) or the Voronoi part of home territory
 // nearer its own seed than any other.
 export function sectorShapes(id) {
-  const shape = countryShape(id);
+  return app.geometry.get(id)?.pieces ? countryShape(id)?.sectors ?? null : atlasSectors(id);
+}
+
+function atlasSectors(id) {
+  const shape = atlasShape(id);
   if (!shape) return null;
   if (!shape.sectors) {
-    const geo = app.geometry.get(id);
+    const geo = app.base.geometry.get(id);
     const subFeatures = geo?.subdivisions ? app.subdivisions?.get(geo.subdivisions) : null;
     if (subFeatures?.length) {
       shape.sectors = subFeatures.map((feature, index) => {
@@ -117,6 +136,70 @@ export function sectorShapes(id) {
     }
   }
   return shape.sectors;
+}
+
+// A new border bends as rivers and hills would have it. The bend depends only on the place, so both sides agree on it.
+function wander(a, b, one, two) {
+  const apart = Math.sqrt(span(one, two)) || 1;
+  const normal = [(two[0] - one[0]) / apart, (two[1] - one[1]) / apart];
+  const reach = Math.min(2.4, apart * .07);
+  const steps = Math.max(1, Math.min(60, Math.round(Math.sqrt(span(a, b)) / .9)));
+  const bend = ([x, y]) => {
+    const along = x * normal[1] - y * normal[0];
+    return reach * (.5 * Math.sin(along * .55 + one[0]) + .32 * Math.sin(along * 1.27 + one[1]) + .18 * Math.sin(along * 2.9 + two[0]));
+  };
+  return Array.from({ length: steps + 1 }, (_, step) => { const point = mix(a, b, step / steps); const far = bend(point); return [point[0] + normal[0] * far, point[1] + normal[1] * far]; });
+}
+
+const span = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+// The ground and the outline of land made of parts. Lines between two parts that belong together are left out.
+export function landOutline(id) {
+  const { pieces } = app.geometry.get(id);
+  const byBase = new Map();
+  for (const [base, sector] of pieces) byBase.set(base, [...(byBase.get(base) ?? []), sector]);
+  const rings = [];
+  const edges = new Map();
+  for (const [base, kept] of byBase) {
+    const geo = app.base.geometry.get(base);
+    const { seeds } = atlasShape(base);
+    const whole = kept.length === seeds.length;
+    const own = new Set(kept);
+    const { type, coordinates } = app.base.features.get(base).geometry;
+    const polygons = type === 'Polygon' ? [coordinates] : coordinates;
+    const divided = new Set(geo.home);
+    const states = Boolean(geo.subdivisions) && !whole;
+    const nearest = point => seeds.reduce((best, seed, index) => span(seed, point) < span(seeds[best], point) ? index : best, 0);
+    const islands = states ? [] : polygons.filter((polygon, index) => whole || (!divided.has(index) && own.has(nearest(app.projection(polygon[0][0]))))).flatMap(polygon => polygon.map(ring => ring.map(point => app.projection(point))));
+    const parts = whole ? [] : kept.flatMap(sector => atlasSectors(base)[sector].rings);
+    for (const [ring, cut] of [...islands.map(item => [item, false]), ...parts.map(item => [item, !states])]) {
+      const drawn = [];
+      rings.push(drawn);
+      const lines = ring.flatMap((a, index) => {
+        const b = ring[(index + 1) % ring.length];
+        if (cut) {
+          const middlePoint = mix(a, b, .5);
+          const [first, second] = seeds.map((seed, number) => [Math.sqrt(span(seed, middlePoint)), number]).sort((one, two) => one[0] - two[0]);
+          if (second && second[0] - first[0] < .01) {
+            // A line of equal distance to two parts we hold is a line inside the country.
+            if (own.has(first[1]) && own.has(second[1])) return [[a, b, true]];
+            const points = wander(a, b, seeds[Math.min(first[1], second[1])], seeds[Math.max(first[1], second[1])]);
+            return points.slice(1).map((point, step) => [points[step], point, false]);
+          }
+        }
+        return [[a, b, false]];
+      });
+      lines.forEach(([a, b, inside]) => {
+        drawn.push(a);
+        if (inside) return;
+        const ends = [a, b].map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`);
+        if (ends[0] === ends[1]) return;
+        const key = [...ends].sort().join(' ');
+        // Two neighbours that joined share this line, so it is drawn twice and cancels out.
+        if (edges.has(key)) edges.delete(key); else edges.set(key, `M${ends[0]}L${ends[1]}`);
+      });
+    }
+  }
+  return { fill: ringPath(rings), edge: [...edges.values()].join('') };
 }
 
 // Which sector a point on the country's home territory falls in, or -1 elsewhere.

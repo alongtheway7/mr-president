@@ -1,6 +1,7 @@
 // The night over the map: city lights, the edge of daylight, and ripples where something has just happened.
 // One canvas above the map. It draws only when something changes, and stops when the page is hidden.
 import { app, byId, gameDate, worldNow } from './store.mjs';
+import { conditionNow } from './replay.mjs';
 import { color, time } from './tokens.mjs';
 
 const GLOW = { thriving: 1, proud: 1, calm: .72, uneasy: .5, revolt: .55, plague: .4, war: .28, occupied: .3, collapsed: .1 };
@@ -86,7 +87,7 @@ export function drawSky() {
     if (px < -9 || py < -9 || px > width + 9 || py > height + 9) continue;
     if (!strength.has(id)) {
       const nation = app.nations.get(id);
-      strength.set(id, (GLOW[nation?.condition] ?? .55) * (.55 + (nation?.life?.prosperity ?? 50) / 110) * quiet);
+      strength.set(id, (GLOW[conditionNow(nation)] ?? .55) * (.55 + (nation?.life?.prosperity ?? 50) / 110) * quiet);
     }
     const alpha = strength.get(id);
     if (size > .28) {

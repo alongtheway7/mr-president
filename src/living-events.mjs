@@ -18,18 +18,19 @@ import { beginWave, faithName, likelyFaith, STATE_NAMES } from './currents/faith
 import { beginPlague, plaguesNow } from './currents/health.mjs';
 import { beginPride } from './currents/pride.mjs';
 import { beginMovement, SYSTEMS } from './currents/systems.mjs';
+import { MORE_EVENTS } from './more-events.mjs';
 import { pick } from './seeded.mjs';
 
 const low = (value, line) => Math.max(0, line - value) / 10;
 const high = (value, line) => Math.max(0, value - line) / 10;
-const inside = (n, boxes) => {
+export const inside = (n, boxes) => {
   const [lon, lat] = n.centroid ?? [];
   return boxes.some(([west, east, south, north]) => lon >= west && lon <= east && lat >= south && lat <= north);
 };
-const QUAKES = [[-125, -65, -56, 33], [-10, 60, 34, 47], [60, 105, 25, 45], [92, 180, -12, 46], [165, 180, -48, -10]];
-const VOLCANOES = [[-110, -65, -40, 24], [-25, -12, 60, 68], [10, 27, 34, 45], [92, 180, -20, 45], [28, 45, -5, 16]];
-const STORMS = [[-100, -58, 8, 35], [105, 150, 5, 42], [70, 95, 8, 25], [40, 60, -26, -10], [150, 180, -25, 5]];
-const DRY = [[-18, 55, 5, 36], [10, 42, -35, -12], [44, 78, 15, 45], [110, 155, -40, -12], [-118, -95, 18, 42], [-48, -36, -16, -2]];
+export const QUAKES = [[-125, -65, -56, 33], [-10, 60, 34, 47], [60, 105, 25, 45], [92, 180, -12, 46], [165, 180, -48, -10]];
+export const VOLCANOES = [[-110, -65, -40, 24], [-25, -12, 60, 68], [10, 27, 34, 45], [92, 180, -20, 45], [28, 45, -5, 16]];
+export const STORMS = [[-100, -58, 8, 35], [105, 150, 5, 42], [70, 95, 8, 25], [40, 60, -26, -10], [150, 180, -25, 5]];
+export const DRY = [[-18, 55, 5, 36], [10, 42, -35, -12], [44, 78, 15, 45], [110, 155, -40, -12], [-118, -95, 18, 42], [-48, -36, -16, -2]];
 const timed = (c, id, label, values, days, nation = c.n) => setBoost(nation, `event:${id}`, values, { until: c.t + days * GAME_DAY, label });
 const free = c => !c.n.occupiedBy;
 const authoritarian = c => !c.n.democratic;
@@ -40,6 +41,7 @@ const headed = text => text[0].toUpperCase() + text.slice(1);
 const murmur = (id, kind, weight, text, extra = {}) => ({ id, kind, level: 'murmur', weight, run: text, ...extra });
 
 export const LIVING_EVENTS = [
+  ...MORE_EVENTS,
   // Politics
   { id: 'scandal', kind: 'politics', level: 'story', marks: [['scandal', 90]],
     weight: c => free(c) ? .5 + (c.trait('corrupt') ? 3 : 0) + (c.mark('resource') ? 2 : 0) : 0,
@@ -50,7 +52,7 @@ export const LIVING_EVENTS = [
       return pick([`Missing public money is traced to the office of ${c.n.leader} in ${c.n.name}.`,
         `Leaked letters embarrass ${c.n.leader} of ${c.n.name}.`, `${c.n.leader}'s closest adviser in ${c.n.name} is caught taking bribes.`], c.next());
     } },
-  { id: 'resignation', kind: 'government', level: 'headline', from: 'scandal', weight: c => free(c) ? 1 + low(c.n.approval, 45) * 1.5 : 0,
+  { id: 'resignation', kind: 'government', level: 'headline', from: 'scandal', weight: c => free(c) ? (1 + low(c.n.approval, 45) * 1.5) * c.guard : 0,
     run(c) {
       const { leader } = c.n;
       const next = c.replace({ keepParty: c.next() < .6 });
@@ -77,7 +79,7 @@ export const LIVING_EVENTS = [
       if (c.n.beliefs) c.n.beliefs.liberty = Math.min(100, c.n.beliefs.liberty + 4);
       return `${c.n.leader} meets the protesters of ${c.n.name} and grants most of their demands.`;
     } },
-  { id: 'uprising', kind: 'revolution', level: 'headline', from: 'unrest', marks: [['ousted', 120], ['reaction', 260]], weight: c => free(c) ? low(c.s, 32) * 2.2 : 0,
+  { id: 'uprising', kind: 'revolution', level: 'headline', from: 'unrest', marks: [['ousted', 120], ['reaction', 260]], weight: c => free(c) ? low(c.s, 32) * 2.2 * c.guard : 0,
     run(c) {
       const { leader } = c.n;
       const next = c.replace({ revolution: true });
@@ -86,7 +88,7 @@ export const LIVING_EVENTS = [
       return `The uprising in ${c.n.name} wins. ${leader} flees and ${next} takes power.`;
     } },
   { id: 'coup', kind: 'revolution', level: 'headline', marks: [['ousted', 120], ['unrest', 40], ['reaction', 260]],
-    weight: c => free(c) ? low(c.s, 30) * 1.4 + (c.trait('paranoid') ? low(c.s, 40) : 0) : 0,
+    weight: c => free(c) ? (low(c.s, 30) * 1.4 + (c.trait('paranoid') ? low(c.s, 40) : 0)) * c.guard : 0,
     run(c) {
       const { leader } = c.n;
       c.why ??= `Order in ${c.n.name} had been failing for months.`;
@@ -106,7 +108,7 @@ export const LIVING_EVENTS = [
       return `${c.n.leader} purges the generals of ${c.n.name}.`;
     } },
   { id: 'assassination', kind: 'government', level: 'headline', marks: [['unrest', 60], ['clash', 60], ['vacant', 70]],
-    weight: c => free(c) ? .05 + low(c.s, 40) * .35 + (c.mark('ousted') ? .5 : 0) : 0,
+    weight: c => free(c) ? (.05 + low(c.s, 40) * .35 + (c.mark('ousted') ? .5 : 0)) * c.guard : 0,
     run(c) {
       const { leader } = c.n;
       if (c.mark('ousted')) c.because('ousted');
@@ -160,7 +162,7 @@ export const LIVING_EVENTS = [
       c.why ??= `${c.n.leader} came to office promising change.`;
       return `${c.n.leader} signs a new charter of rights in ${c.city}.`;
     } },
-  { id: 'separatists', kind: 'politics', level: 'story', marks: [['unrest', 80]], weight: c => free(c) && (c.n.population ?? 0) > 8e6 ? low(c.s, 48) * .7 : 0,
+  { id: 'separatists', kind: 'politics', level: 'story', marks: [['unrest', 80], ['breakaway', 200]], weight: c => free(c) && !c.mark('breakaway') && (c.n.population ?? 0) > 5e6 ? low(c.s, 52) * 2.4 : 0,
     run(c) { c.shift({ stability: -8 }); return `Separatists raise their own flag over ${c.city}.`; } },
   { id: 'liberation', kind: 'victory', level: 'headline', marks: [['clash', 120]],
     weight: c => c.n.occupiedBy && !c.n.owner ? (c.since('occupied') > 60 ? 4 : .2) : 0, other: c => c.world.nations[c.n.occupiedBy] ?? null,

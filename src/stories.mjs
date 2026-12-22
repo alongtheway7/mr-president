@@ -19,9 +19,10 @@ const NEXT = {
   clash: 'Talks, or a war', scandal: 'A resignation or an inquiry', ill: 'A recovery or a funeral', sickness: 'A cure, or it spreads',
   disaster: 'Rebuilding, or anger at the relief effort', boom: 'More growth, or a crash', slump: 'Layoffs before any recovery',
   faith: 'A revival or a clash of faiths', resource: 'New money and new scandals', ousted: 'The exiles may return', refugees: 'A welcome or a backlash', vacant: 'A smooth handover, or a fight for the chair',
+  breakaway: 'Independence, autonomy or the army', closer: 'A union, if the talks survive', newborn: 'Recognition, or a quarrel among the founders', jealous: 'Envy, or imitation',
   martyr: 'A cause that outlives its leader', newfaith: 'The government must embrace it or fight it', reaction: 'The old guard may strike back',
 };
-const URGENT = ['vacant', 'reaction', 'newfaith', 'martyr', 'hunger', 'sickness', 'unrest', 'clash', 'scandal', 'ill', 'slump', 'disaster', 'drought', 'refugees', 'ousted', 'faith', 'boom', 'resource'];
+const URGENT = ['breakaway', 'closer', 'newborn', 'vacant', 'reaction', 'newfaith', 'martyr', 'hunger', 'sickness', 'unrest', 'clash', 'scandal', 'ill', 'slump', 'disaster', 'drought', 'refugees', 'ousted', 'faith', 'boom', 'resource'];
 
 export function trackStory(world, event) {
   if (PLAGUE_TYPES.has(event.type)) return;
@@ -127,6 +128,10 @@ export const PROSPECTS = {
   'great-storm': 'A devastating storm', flood: 'Floods', drought: 'A drought', wildfire: 'Wildfires', rebuilt: 'A quick recovery', 'relief-failure': 'A failed relief effort',
   famine: 'Famine', 'poor-harvest': 'A failed harvest', 'rains-return': 'The rains return', 'bread-riot': 'Bread riots', outbreak: 'An outbreak', epidemic: 'An epidemic',
   'sickness-spreads': 'Sickness from next door', cure: 'A cure', prophet: 'A prophet', revival: 'A religious revival', 'faith-clash': 'A clash of faiths',
+  secession: 'A declaration of independence', autonomy: 'Self-rule for the provinces', 'separatists-crushed': 'A campaign against the separatists', 'union-talks': 'Talks about a union', union: 'A union of two countries', 'union-fails': 'The end of the union talks',
+  recognised: 'Recognition by the world', 'founding-quarrel': 'A quarrel among the founders', 'general-strike': 'A general strike', 'spy-ring': 'A spy scandal', 'assassins-traced': 'An accusation against a neighbour', 'alliance-frays': 'The end of an alliance',
+  'river-dispute': 'A quarrel over water', summit: 'A summit', 'trade-pact': 'A trade pact', tsunami: 'A tsunami', 'great-frost': 'A hard frost', heatwave: 'A heatwave', locusts: 'Locusts', 'great-fire': 'A great fire', looters: 'Looting', rescue: 'A rescue',
+  amnesty: 'An amnesty', decree: 'A harsh decree', defection: 'A defection', bubble: 'A speculative bubble', default: 'Bankruptcy', schism: 'A schism', pilgrimage: 'A pilgrimage', 'great-work': 'A great monument', 'baby-boom': 'A baby boom',
   boom: 'A boom', crash: 'A crash', 'bank-run': 'A bank run', layoffs: 'Mass layoffs', recovery: 'A recovery', discovery: 'A great discovery',
   'calm-succession': 'A smooth handover', 'snap-election': 'A snap election', 'power-struggle': 'A fight for the chair', heirs: 'A war of heirs', 'martyr-rises': 'A martyr’s cause', 'faith-adopted': 'A new state faith',
   'faith-suppressed': 'A ban on the new faith', 'faith-tolerated': 'Peace between the faiths', 'counter-revolution': 'A counter-revolution', pamphlet: 'A movement for change', 'plague-begins': 'A new plague', 'resource-boom': 'A resource boom', strike: 'A strike', festival: 'A festival', art: 'A golden age', pride: 'A Pride celebration', invention: 'An invention',

@@ -82,11 +82,15 @@ test('worlds under the earlier rules are untouched until the living world is swi
 
 test('every event can happen and tells a complete sentence', () => {
   const tried = new Set();
-  const world = living(1980);
+  const worlds = { 1980: living(1980), 1900: living(1900) };
   const now = start + 1000;
-  const t = domesticTime(world, now);
-  const say = (kind, message, details) => emit(world, kind, message, now, details);
   for (const entry of LIVING_EVENTS) {
+    const year = entry.years?.[1] < 1980 ? 1900 : 1980;
+    // Borders are not put back, so these two get a world to themselves.
+    const world = ['secession', 'union', 'union-talks'].includes(entry.id) ? structuredClone(worlds[year]) : worlds[year];
+    const t = domesticTime(world, now);
+    const say = (kind, message, details) => emit(world, kind, message, now, details);
+    world.landAt = t - 900 * 7_200_000;
     for (const nation of Object.values(world.nations)) {
       if (!nation.life) continue;
       const saved = structuredClone(nation);
@@ -98,6 +102,17 @@ test('every event can happen and tells a complete sentence', () => {
       if (['bank-run', 'relief-failure'].includes(entry.id)) nation.life.prosperity = 20;
       if (['festival', 'contentment'].includes(entry.id)) nation.happiness = 80;
       if (['purge', 'crackdown'].includes(entry.id)) nation.democratic = false;
+      if (['union', 'union-talks'].includes(entry.id) && next) {
+        Object.assign(nation.life, { stability: 70, suitor: next.id });
+        nation.life.traits = ['beloved', 'reformer'];
+      }
+      if (entry.id === 'amnesty') nation.life.traits = ['reformer', 'pious'];
+      if (entry.id === 'baby-boom') nation.happiness = 80;
+      if (['police-strike', 'default', 'veterans', 'siege-hunger'].includes(entry.id)) nation.life.prosperity = 15;
+      if (entry.id === 'deserters') nation.happiness = 20;
+      if (['hunger-strike', 'amnesty'].includes(entry.id)) setMark(nation, 'ousted', 20, t, { id: 1, message: 'Something happened before.' });
+      if (entry.id === 'quacks') setMark(nation, 'sickness', 20, t, { id: 1, message: 'Something happened before.' });
+      if (['union', 'union-talks', 'alliance-frays'].includes(entry.id) && next) world.relations[[nation.id, next.id].sort().join('|')] = { countries: [nation.id, next.id].sort(), status: 'allied', since: now };
       if (entry.id === 'heirs') Object.assign(nation, { government: 'Hereditary monarchy', democratic: false });
       if (entry.id === 'snap-election') Object.assign(nation, { democratic: true, nextElectionAt: t + 1e9 });
       if (entry.id === 'counter-revolution') nation.life.former = nation.government === 'Theocracy' ? 'Military rule' : 'Theocracy';
@@ -110,9 +125,9 @@ test('every event can happen and tells a complete sentence', () => {
       if (['refugees', 'aid'].includes(entry.id) && next) setMark(next, 'disaster', 20, t, { id: 1, message: 'A storm.' });
       if (entry.id === 'sickness-spreads' && next) setMark(next, 'sickness', 20, t, { id: 1, message: 'A fever.' });
       const war = { id: 'w', status: 'active', attackers: [nation.id], defenders: [] };
-      if (['mutiny', 'war-hero', 'troops'].includes(entry.id)) world.wars.push(war);
+      if (['mutiny', 'war-hero', 'troops', 'truce-of-songs', 'siege-hunger', 'deserters'].includes(entry.id)) world.wars.push(war);
       if (entry.from) setMark(nation, entry.from, 20, t, { id: 1, message: 'Something happened before.' });
-      const played = (!entry.years || (1980 >= entry.years[0])) && playEvent(world, entry.id, nation, now, say);
+      const played = (!entry.years || (year >= entry.years[0] && year <= entry.years[1])) && playEvent(world, entry.id, nation, now, say);
       const event = world.events[0];
       world.wars = world.wars.filter(item => item !== war);
       if (played) {

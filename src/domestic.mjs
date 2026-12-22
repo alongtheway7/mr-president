@@ -631,8 +631,8 @@ function resolveElection(n, world, now, emit) {
   const pushed = sways.length ? swayOf(n) : 0;
   const won = n.candidate && roll * 100 < Math.max(3, Math.min(97, electionChance(n) + pushed));
   const causes = pushEvents(sways);
+  if (n.sways || world.watcher) n.lastElection = { won, name: won ? n.leader : next.name, at: world.lastTick, polls: n.nextElectionAt };
   if (n.sways) {
-    n.lastElection = { won, name: won ? n.leader : next.name, at: world.lastTick };
     delete n.sways;
     // A result that nobody expected is not always believed.
     if (sways.some(sway => sway.loud && (sway.for === 'incumbent') === won) && chance(`${world.id}:fraud:${n.id}:${n.nextElectionAt}`) < .45) {

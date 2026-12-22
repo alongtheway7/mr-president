@@ -106,7 +106,9 @@
           <p id="belief-layer-note" class="quiet-text" hidden></p>
         </div>
         <div id="map-minimap" class="map-minimap" aria-label="Map overview" hidden><svg id="minimap-svg" aria-hidden="true"></svg></div>
-        <div class="zoom" role="group" aria-label="Map zoom">
+        <div id="replay" class="replay" role="group" aria-label="Replay the map" hidden></div>
+        <div class="zoom" role="group" aria-label="Map controls">
+          <button id="sound" type="button" data-cmd="sound" aria-label="Sound" aria-pressed="false"></button>
           <button data-zoom="in" type="button" aria-label="Zoom in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
           <button data-zoom="out" type="button" aria-label="Zoom out"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
           <button data-zoom="reset" type="button" aria-label="Show the whole world"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -144,6 +146,7 @@
     </form>
   </dialog>
   <div id="rise" class="rise-root" hidden></div>
+  <div id="moment" class="moment-root" hidden></div>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

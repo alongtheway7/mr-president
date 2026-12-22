@@ -8,9 +8,10 @@ import { mailReady, sendWarEmail } from './mail.mjs';
 import { seedNationalIntelligence } from './intelligence.mjs';
 import { upgradeFeatures } from './features.mjs';
 import { countryDetails, enableLivingWorld } from './features/living.mjs';
-import { LEVELS, levelRank } from './events.mjs';
+import { GAME_DAY, LEVELS, levelRank } from './events.mjs';
+import { frameOf } from './replay.mjs';
 import { enterWorld, recordOf, SIGILS, viewQuote, WATCHER_ACTIONS, witness } from './features/watcher.mjs';
-import { gameElapsed } from './clock.mjs';
+import { domesticTime, gameElapsed } from './clock.mjs';
 import { makeDelta } from './live-protocol.mjs';
 import { fromRows, toRows } from './storage.mjs';
 import { upgradeWarPresence } from './war-presence.mjs';
@@ -24,6 +25,9 @@ const SNAPSHOT_INTERVAL = 10 * 60_000;
 const SNAPSHOT_LIMIT = 1_900_000;
 // Small events are kept for a month; stories and headlines for good.
 const MURMURS_KEPT = 30 * 86_400_000;
+const FRAME_DAYS = 10;
+const FRAMES_FULL = 220; // steps kept in full, about six game years
+const FRAMES_SENT = 240;
 const CHRONICLE_PRUNE_EVERY = 60 * 60_000;
 // Live connections are re-opened regularly so that sign-in changes take effect.
 const SOCKET_LIFETIME = 10 * 60_000;
@@ -117,7 +121,7 @@ async function api(request, env, url) {
     const version = url.searchParams.get('v') || '';
     return roomFor(env, user).fetch(`https://room.internal/reference?v=${encodeURIComponent(version)}`);
   }
-  if (!post && ['/api/chronicle', '/api/country', '/api/quote'].includes(path)) return roomFor(env, user).fetch(`https://room.internal${path.slice(4)}${url.search}`);
+  if (!post && ['/api/chronicle', '/api/country', '/api/quote', '/api/replay'].includes(path)) return roomFor(env, user).fetch(`https://room.internal${path.slice(4)}${url.search}`);
   if (!post && path === '/api/state') {
     const compact = url.searchParams.get('compact') === '1';
     const includeOutreach = url.searchParams.get('outreach') !== '0';
@@ -213,6 +217,8 @@ export class WorldRoom extends DurableObject {
       id INTEGER PRIMARY KEY, level INTEGER NOT NULL, at INTEGER NOT NULL, nations TEXT NOT NULL, details TEXT NOT NULL
     )`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS chronicle_level ON chronicle (level, id)');
+    // How every country was doing, every ten game days, for replaying the map.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS frames (step INTEGER PRIMARY KEY, at INTEGER NOT NULL, state TEXT NOT NULL)');
     // Facts about this room itself, and the god it belongs to. Neither is cleared when a new world begins.
     this.sql.exec('CREATE TABLE IF NOT EXISTS room (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     this.meta = Object.fromEntries(this.sql.exec('SELECT key, value FROM room').toArray().map(row => [row.key, JSON.parse(row.value)]));
@@ -332,6 +338,7 @@ export class WorldRoom extends DurableObject {
         this.sql.exec('DELETE FROM intel_archives');
         this.sql.exec('DELETE FROM diplomatic_cables');
         this.sql.exec('DELETE FROM chronicle');
+        this.sql.exec('DELETE FROM frames');
       } else {
         for (const id of this.savedEndedWarIds) {
           if (!endedWars.has(id)) this.sql.exec('DELETE FROM ended_wars WHERE id = ?', id);
@@ -369,6 +376,15 @@ export class WorldRoom extends DurableObject {
         if (!resetting && event.id <= this.savedEventId) continue;
         this.sql.exec('INSERT OR REPLACE INTO chronicle (id, level, at, nations, details) VALUES (?, ?, ?, ?, ?)',
           event.id, levelRank(event.level), event.at, `|${event.nations.join('|')}|`, JSON.stringify(event));
+      }
+      if (world.living) {
+        const step = Math.floor(domesticTime(world, world.lastTick) / (FRAME_DAYS * GAME_DAY));
+        if (resetting || step !== this.savedFrame) {
+          this.sql.exec('INSERT OR REPLACE INTO frames (step, at, state) VALUES (?, ?, ?)', step, world.lastTick, JSON.stringify(frameOf(world)));
+          // The oldest frames are thinned rather than dropped.
+          this.sql.exec('DELETE FROM frames WHERE step < ? AND step % 4 != 0', step - FRAMES_FULL);
+          this.savedFrame = step;
+        }
       }
       if (world.lastTick - this.chroniclePrunedAt > CHRONICLE_PRUNE_EVERY) {
         this.sql.exec('DELETE FROM chronicle WHERE level = 0 AND at < ?', world.lastTick - MURMURS_KEPT);
@@ -408,6 +424,13 @@ export class WorldRoom extends DurableObject {
     const rows = this.sql.exec(`SELECT details FROM chronicle WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`, ...values, limit).toArray();
     const events = rows.map(row => JSON.parse(row.details));
     return { worldId: this.world?.id ?? null, events, next: events.length === limit ? events.at(-1).id : null };
+  }
+
+  // The history of the map: one frame for every ten game days, thinned to what a replay can use.
+  frames() {
+    const rows = this.sql.exec('SELECT at, state FROM frames ORDER BY step').toArray();
+    const every = Math.max(1, Math.ceil(rows.length / FRAMES_SENT));
+    return { worldId: this.world?.id ?? null, nations: Object.keys(this.world?.nations ?? {}), frames: rows.filter((_, index) => index % every === 0 || index === rows.length - 1).map(row => ({ at: row.at, ...JSON.parse(row.state) })) };
   }
 
   remember(key, value) {
@@ -719,9 +742,10 @@ export class WorldRoom extends DurableObject {
       return new Response(null, { status: 204 });
     }
     if (path === '/live') return this.connect(request);
-    if (path === '/chronicle' || path === '/country' || path === '/quote') {
+    if (path === '/chronicle' || path === '/country' || path === '/quote' || path === '/replay') {
       try {
         const { searchParams } = new URL(request.url);
+        if (path === '/replay') return json(this.frames());
         if (path === '/chronicle') return json(this.chronicle(searchParams));
         if (path === '/quote') {
           if (!this.world?.watcher) throw new ActionError('Begin a world first.', 409);

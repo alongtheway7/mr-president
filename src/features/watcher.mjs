@@ -12,6 +12,9 @@ import { answerOffer, makeRivals, natureOf, rivalTurn, TEMPERS } from '../watche
 import { abandon, beginRitual, offer, tendRitual } from '../watcher/rituals.mjs';
 import { electionOdds, quote, warChance } from '../watcher/powers.mjs';
 import { contested, swayOf } from '../watcher/pushes.mjs';
+import { stakeOmen, tendOmens, viewOmens } from '../watcher/omens.mjs';
+import { breakVow, takeVow, tendVow, viewVows } from '../watcher/vows.mjs';
+import { advanceEra, beginEra } from '../currents/eras.mjs';
 
 export const SIGILS = ['eclipse', 'thorn', 'wave', 'flame', 'key', 'feather'];
 export const FAVOURITE_CHANGE = 1460 * GAME_DAY; // about four game years
@@ -39,6 +42,9 @@ export function enterWorld(world, record = {}, { temper = 'gentle' } = {}) {
   // Rivals start near the player's own strength.
   for (const rival of world.watcher.rivals) rival.points = Math.round(god.points * .8);
   for (const rival of world.watcher.rivals) for (const favourite of rival.favourites) favourite.base = standingOf(world.nations[favourite.nation]);
+  // The world's first age begins with its god.
+  delete world.era;
+  beginEra(world, domesticTime(world, world.lastTick), world.lastTick);
 }
 
 export const recordOf = god => ({ name: god.name, sigil: god.sigil, points: god.points, domains: god.domains, used: god.used });
@@ -118,6 +124,8 @@ export const WATCHER_ACTIONS = {
   },
   offer(world, action, now, emit) { requireGod(world); offer(world, action.amount, now, emit); },
   abandon(world) { requireGod(world); abandon(world); },
+  omen(world, action, now) { requireGod(world); stakeOmen(world, action.id, action.stake, now); },
+  vow(world, action, now) { requireGod(world); if (action.id) takeVow(world, action.id, now); else breakVow(world); },
   truce(world, action, now) { requireGod(world); answerOffer(world, action.accept === true, now); },
 };
 
@@ -157,6 +165,7 @@ export function viewWatcher(world) {
     }),
     ritual: watcher.ritual ? { power: watcher.ritual.power, title: watcher.ritual.title, cost: watcher.ritual.cost, paid: Math.floor(watcher.ritual.paid), target: watcher.ritual.request.target ?? null, until: realDomesticDeadline(world, watcher.ritual.until), torn: watcher.ritual.torn } : null,
     offer: watcher.offer ? { from: watcher.offer.from, until: realDomesticDeadline(world, watcher.offer.until) } : null,
+    ...viewOmens(world, at => realDomesticDeadline(world, at)), ...viewVows(world, at => realDomesticDeadline(world, at)),
     wards: Object.values(world.nations).filter(nation => nation.ward?.by === 'you' && nation.ward.until > now).map(nation => nation.id),
   };
 }
@@ -167,18 +176,36 @@ export function divineDetails(world, nation) {
   const now = domesticTime(world, world.lastTick);
   const devotion = world.watcher.devotion[nation.id] ?? {};
   return {
-    devotion: Math.round(devotion.you ?? 0), patron: patronOf(world, nation.id), warded: nation.ward?.until > now && nation.ward.by === 'you',
+    devotion: Math.round(devotion.you ?? 0), patron: patronOf(world, nation.id), warded: nation.ward?.until > now && nation.ward.by === 'you', shielded: nation.shield?.until > now && nation.shield.by === 'you',
     election: nation.democratic && nation.nextElectionAt && !nation.occupiedBy ? { at: realDomesticDeadline(world, nation.nextElectionAt), days: Math.max(0, Math.round((nation.nextElectionAt - now) / GAME_DAY)), leader: Math.round(electionOdds(nation) * 100), pushed: Boolean(swayOf(nation)), contested: contested(nation.sways) } : null,
   };
 }
 export const viewWarOdds = (world, war) => ({ attackers: Math.round(warChance(world, war) * 100), contested: contested(war.fates), touched: (war.fates ?? []).some(fate => fate.by === 'you'), unseen: (war.fates ?? []).some(fate => fate.by !== 'you') });
 export const viewQuote = (world, request) => quote(world, requireGod(world), request);
 
+// The gods are paid by what an age brought them. Whoever gained most is its winner.
+function eras(world, ctx) {
+  advanceEra(world, ctx.domesticTo, ctx.to, ctx.emit, age => {
+    if (!world.watcher) return;
+    const { god } = world.watcher;
+    god.influence += age.winner === 'you' ? 60 : 25;
+    addPoints(world, god, age.winner === 'you' ? 60 : 20);
+  });
+}
+
 export default {
   id: 'watcher',
   advance(world, ctx) {
     const { watcher } = world;
-    if (!watcher) return;
+    if (!watcher) {
+      if (world.living) eras(world, ctx);
+      return;
+    }
+    watcher.warsBegun = (watcher.warsBegun ?? 0) + (world.events ?? []).filter(event => event.id > (watcher.heard ?? world.eventSequence ?? 0) && event.kind === 'war' && /declared war/.test(event.message)).length;
+    watcher.heard = world.eventSequence ?? 0;
+    watcher.began ??= Math.floor(ctx.domesticFrom / GAME_DAY);
+    // A country that joined another cannot be anyone's favourite any more.
+    for (const actor of [watcher.god, ...watcher.rivals]) actor.favourites = actor.favourites.filter(item => world.nations[item.nation]?.life);
     grow(world, watcher.god, ctx.days);
     for (const rival of watcher.rivals) grow(world, rival, ctx.days);
     for (const actor of [watcher.god, ...watcher.rivals]) {
@@ -190,6 +217,8 @@ export default {
     for (let day = Math.max(watcher.day + 1, today - 60); day <= today; day += 1) {
       for (const rival of watcher.rivals) rivalTurn(world, rival, day, ctx.to, ctx.emit);
       tendRitual(world, day, ctx.to, ctx.emit);
+      tendOmens(world, day, ctx.to);
+      tendVow(world, day, ctx.to, ctx.emit);
       // Neglect lets devotion fade.
       if (day % 10 === 0) for (const [id, held] of Object.entries(watcher.devotion)) {
         for (const god of Object.keys(held)) { held[god] = Math.round(held[god] * .985 * 10) / 10; if (held[god] < 1) delete held[god]; }
@@ -197,5 +226,6 @@ export default {
       }
     }
     watcher.day = today;
+    eras(world, ctx);
   },
 };

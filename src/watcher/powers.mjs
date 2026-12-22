@@ -9,6 +9,9 @@ import { FAITHS } from '../currents/faith.mjs';
 import { illIn, PLAGUES_MOST, plaguesNow } from '../currents/health.mjs';
 import { resistsPride } from '../currents/pride.mjs';
 import { distanceTo, FREE, SYSTEMS } from '../currents/systems.mjs';
+import { divisible, free } from '../currents/nations.mjs';
+import { nearby, neighboursOf } from '../geography.mjs';
+import { inside, QUAKES, STORMS, VOLCANOES } from '../living-events.mjs';
 import { DOMAIN_COST, DOMAIN_ODDS, levelAt, MASTERY } from './levels.mjs';
 import { attackerOdds, contested, SWAY_MOST, swayOf } from './pushes.mjs';
 
@@ -59,7 +62,29 @@ export const POWERS = {
     about: 'A leader’s illness turns, or a staircase gives way. Then comes the fight over who follows.', risk: 'They walk away without a scratch, and people call it a sign.' },
   tide: { name: 'Turn the tide of war', icon: 'war', domain: 'war', base: 40, level: 5, target: 'war', kind: 'either', days: 0, options: [['attackers', 'For the attackers'], ['defenders', 'For the defenders']],
     about: 'Leans on one side of a war for as long as it lasts, a little less each day.', risk: 'The doomed side finds a hero.' },
+  muse: { name: 'Send a muse', icon: 'art', domain: 'heart', base: 35, level: 5, target: 'nation', kind: 'help', days: 2,
+    about: 'A golden age of art and science. Prosperity, happiness and invention rise together.', risk: 'The neighbours grow jealous.' },
+  shield: { name: 'Shield a leader', icon: 'ward', domain: 'crowns', base: 55, level: 8, target: 'nation', kind: 'help', days: 0,
+    about: 'For four months, coups, plots and scandals slide off them.', risk: '' },
+  topple: { name: 'Topple a leader', icon: 'crown', domain: 'crowns', base: 55, level: 8, target: 'nation', kind: 'harm', days: 3,
+    about: 'Allies desert them, and a scandal or a plot finishes the work. Somebody else takes the chair.', risk: 'The plot is found out, and they rule by fear.' },
+  sight: { name: 'Divine Sight', icon: 'watch', domain: 'faith', base: 25, level: 13, target: 'nation', kind: 'either', days: 0,
+    about: 'Shows which gods have touched a country in the last half year, and what they did.', risk: '' },
+  cataclysm: { name: 'Cataclysm', icon: 'quake', domain: 'earth', base: 120, level: 19, target: 'nation', kind: 'harm', days: 2, options: [['great-quake', 'Earthquake'], ['great-storm', 'Storm'], ['eruption', 'Eruption']],
+    about: 'The ground, the sea or the mountain answers you. A great city will not look the same.', risk: 'Old enemies come running to help, and stay friends.' },
+  peace: { name: 'Great Peace', icon: 'pact', domain: 'heart', base: 150, level: 25, target: 'nation', kind: 'help', days: 3,
+    about: 'A country and all its neighbours lay down their arms. Wars among them stop, and feuds are forgotten.', risk: 'Everyone suspects a trick.' },
+  hatred: { name: 'Great Hatred', icon: 'clash', domain: 'war', base: 150, level: 25, target: 'nation', kind: 'harm', days: 3,
+    about: 'A country and all its neighbours turn on one another. Wars will follow.', risk: 'They unite against whoever began it.' },
+  divide: { name: 'Split a nation', icon: 'collapsed', domain: 'crowns', base: 200, level: 26, target: 'nation', kind: 'harm', days: 5,
+    about: 'Part of a country declares independence. The map changes for good.', risk: 'Civil war, and the country holds.' },
+  unite: { name: 'Unite two nations', icon: 'layers', domain: 'heart', base: 200, level: 26, target: 'pair', kind: 'help', days: 5,
+    about: 'Two neighbours become one country, with one flag and one army. The map changes for good.', risk: 'The wedding ends in a brawl, and they are enemies.' },
 };
+// These always do what they say.
+export const CERTAIN = new Set(['ward', 'shield', 'sight']);
+export const SHIELD_DAYS = 120;
+export const regionAround = (world, nation) => [nation, ...neighboursOf(world, nation).filter(other => other.life && isRunnable(other) && !other.owner)].slice(0, 9);
 export const BOOSTS = [{ price: 1, odds: 0, push: 1 }, { price: 1.5, odds: .1, push: 1.4 }, { price: 2, odds: .16, push: 1.7 }];
 export const WARD_DAYS = 60;
 const SWAY_POINTS = 18;
@@ -106,11 +131,18 @@ function reject(world, request, power, now) {
   if (request.power === 'rainbow' && nation.life.pride?.level >= 97) return `${nation.name} could not possibly be any gayer.`;
   if (request.power === 'regime' && nation.government === request.option) return `${nation.name} is already governed that way.`;
   if (request.power === 'regime' && nation.life.movement) return `A movement is already under way in ${nation.name}.`;
-  if (nation.occupiedBy && ['whisper', 'sicken', 'sway', 'death', 'regime'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
+  if (request.power === 'sight' && !world.watcher?.rivals.length) return 'There are no other gods in this world.';
+  if (request.power === 'shield' && nation.shield?.until > now) return `${nation.leader} is already shielded.`;
+  if (request.power === 'peace' && !troubled(world, regionAround(world, nation))) return 'They are at peace already.';
+  if (request.power === 'hatred' && regionAround(world, nation).length < 3) return `${nation.name} has too few neighbours to hate.`;
+  if (request.power === 'divide' && !divisible(world, nation)) return `${nation.name} is too small to split.`;
+  if (['divide', 'unite'].includes(request.power) && !free(world, nation)) return `${nation.name} is at war or occupied. Its borders are not its own.`;
+  if (nation.occupiedBy && ['shield', 'topple', 'whisper', 'sicken', 'sway', 'death', 'regime'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
   if (power.target === 'election' && !(nation.democratic && nation.nextElectionAt)) return `${nation.name} holds no elections.`;
   if (power.target === 'pair') {
     const other = world.nations[request.other];
     if (!other || other === nation || !other.life) return 'Choose a second country.';
+    if (request.power === 'unite') return !free(world, other) ? `${other.name} is at war or occupied. Its borders are not its own.` : !nearby(nation, other) ? 'They are too far apart to be one country.' : null;
     const relation = relationBetween(world, nation.id, other.id);
     if (world.wars.some(war => war.status !== 'ended' && [nation.id, other.id].every(id => war.attackers.includes(id) || war.defenders.includes(id)))) return 'They are already at war.';
     if (request.power === 'distrust' && relation?.status === 'rival') return 'They already hate each other.';
@@ -119,6 +151,13 @@ function reject(world, request, power, now) {
   return null;
 }
 
+// Wars and feuds within a group of countries.
+export function troubled(world, region) {
+  const ids = new Set(region.map(nation => nation.id));
+  return world.wars.some(war => war.status !== 'ended' && ids.has(war.attacker) && ids.has(war.defender)) || Object.values(world.relations).some(entry => entry.status === 'rival' && entry.countries.every(id => ids.has(id)));
+}
+
+const RISKY = { 'great-quake': [QUAKES, 'It lies on a fault'], 'great-storm': [STORMS, 'Storms know the way'], eruption: [VOLCANOES, 'The mountain is restless'] };
 function leapOf(world, request, nation, now) {
   const { stability, prosperity } = nation?.life ?? {};
   switch (request.power) {
@@ -142,6 +181,13 @@ function leapOf(world, request, nation, now) {
       const willing = hasTrait(nation, 'reformer') && FREE.has(request.option) || hasTrait(nation, 'paranoid') && !FREE.has(request.option) || hasTrait(nation, 'pious') && request.option === 'Theocracy';
       return willing ? [LEAP.plausible, 'The leader is half convinced'] : distanceTo(nation, request.option) > 1 ? [LEAP.wild, 'The opposite of what they have'] : [LEAP.plausible, 'Not so different from now'];
     }
+    case 'muse': return prosperity > 55 ? [LEAP.likely, 'Artists are already arriving'] : prosperity > 28 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'Too hungry for poetry'];
+    case 'topple': return hasTrait(nation, 'beloved') ? [LEAP.wild, 'Their people adore them'] : stability < 45 || nation.approval < 35 || markOf(nation, 'scandal', now) ? [LEAP.likely, 'They are already tottering'] : [LEAP.plausible, 'They have enemies'];
+    case 'cataclysm': { const [boxes, label] = RISKY[request.option]; return inside(nation, boxes) ? [LEAP.plausible, label] : [LEAP.wild, 'Nothing like it has happened here']; }
+    case 'peace': return world.wars.some(war => war.status !== 'ended' && regionAround(world, nation).some(item => item.id === war.attacker)) ? [LEAP.wild, 'Blood has been spilt'] : [LEAP.plausible, 'Old quarrels'];
+    case 'hatred': return troubled(world, regionAround(world, nation)) ? [LEAP.likely, 'Old quarrels'] : [LEAP.plausible, 'They hardly know each other'];
+    case 'divide': return markOf(nation, 'breakaway', now) ? [LEAP.likely, 'Separatists are waiting'] : stability < 50 ? [LEAP.plausible, 'It is coming apart already'] : [LEAP.wild, 'They are one people'];
+    case 'unite': { const status = relationBetween(world, request.target, request.other)?.status; return status === 'allied' ? [LEAP.plausible, 'They are allies'] : [LEAP.wild, status === 'rival' ? 'They are enemies' : 'They hardly know each other']; }
     default: return [1, ''];
   }
 }
@@ -167,6 +213,7 @@ export function quote(world, actor, request, real = world.lastTick) {
   if (blocked) return { blocked };
   const boost = BOOSTS[request.boost] ?? BOOSTS[0];
   const war = power.target === 'war' ? world.wars.find(item => item.id === request.war) : null;
+  const certain = CERTAIN.has(request.power);
   // A war is as hard to move as the bigger of its two leading countries.
   const nation = war ? [war.attacker, war.defender].map(id => world.nations[id]).sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0] : world.nations[request.target];
   const key = war?.id ?? nation.id;
@@ -176,7 +223,7 @@ export function quote(world, actor, request, real = world.lastTick) {
   const factors = [];
   const add = (value, label) => { if (value !== 1) factors.push({ label, value: Math.round(value * 100) / 100 }); return value; };
   let times = add(...sizeOf(nation));
-  if (power.kind !== 'help' && !war) times *= add(...resistanceOf(nation));
+  if (power.kind !== 'help' && !war && !certain) times *= add(...resistanceOf(nation));
   let chance = null;
   let shift = null;
   if (war) {
@@ -201,7 +248,8 @@ export function quote(world, actor, request, real = world.lastTick) {
     chance = .78 + points * DOMAIN_ODDS + boost.odds - (leap[0] > 1 ? .2 : leap[0] < 1 ? -.08 : 0) - (power.kind === 'harm' && nation.life.stability >= 68 ? .1 : 0) +
       (power.kind === 'help' ? devotionTo(world, nation.id, actor.id) * .0015 : 0);
     if (power.kind !== 'help' && warded(nation, now) && nation.ward.by !== actor.id) chance -= .45;
-    if (request.power === 'ward') chance = 1;
+    if (power.kind === 'harm' && request.power === 'topple' && nation.shield?.until > now && nation.shield.by !== actor.id) chance -= .5;
+    if (certain) chance = 1;
     else chance = clamp(chance * (.4 + .6 * weight), .1, .95);
   }
   times = clamp(times, .4, 5);
@@ -211,7 +259,7 @@ export function quote(world, actor, request, real = world.lastTick) {
   const cost = Math.max(1, Math.round(power.base * times));
   return {
     power: request.power, target: nation.id, cost, base: power.base, factors, chance, shift, days: power.days, tired,
-    backfire: request.power === 'ward' ? 0 : (power.kind === 'help' ? .3 : .4) * (points >= MASTERY ? .5 : 1),
+    backfire: certain ? 0 : (power.kind === 'help' ? .3 : .4) * (points >= MASTERY ? .5 : 1),
     blocked: level < power.level ? `Opens at level ${power.level}.` : cost > (actor.influence ?? 0) + 1e-9 ? `You need ${cost} Influence.` : null,
     locked: level < power.level, short: level >= power.level && cost > (actor.influence ?? 0) + 1e-9,
   };

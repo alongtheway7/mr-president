@@ -3,6 +3,7 @@ import { DOMAIN_MOST, DOMAINS, MASTERY, RANKS } from '../watcher/levels.mjs';
 import { BOOSTS, POWERS } from '../watcher/powers.mjs';
 import { dayOf, nationChip } from './world-view.mjs';
 import { icon } from './icons.mjs';
+import { renderVow } from './fate-view.mjs';
 import { sigil } from './sigils.mjs';
 import { app, button, coalitionName, html, request } from './store.mjs';
 
@@ -55,13 +56,20 @@ function character(own) {
 
 const KINDS = [['help', 'To help'], ['harm', 'To harm'], ['either', 'To steer']];
 export function powerList(own, fields = {}, only = () => true) {
+  // What lies far ahead is kept out of the way.
+  const ahead = [...new Set(Object.values(POWERS).map(power => power.level).filter(level => level > own.level))].sort((a, b) => a - b)[1] ?? 99;
+  const list = keep => powersOf(own, fields, (id, power) => only(id, power) && keep(power));
+  const later = list(power => power.level > ahead);
+  return `${list(power => power.level <= ahead)}${later ? `<details data-panel-key="powers:later"><summary>What you will be able to do</summary>${later}</details>` : ''}`;
+}
+function powersOf(own, fields, only) {
   return KINDS.map(([kind, title]) => {
-    const items = Object.entries(POWERS).filter(([id, power]) => power.kind === kind && only(id, power));
+    const items = Object.entries(POWERS).filter(([id, power]) => power.kind === kind && only(id, power)).sort((a, b) => a[1].level - b[1].level);
     if (!items.length) return '';
     return `<h3>${title}</h3><ul class="powers">${items.map(([id, power]) => {
       const locked = own.level < power.level;
       const data = Object.entries({ id, ...fields }).map(([key, value]) => ` data-${key}="${html(value)}"`).join('');
-      return `<li><button type="button" class="power" data-cmd="power"${data}${locked ? ' disabled' : ''}>${icon(power.icon)}<span><strong>${power.name}</strong><span>${locked ? `Opens at level ${power.level}` : html(power.about.split('. ')[0])}${locked ? '' : '.'}</span></span></button></li>`;
+      return `<li><button type="button" class="power" data-cmd="power"${data}${locked ? ' disabled' : ''}>${icon(power.icon)}<span><strong>${power.name}</strong><span>${locked ? `Opens at level ${power.level}` : `${html(power.about.split('. ')[0].replace(/\.$/, ''))}.`}</span></span></button></li>`;
     }).join('')}</ul>`;
   }).join('');
 }
@@ -102,6 +110,7 @@ export function renderPowers() {
   return `${character(own)}${ritualCard(own)}
     <section><h3>Favourites</h3>${own.favourites.length ? `<ul class="rows">${own.favourites.map(favouriteRow).join('')}</ul>` : ''}
       ${free ? `<p class="quiet-text">${own.favourites.length ? 'You may choose one more.' : 'Choose a nation to raise.'} Open a country and make it yours. Powers cost less there, and its rise feeds you.</p>` : ''}</section>
+    ${renderVow()}
     <section class="power-lists">${powerList(own)}</section>
     ${own.acts.length ? `<section><h3>What you have done</h3><ol class="acts">${own.acts.map(actRow).join('')}</ol></section>` : ''}
     ${pantheon(own)}
@@ -137,7 +146,7 @@ export async function loadQuote(onReady) {
 
 const choice = (cmd, items, chosen) => `<div class="choice" role="radiogroup">${items.map(([id, name]) => `<button type="button" role="radio" aria-checked="${String(id) === String(chosen)}" data-cmd="${cmd}" data-id="${html(id)}">${html(name)}</button>`).join('')}</div>`;
 
-const TITLES = { prophet: 'Which faith', regime: 'Toward what' };
+const TITLES = { prophet: 'Which faith', regime: 'Toward what', cataclysm: 'What kind' };
 const longChoice = (casting, options) => `<label class="field"><span>${TITLES[casting.power] ?? 'Which'}</span><select data-cast="option"><option value="">Choose</option>${options.map(([id, name]) => `<option value="${html(id)}"${id === casting.option ? ' selected' : ''}>${html(id === 'newfaith' && app.state.world.newFaith ? app.state.world.newFaith.replace(/^./, letter => letter.toUpperCase()) : name)}</option>`).join('')}</select></label>`;
 
 function targets(casting, power) {

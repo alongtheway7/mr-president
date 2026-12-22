@@ -68,7 +68,7 @@ function currents(facts) {
 
 const MARKS = {
   drought: 'Drought', hunger: 'Hunger', unrest: 'Unrest', clash: 'Border trouble', scandal: 'Scandal', ill: 'The leader is ill', sickness: 'Sickness', disaster: 'After the disaster',
-  boom: 'Boom years', slump: 'Slump', faith: 'New faith stirring', resource: 'New riches', ousted: 'Exiles plotting', refugees: 'Refugees arriving', vacant: 'A chair to fill', martyr: 'A martyr’s cause', newfaith: 'A new majority', reaction: 'The old guard waits',
+  boom: 'Boom years', slump: 'Slump', faith: 'New faith stirring', resource: 'New riches', ousted: 'Exiles plotting', refugees: 'Refugees arriving', vacant: 'A chair to fill', martyr: 'A martyr’s cause', newfaith: 'A new majority', reaction: 'The old guard waits', breakaway: 'Separatists', closer: 'Talks of a union', newborn: 'A new country', jealous: 'Envy',
 };
 const MARK_TINT = { sickness: 'plague', unrest: 'revolt', clash: 'war', hunger: 'revolt', boom: 'thriving', resource: 'thriving', faith: 'faith' };
 
@@ -82,7 +82,7 @@ function divine(nation, facts) {
   return `<section class="divine">
     ${favourite ? `<ul class="rows">${favouriteRow(favourite)}</ul>` : `<button type="button" class="button" data-cmd="favour" data-id="${html(nation.id)}">${icon('heart')}Make it your favourite</button>`}
     ${devotion ? `<p class="quiet-text">Devotion to you: ${devotion}%${facts.patron === 'you' ? '. You are its patron.' : ''}</p>` : ''}
-    ${facts?.warded ? `<p class="quiet-text">Under your ward.</p>` : ''}
+    ${facts?.warded ? `<p class="quiet-text">Under your ward.</p>` : ''}${facts?.shielded ? `<p class="quiet-text">You are shielding its leader.</p>` : ''}
     ${election ? `<p>${icon('vote')} <span>Votes in ${election.days} days. ${html(nation.leader)} has a ${election.leader}% chance of staying${election.contested ? ', and more than one god is pushing' : ''}.</span></p>` : ''}
     <details data-panel-key="country:powers"><summary>Act here</summary>${powerList(own, { target: nation.id }, (id, power) => power.target !== 'war' && (power.target !== 'election' || election))}
       ${war ? `<ul class="powers"><li><button type="button" class="power" data-cmd="power" data-id="tide" data-war="${html(war.id)}"${own.level < 5 ? ' disabled' : ''}>${icon('war')}<span><strong>Turn the tide of war</strong><span>${own.level < 5 ? 'Opens at level 5' : 'Lean on one side of it.'}</span></span></button></li></ul>` : ''}</details></section>`;

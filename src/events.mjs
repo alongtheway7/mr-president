@@ -13,7 +13,7 @@ const MAJOR_POPULATION = 60_000_000;
 export const GAME_DAY = 7_200_000;
 
 const KIND_LEVELS = {
-  revolution: 'headline', victory: 'headline', season: 'headline', announcement: 'headline',
+  borders: 'epoch', era: 'epoch', divine: 'story', revolution: 'headline', victory: 'headline', season: 'headline', announcement: 'headline',
   election: 'story', impeachment: 'story', reform: 'story', diplomacy: 'story', war: 'story', politics: 'story', government: 'story', world: 'story',
   law: 'murmur', research: 'murmur', construction: 'murmur', battle: 'murmur',
 };

@@ -1,3 +1,4 @@
+import { viewEra } from './currents/eras.mjs';
 import mapCatalog from './map-catalog.generated.mjs';
 import { profileFor } from './profiles.mjs';
 import { initDomestic, advanceDomestic, civicModifiers, constitutionOf, crisisDays, domesticAction, incomeBreakdown, moodBaseline, occupiedManpowerBonus, religionPolicyLabel, takeOffice } from './domestic.mjs';
@@ -484,7 +485,7 @@ function viewWar(world, war, nation) {
 
 export function referenceVersion(world) {
   if (!world) return null;
-  return `${world.id}:${world.historicalProfileVersion ?? 0}:${world.beliefProfileVersion ?? 0}:${world.usPartySeedVersion ?? 0}`;
+  return `${world.id}:${world.landKey ?? 0}:${world.historicalProfileVersion ?? 0}:${world.beliefProfileVersion ?? 0}:${world.usPartySeedVersion ?? 0}`;
 }
 
 export function viewReference(world) {
@@ -559,6 +560,7 @@ export function viewWorld(world, user, options = {}) {
         delete publicNation.marks;
         const condition = conditionOf(n, fighting, domesticNow);
         if (condition) publicNation.condition = condition;
+        if (n.gone) publicNation.gone = n.gone;
         if (n.life?.faith) {
           const [top, share] = topFaith(n.life.faith.shares);
           publicNation.faith = { top, share: Math.round(share), rising: n.life.faith.wave?.faith };
@@ -578,8 +580,8 @@ export function viewWorld(world, user, options = {}) {
       ])),
       news: world.news.slice(0, 100),
       ...(world.living ? {
-        watcher: viewWatcher(world), newFaith: world.newFaith?.name ?? null, gayest: world.gayest?.nation ?? null, vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
-        ticker: (world.events ?? []).slice(0, 16).map(({ id, kind, level, message, nations, at }) => ({ id, kind, level, message, nations, at })),
+        watcher: viewWatcher(world), era: viewEra(world), ages: world.ages ?? [], lands: world.lands ?? null, landKey: world.landKey ?? null, newFaith: world.newFaith?.name ?? null, gayest: world.gayest?.nation ?? null, vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
+        ticker: (world.events ?? []).slice(0, 16).map(({ id, type, kind, level, message, nations, at, why }) => ({ id, type, kind, level, message, nations, at, ...(level === 'epoch' && why ? { why } : {}) })),
       } : {}),
       outreach: nation && Object.fromEntries(Object.entries(world.outreach ?? {}).filter(([key]) => key.startsWith(`${nation.id}|`))),
       announcements: user ? world.announcements.filter(item => !read.includes(item.id)) : [],
