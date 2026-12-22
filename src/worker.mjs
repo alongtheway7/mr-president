@@ -9,6 +9,8 @@ import { seedNationalIntelligence } from './intelligence.mjs';
 import { upgradeFeatures } from './features.mjs';
 import { countryDetails, enableLivingWorld } from './features/living.mjs';
 import { LEVELS, levelRank } from './events.mjs';
+import { enterWorld, recordOf, SIGILS, viewQuote, WATCHER_ACTIONS, witness } from './features/watcher.mjs';
+import { gameElapsed } from './clock.mjs';
 import { makeDelta } from './live-protocol.mjs';
 import { fromRows, toRows } from './storage.mjs';
 import { upgradeWarPresence } from './war-presence.mjs';
@@ -29,6 +31,20 @@ const SOCKET_LIMIT = 400;
 const MESSAGE_LIMIT = 262_144;
 const COMPRESS_OVER = 4_096;
 const AWAKE_AFTER_SYNC = 25_000;
+// Private worlds: how often they move, how long they run alone, and how much has already happened when they begin.
+const TICK_WATCHED = 60_000;
+const TICK_ALONE = 5 * 60_000;
+const WATCHED = 3 * 60_000;
+const SEEN_EVERY = 30_000;
+const AWAY_LONG = 3 * 86_400_000;
+const AWAY_SHORT = 10 * 60_000;
+const HEAD_START = 10 * 3_600_000;
+const PRIVATE_SPEEDS = [48, 96, 192];
+const cleanName = value => {
+  const name = String(value).trim().replace(/\s+/gu, ' ');
+  if (!name || name.length > 24 || !/^[\p{L}\p{M}\p{N} .'’-]+$/u.test(name)) throw new ActionError('Choose a name of up to 24 letters.');
+  return name;
+};
 const localhostSecret = 'this-signing-key-is-only-for-local-development';
 
 function json(data, status = 200, headers = {}) {
@@ -61,11 +77,16 @@ async function bodyOf(request) {
   } catch { throw new ActionError('Invalid JSON request.'); }
 }
 
-const room = env => env.WORLD.get(env.WORLD.idFromName('shared-world-v1'));
+// Everyone who signs in has a world of their own. Visitors watch the one that was always here.
+const SHARED = 'shared-world-v1';
+const sharedRoom = env => env.WORLD.get(env.WORLD.idFromName(SHARED));
+const roomFor = (env, user) => user ? env.WORLD.get(env.WORLD.idFromName(`watcher-v1:${user.id}`)) : sharedRoom(env);
+// What an administrator may still do to the visitors' world.
+const STEWARD = new Set(['init', 'reset', 'announce', 'setSpeed']);
 
-function callRoom(env, user, action, present, dev, viewOptions = {}) {
-  return room(env).fetch('https://room.internal/state', {
-    method: 'POST', body: JSON.stringify({ user, action, present, dev, viewOptions }),
+function callRoom(env, user, action, present, dev, viewOptions = {}, target = roomFor(env, user)) {
+  return target.fetch('https://room.internal/state', {
+    method: 'POST', headers: { 'X-Room-Role': user && !action?.steward ? 'private' : 'shared' }, body: JSON.stringify({ user, action, present, dev, viewOptions }),
   });
 }
 
@@ -94,9 +115,9 @@ async function api(request, env, url) {
   if (!post && path === '/api/health') return json({ ok: true, googleReady: Boolean(clientId), mailReady: mailReady(env) });
   if (!post && path === '/api/reference') {
     const version = url.searchParams.get('v') || '';
-    return room(env).fetch(`https://room.internal/reference?v=${encodeURIComponent(version)}`);
+    return roomFor(env, user).fetch(`https://room.internal/reference?v=${encodeURIComponent(version)}`);
   }
-  if (!post && ['/api/chronicle', '/api/country'].includes(path)) return room(env).fetch(`https://room.internal${path.slice(4)}${url.search}`);
+  if (!post && ['/api/chronicle', '/api/country', '/api/quote'].includes(path)) return roomFor(env, user).fetch(`https://room.internal${path.slice(4)}${url.search}`);
   if (!post && path === '/api/state') {
     const compact = url.searchParams.get('compact') === '1';
     const includeOutreach = url.searchParams.get('outreach') !== '0';
@@ -106,7 +127,7 @@ async function api(request, env, url) {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') throw new ActionError('Expected a live connection.', 426);
     // Browsers send cookies with cross-site sockets, so only the app's own pages may connect.
     if (request.headers.get('Origin') !== url.origin) throw new ActionError('Open the app to make this request.', 403);
-    return room(env).fetch('https://room.internal/live', { headers: {
+    return roomFor(env, user).fetch('https://room.internal/live', { headers: {
       Upgrade: 'websocket', 'X-Room-Session': encodeURIComponent(JSON.stringify({ user, dev })),
     } });
   }
@@ -143,6 +164,11 @@ async function api(request, env, url) {
     const includeOutreach = url.searchParams.get('outreach') !== '0';
     // A client with a live connection asks for a receipt and reads the change there.
     const receipt = url.searchParams.get('ack') === '1';
+    if (action.steward === true) {
+      if (!user.admin || !STEWARD.has(action.type)) throw new ActionError('Administrator access required.', 403);
+      const done = await callRoom(env, user, action, true, dev, { receipt: true }, sharedRoom(env));
+      return done.ok ? callRoom(env, user, null, true, dev, { compact, includeOutreach }) : done;
+    }
     return callRoom(env, user, action, true, dev, { compact, includeOutreach, receipt });
   }
   return json({ error: 'Endpoint not found.' }, 404);
@@ -187,6 +213,9 @@ export class WorldRoom extends DurableObject {
       id INTEGER PRIMARY KEY, level INTEGER NOT NULL, at INTEGER NOT NULL, nations TEXT NOT NULL, details TEXT NOT NULL
     )`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS chronicle_level ON chronicle (level, id)');
+    // Facts about this room itself, and the god it belongs to. Neither is cleared when a new world begins.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS room (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    this.meta = Object.fromEntries(this.sql.exec('SELECT key, value FROM room').toArray().map(row => [row.key, JSON.parse(row.value)]));
     const restored = this.load();
     const newest = this.sql.exec('SELECT MAX(id) AS id FROM chronicle').toArray()[0]?.id ?? 0;
     // After a rollback the campaign counts from an earlier event, and those numbers are written again.
@@ -295,6 +324,7 @@ export class WorldRoom extends DurableObject {
       for (const key of this.savedRows.keys()) {
         if (!rows.has(key)) this.sql.exec('DELETE FROM world_parts WHERE key = ?', key);
       }
+      if (world.watcher) this.remember('god', recordOf(world.watcher.god));
       if (snapshot) this.sql.exec('INSERT INTO world (id, state) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state', snapshot);
       if (resetting) {
         this.sql.exec('DELETE FROM mail');
@@ -380,9 +410,136 @@ export class WorldRoom extends DurableObject {
     return { worldId: this.world?.id ?? null, events, next: events.length === limit ? events.at(-1).id : null };
   }
 
-  // A signed-in player is looking at the world: bring it up to date and record their visit.
+  remember(key, value) {
+    const text = JSON.stringify(value);
+    if (JSON.stringify(this.meta[key]) === text) return;
+    this.meta[key] = value;
+    this.sql.exec('INSERT INTO room (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, text);
+  }
+
+  get private() { return this.meta.role === 'private'; }
+
+  // A private world runs on a clock of its own, which stands still while it is paused.
+  now(real = Date.now()) {
+    const { offset = 0, pausedAt = null } = this.meta.clock ?? {};
+    return this.private ? (pausedAt ?? real) - offset : real;
+  }
+
+  pause(kind, at = Date.now()) {
+    const clock = this.meta.clock ?? {};
+    if (clock.pausedAt == null) this.remember('clock', { offset: clock.offset ?? 0, pausedAt: at, kind });
+  }
+
+  resume(real = Date.now()) {
+    const clock = this.meta.clock;
+    if (clock?.pausedAt == null) return;
+    this.remember('clock', { offset: (clock.offset ?? 0) + Math.max(0, real - clock.pausedAt), pausedAt: null });
+  }
+
+  // Someone opened their world. One that stopped because nobody was there starts again.
+  async arrive(real = Date.now()) {
+    if (!this.private) return;
+    if (this.meta.clock?.kind === 'away' && this.meta.clock.pausedAt != null) this.resume(real);
+    if (real - (this.meta.seen ?? 0) > SEEN_EVERY) this.remember('seen', real);
+    await this.schedule(real);
+  }
+
+  async schedule(real = Date.now()) {
+    if (!this.world || !this.private || this.meta.clock?.pausedAt != null) return;
+    if (await this.ctx.storage.getAlarm() !== null) return;
+    const watched = this.ctx.getWebSockets().length > 0 || real - (this.meta.seen ?? 0) < WATCHED;
+    await this.ctx.storage.setAlarm(real + (watched ? TICK_WATCHED : TICK_ALONE));
+  }
+
+  async alarm() {
+    const real = Date.now();
+    if (!this.world || !this.private || this.meta.clock?.pausedAt != null) return;
+    const limit = this.meta.whenAway === 'pause' ? AWAY_SHORT : AWAY_LONG;
+    const stop = (this.meta.seen ?? real) + limit;
+    if (real >= stop) {
+      // Stop where the limit fell, however late this alarm rings.
+      this.pause('away', Math.max(stop, Math.min(real, this.world.lastTick + (this.meta.clock?.offset ?? 0))));
+      return;
+    }
+    const next = structuredClone(this.world);
+    advanceWorld(next, this.now(real));
+    this.save(next);
+    this.announce();
+    await this.schedule(real);
+  }
+
+  // Begins a private world a little in the past, so that it is already busy when its god arrives.
+  begin({ year, name, sigil, rivals }, real) {
+    const held = this.meta.god ?? {};
+    const record = { ...held, name: cleanName(name ?? held.name ?? 'The Watcher'), sigil: SIGILS.includes(sigil) ? sigil : held.sigil };
+    const now = real;
+    const next = makeWorld(year, now - HEAD_START, new Date(real).getUTCFullYear());
+    next.speed = PRIVATE_SPEEDS.at(-1);
+    next.clockChanges = [{ at: next.startedAt, elapsed: 0, speed: next.speed }];
+    enableLivingWorld(next);
+    advanceWorld(next, now);
+    enterWorld(next, record, { temper: rivals });
+    this.remember('clock', { offset: 0, pausedAt: null });
+    this.save(next, [], true, null, true);
+  }
+
+  // The owner of a private world acts. Nothing else is possible here.
+  async command(user, action, real) {
+    if (action.type === 'newWorld') {
+      if (this.world && action.confirm !== true) throw new ActionError('Confirm that you want to leave this world for a new one.', 409);
+      this.begin(action, real);
+      return;
+    }
+    if (!this.world?.watcher) throw new ActionError('Begin a world first.', 409);
+    if (action.worldId !== this.world.id) throw new ActionError('The world changed. Refresh before trying again.', 409);
+    if (action.type === 'clock') {
+      if (action.paused === true) {
+        const next = structuredClone(this.world);
+        advanceWorld(next, this.now(real));
+        this.save(next, [], false, null, true);
+        this.pause('user', real);
+      } else if (action.paused === false) this.resume(real);
+      if (action.speed !== undefined) {
+        if (!PRIVATE_SPEEDS.includes(action.speed)) throw new ActionError(`Choose a speed: ${PRIVATE_SPEEDS.join(', ')}.`);
+        const next = structuredClone(this.world);
+        const now = this.now(real);
+        advanceWorld(next, now);
+        if (next.speed !== action.speed) {
+          next.clockChanges.push({ at: now, elapsed: gameElapsed(next, now), speed: action.speed });
+          next.speed = action.speed;
+        }
+        this.save(next, [], false, null, true);
+      }
+      if (action.whenAway !== undefined) {
+        if (!['run', 'pause'].includes(action.whenAway)) throw new ActionError('Choose what happens while you are away.');
+        this.remember('whenAway', action.whenAway);
+      }
+      return;
+    }
+    if (!Object.hasOwn(WATCHER_ACTIONS, action.type)) throw new ActionError('That is not something a god does.');
+    const now = this.now(real);
+    const next = structuredClone(this.world);
+    advanceWorld(next, now);
+    try {
+      WATCHER_ACTIONS[action.type](next, action, now, (kind, message, details) => emit(next, kind, message, now, details));
+    } catch (error) {
+      throw new ActionError(error.message || 'That could not be done.');
+    }
+    this.save(next, [], false, null, true);
+  }
+
+  // Someone is looking at the world: bring it up to date and record their visit.
   observe(user, present, now) {
     if (!this.world || !user || !present) return;
+    if (this.private) {
+      if (now - this.world.lastTick >= STATE_INTERVAL) {
+        const next = structuredClone(this.world);
+        advanceWorld(next, now);
+        witness(next);
+        this.save(next);
+      } else witness(this.world);
+      return;
+    }
     const nation = nationOf(this.world, user.id);
     const returning = nation && now - nation.lastSeen > PRESENCE;
     if (returning || now - this.world.lastTick >= STATE_INTERVAL) {
@@ -403,6 +560,8 @@ export class WorldRoom extends DurableObject {
       ...viewWorld(this.world, user, viewOptions), serverNow: now,
       user: user ? { name: user.name, admin: user.admin } : null,
       googleClientId: this.env.SESSION_SECRET?.length >= 32 ? this.env.GOOGLE_CLIENT_ID || null : null,
+      mode: this.private ? 'private' : 'shared',
+      ...(this.private ? { god: this.meta.god ?? null, clock: { paused: this.meta.clock?.pausedAt != null, whenAway: this.meta.whenAway ?? 'run', speeds: PRIVATE_SPEEDS } } : {}),
       mailReady: mailReady(this.env), development: dev, maxStartYear: new Date(now).getUTCFullYear(),
     };
   }
@@ -417,6 +576,7 @@ export class WorldRoom extends DurableObject {
   connect(request) {
     if (this.ctx.getWebSockets().length >= SOCKET_LIMIT) return json({ error: 'Live updates are busy.' }, 503);
     const session = JSON.parse(decodeURIComponent(request.headers.get('X-Room-Session')));
+    if (session.user) this.remember('role', 'private');
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ ...session, until: Date.now() + SOCKET_LIFETIME });
@@ -438,9 +598,11 @@ export class WorldRoom extends DurableObject {
       if (request?.t !== 'sync') return;
       sequence = request.n;
       const { user, dev, until } = socket.deserializeAttachment();
-      const now = Date.now();
-      if (now >= until) return socket.close(4001, 'Reconnect');
+      const real = Date.now();
+      if (real >= until) return socket.close(4001, 'Reconnect');
       this.stayAwake();
+      if (request.present === true) await this.arrive(real);
+      const now = this.now(real);
       const known = this.held.get(socket);
       let base = known && known.revision === request.rev ? known.hashes : null;
       if (!base && request.have && typeof request.have === 'object') base = new Map(Object.entries(request.have));
@@ -448,7 +610,7 @@ export class WorldRoom extends DurableObject {
       this.observe(user, request.present === true, now);
       const { serverNow, ...payload } = this.payload(user, dev, { compact: true, includeOutreach: request.outreach === true }, now);
       const { set, drop, hashes } = makeDelta(payload, base, ['publicOutreach']);
-      const revision = `${now.toString(36)}-${++this.revision}`;
+      const revision = `${real.toString(36)}-${++this.revision}`;
       this.held.set(socket, { revision, hashes });
       const reply = JSON.stringify({ t: 'state', n: sequence, rev: revision, serverNow, set, drop });
       socket.send(reply.length > COMPRESS_OVER ? await compressed(reply) : reply);
@@ -536,10 +698,15 @@ export class WorldRoom extends DurableObject {
       return new Response(null, { status: 204 });
     }
     if (path === '/live') return this.connect(request);
-    if (path === '/chronicle' || path === '/country') {
+    if (path === '/chronicle' || path === '/country' || path === '/quote') {
       try {
         const { searchParams } = new URL(request.url);
         if (path === '/chronicle') return json(this.chronicle(searchParams));
+        if (path === '/quote') {
+          if (!this.world?.watcher) throw new ActionError('Begin a world first.', 409);
+          const field = key => searchParams.get(key) || undefined;
+          return json(viewQuote(this.world, { power: field('power'), target: field('target'), other: field('other'), war: field('war'), option: field('option'), boost: Number(field('boost')) || 0 }));
+        }
         const id = searchParams.get('id') ?? '';
         if (!this.world?.living || !Object.hasOwn(this.world.nations, id)) throw new ActionError('Choose a country in this world.', 404);
         return json(countryDetails(this.world, this.world.nations[id]));
@@ -557,7 +724,19 @@ export class WorldRoom extends DurableObject {
     }
     if (path !== '/state') return json({ error: 'Endpoint not found.' }, 404);
     const { user, action, present, dev, viewOptions } = await request.json();
+    if (user && !action?.steward && request.headers.get('X-Room-Role') === 'private') this.remember('role', 'private');
     try {
+      if (this.private) {
+        await this.arrive(now);
+        if (action) {
+          await this.command(user, action, now);
+          await this.schedule(now);
+          this.announce();
+        } else this.observe(user, present, this.now(now));
+        const at = this.now(now);
+        return json(action && viewOptions?.receipt ? { ok: true, serverNow: at } : this.payload(user, dev, viewOptions, at));
+      }
+      if (action?.steward) action.worldId = this.world?.id;
       if (action?.type === 'init' || action?.type === 'reset') {
         if (!user?.admin) throw new ActionError('Administrator access required.', 403);
         if (action.type === 'init' && this.world) throw new ActionError('The world already exists.', 409);
@@ -607,7 +786,7 @@ export default {
     }
   },
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(room(env).fetch('https://room.internal/tick').then(response => {
+    ctx.waitUntil(sharedRoom(env).fetch('https://room.internal/tick').then(response => {
       if (!response.ok) throw new Error(`World tick failed (${response.status})`);
     }));
   },

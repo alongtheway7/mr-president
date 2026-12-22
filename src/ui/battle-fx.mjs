@@ -1,10 +1,11 @@
 // Combat effects drawn over the battle: fire between the units on the map, and a burst with a
 // callout where a loss is reported. Everything here is tied to a unit or a report on screen.
 import { app, byId, clamp } from './store.mjs';
+import { color, sides } from './tokens.mjs';
 
 const SIDE_COLORS = {
-  attackers: { main: '#ff7d63', bright: '#ffd29d' },
-  defenders: { main: '#5ccfff', bright: '#c9f3ff' },
+  attackers: { main: sides.attackers, bright: color.light },
+  defenders: { main: sides.defenders, bright: color.moon },
 };
 const SCALE_RATE = { limited: 0.75, standard: 1, major: 1.45 };
 

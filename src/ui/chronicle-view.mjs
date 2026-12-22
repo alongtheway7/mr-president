@@ -99,6 +99,7 @@ function row(event) {
   return `<li class="event${strong ? ' strong' : quiet ? ' murmur' : ''}" style="--tint:${tintFor(event.kind, event.type)}">${icon(iconFor(event.kind, event.type))}<div>
     <p>${event.nations[0] ? `<button type="button" class="event-link" data-cmd="show-nation" data-id="${html(event.nations[0])}">${html(event.message)}</button>` : html(event.message)}</p>
     ${event.why && !chain ? `<p class="why">${html(event.why)}</p>` : ''}
+    ${event.hand ? `<p class="why hand">${icon('hand')}Your doing, in part</p>` : ''}
     ${event.causes?.length ? `<button type="button" class="text-button" data-cmd="causes" data-id="${event.id}" aria-expanded="${Boolean(chain)}">${chain ? 'Hide what led here' : 'What led here'}</button>` : ''}
     ${chain ? `<ol class="chain">${chain.length ? chain.map(cause => `<li><span>${html(dayOf(cause.at))}</span>${html(cause.message)}</li>`).join('') : '<li>That part of the record is lost.</li>'}</ol>` : ''}</div></li>`;
 }

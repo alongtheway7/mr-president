@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { battleUpdateText, coalitionName, groupBattleLog, movementText } from '../src/ui/war-labels.mjs';
-import { BATTLE_ERAS, battleArtByEra, battleArtForYear, battleEra } from '../src/battle-art.mjs';
+import { BATTLE_ERAS, battleEra, battleLights } from '../src/battle-lights.mjs';
 
 const names = { usa: 'United States of America', russia: 'Russia', canada: 'Canada', italy: 'Italy' };
 const nameOf = id => names[id];
@@ -69,16 +69,14 @@ test('build generates quantized TopoJSON files for every atlas', async () => {
   }
 });
 
-test('era sprite sets cover all four periods and all four military arms', () => {
-  assert.equal(battleEra(1805), 'early');
-  assert.equal(battleEra(1890), 'industrial');
-  assert.equal(battleEra(1938), 'worldwar');
-  assert.equal(battleEra(2026), 'modern');
-  for (const era of BATTLE_ERAS) {
-    for (const arm of ['troops', 'tanks', 'jets', 'ships']) {
-      assert.ok(Array.isArray(battleArtByEra[era][arm]) && battleArtByEra[era][arm].length > 0, `${era}.${arm} missing`);
-    }
-  }
-  assert.notEqual(battleArtForYear(1805).ships, battleArtForYear(2026).ships);
-  assert.notEqual(battleArtForYear(1938).jets, battleArtForYear(2026).jets);
+test('armies are lights whose pattern shows the unit and the age, and which go out with losses', () => {
+  assert.deepEqual([1805, 1890, 1938, 2026].map(battleEra), BATTLE_ERAS);
+  for (const kind of ['troops', 'tanks', 'ships']) for (const year of [1805, 1890, 1938, 2026]) assert.ok(battleLights(kind, year).lights.length >= 3, `${kind} in ${year}`);
+  assert.equal(battleLights('jets', 1805).lights.length, 0);
+  assert.notDeepEqual(battleLights('troops', 1805).lights, battleLights('troops', 2026).lights);
+  const lit = strength => battleLights('troops', 2026, strength).lights.filter(light => light.lit).length;
+  assert.equal(lit(1), 20);
+  assert.equal(lit(.5), 10);
+  assert.equal(lit(.001), 1);
+  assert.equal(lit(0), 0);
 });

@@ -11,6 +11,7 @@ import { archiveWarIntelligence, intelligenceAction, viewIntelligence } from './
 import { recordWarPresence, viewWarSince } from './war-presence.mjs';
 import { frontOrder, locateLegacyBattle, regionalBattlePlaces, sectorCountOf } from './battle-places.mjs';
 import { viewWarAdvice } from './features/war-advisor.mjs';
+import { viewWarOdds, viewWatcher } from './features/watcher.mjs';
 import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
 import { recordEvent } from './events.mjs';
 import { conditionOf, fightingNations, viewVitals } from './pulse.mjs';
@@ -385,7 +386,7 @@ export function mutate(world, user, action, now, queueMail) {
 function viewWar(world, war, nation) {
   const { power, ratings, forces, casualties, dailyCost, spent, unitLosses, reportedUnitLosses,
     reportedCasualties, recon, weekly, supportActions, supportResults, supportPrecise, engagement, engagements, battles, allyCalls, pendingArrivals,
-    homeDefenseReviewed, joinedAt, intelDisruptions, initialSectorControl, finalSectorControl, supportAtEntry, coalitionJoined,
+    homeDefenseReviewed, joinedAt, intelDisruptions, initialSectorControl, finalSectorControl, supportAtEntry, coalitionJoined, fates,
     stances, theater, advice, ...visible } = war;
   const own = nation?.id;
   const virtualNow = domesticTime(world, world.lastTick);
@@ -428,6 +429,7 @@ function viewWar(world, war, nation) {
     ...visible, ...coalitionAidView(world, war, own), advantage, frontMovement,
     advice: viewWarAdvice(world, war, nation),
     warSince: viewWarSince(world, war, nation),
+    ...(world.watcher && war.status !== 'ended' ? { odds: viewWarOdds(world, war) } : {}),
     sectorCounts: {
       [war.attacker]: sectorCountOf(world, war.attacker),
       [war.defender]: sectorCountOf(world, war.defender),
@@ -567,7 +569,7 @@ export function viewWorld(world, user, options = {}) {
       ])),
       news: world.news.slice(0, 100),
       ...(world.living ? {
-        vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
+        watcher: viewWatcher(world), vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
         ticker: (world.events ?? []).slice(0, 16).map(({ id, kind, level, message, nations, at }) => ({ id, kind, level, message, nations, at })),
       } : {}),
       outreach: nation && Object.fromEntries(Object.entries(world.outreach ?? {}).filter(([key]) => key.startsWith(`${nation.id}|`))),

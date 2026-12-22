@@ -52,17 +52,18 @@ function storyCard(story) {
   const open = app.storyOpen === story.id;
   const bar = story.progress === null ? '' : `<span class="bar" role="img" aria-label="${html(story.measure)}: ${story.progress}%" title="${html(story.measure)}"><i style="width:${Math.max(3, story.progress)}%"></i></span>`;
   const more = open ? `<div class="story-more"><div class="chips">${story.nations.slice(0, 8).map(nationChip).join('')}</div>
+    ${story.warId && app.state.world.watcher ? `<button type="button" class="button" data-cmd="power" data-id="tide" data-war="${html(story.warId)}">Lean on this war</button>` : ''}
     ${story.warId ? `<button type="button" class="button" data-cmd="watch-battle" data-id="${html(story.warId)}">Watch the front</button>` : ''}</div>` : '';
   return `<li class="story${open ? ' open' : ''}" style="--tint:${tintFor(story.kind, story.type)}">
     <button type="button" class="story-main" data-cmd="story" data-id="${html(story.id)}" aria-expanded="${open}">
       ${icon(iconFor(story.kind, story.type))}
-      <span class="story-text"><strong>${html(story.title)}</strong>${story.why ? `<span class="why">${html(story.why)}</span>` : ''}${bar}
+      <span class="story-text"><strong>${html(story.title)}</strong>${story.why ? `<span class="why">${html(story.why)}</span>` : ''}${story.contested ? '<span class="why unseen">Another god is pulling on this.</span>' : ''}${story.hand ? `<span class="why hand">${icon('hand')}Your doing, in part</span>` : ''}${bar}
       ${story.next ? `<span class="next"><span class="visually-hidden">What may come next: </span>${html(story.next)}</span>` : ''}</span>
     </button>${more}</li>`;
 }
 
 export const eventRow = event => `<li class="event${strong(event.level) ? ' strong' : ''}" style="--tint:${tintFor(event.kind, event.type)}">${icon(iconFor(event.kind, event.type))}
-  <div><p>${html(event.message)}</p>${event.why ? `<p class="why">${html(event.why)}</p>` : ''}</div></li>`;
+  <div><p>${html(event.message)}</p>${event.why ? `<p class="why">${html(event.why)}</p>` : ''}${event.hand ? `<p class="why hand">${icon('hand')}Your doing, in part</p>` : ''}</div></li>`;
 
 function digest() {
   if (!app.digest?.length) return '';
@@ -78,7 +79,7 @@ function following() {
   return `<section><header><h2>Following</h2><button type="button" class="text-button" data-cmd="alerts" aria-pressed="${alertsOn()}">${icon('bell')}${alertsOn() ? 'Alerts on' : 'Alert me'}</button></header><ul class="rows">${rows}</ul></section>`;
 }
 
-export function renderWorld() {
+export function renderWorld(extras = '', lead = '') {
   const { world } = app.state;
   if (!world) return `<section><h2>No world yet</h2><p class="quiet-text">It will appear here once the administrator opens one.</p></section>`;
   const stories = rankedStories();
@@ -88,9 +89,10 @@ export function renderWorld() {
     <button type="button" class="text-button" data-cmd="vital" data-id="${filter.key}">Show everything</button></header>` : '<h2>What the world is doing</h2>';
   const covered = new Set(shown.map(story => story.title));
   const latest = (world.news ?? []).filter(item => !covered.has(item.message) && (!filter || filter.kinds.includes(item.kind))).slice(0, 6);
-  return `${digest()}<section>${title}
+  return `${lead}${digest()}<section>${title}
       ${shown.length ? `<ol class="stories">${shown.map(storyCard).join('')}</ol>` : `<p class="quiet-text">${filter ? 'Nothing of the kind is under way. Enjoy it while it lasts.' : 'The world is holding its breath. The first stories will appear here.'}</p>`}
       ${stories.length > 5 ? `<button type="button" class="text-button" data-cmd="more-stories">${app.moreStories ? 'Show fewer' : `Show ${stories.length - 5} more`}</button>` : ''}</section>
+    ${extras}
     ${following()}
     <section><header><h2>Latest</h2><button type="button" class="text-button" data-cmd="tab" data-id="chronicle">Open the chronicle</button></header>
       <ol class="events">${latest.map(eventRow).join('')}</ol></section>`;

@@ -3,7 +3,7 @@ import { BATTLE_SCALES, UNIT_NAMES } from '../battle-units.mjs';
 import { INTEL_CATEGORIES } from '../intelligence.mjs';
 import { sectorOrder, sectorUnit } from '../sectors.mjs';
 import { frontGeometry } from './geometry.mjs';
-import { battleArtForYear } from '../battle-art.mjs';
+import { battleLights } from '../battle-lights.mjs';
 import { pushBattleCallout, stopBattleFx, syncBattleFx } from './battle-fx.mjs';
 import {
   amount, app, button, byId, clamp, coalitionName, countdown, dateFormat, forceColors, gameDate, html, intelMetricNames,
@@ -15,30 +15,22 @@ import { battleUpdateText, groupBattleLog } from './war-labels.mjs';
 
 export const watchTerritoryColor = (war, id, captured = false) => {
   const side = watchSide(war, id);
-  if (captured) return side === 'attackers' ? '#8a3524' : side === 'defenders' ? '#2f5f8c' : color.edge;
+  if (captured) return side === 'attackers' ? '#8a3524' : side === 'defenders' ? '#25496b' : color.edge;
   return side === 'attackers' ? '#43201a' : side === 'defenders' ? '#1b3146' : color.land;
 };
-
-export function unitIcon(kind, x, y) {
-  return svg('path', { d: unitPaths[kind], transform: `translate(${x} ${y}) scale(.78)`, class: 'force-icon' });
-}
 
 function currentGameYear() {
   const date = gameDate(Date.now() + app.clockOffset);
   return (date && Number.isFinite(+date) ? date.getUTCFullYear() : null) ?? app.state.world?.startYear ?? 2026;
 }
 
-export function battleSprite(kind, scale, facing = 1, year = currentGameYear()) {
+// A unit as seen from above: lights in formation, with dark gaps where some have gone out.
+export function battleSprite(kind, scale, facing = 1, strength = 1, year = currentGameYear()) {
   const flip = facing < 0 ? -1 : 1;
   const sprite = svg('g', { class: `battle-sprite sprite-${kind}`, transform: `scale(${scale * flip} ${scale})` });
-  const art = battleArtForYear(year)[kind];
-  if (art) {
-    const image = svg('g', { transform: 'translate(-24 -16)' });
-    for (const [d, fill] of art) image.append(svg('path', { d, fill }));
-    sprite.append(image);
-  } else {
-    sprite.append(unitIcon(kind, -6, -6));
-  }
+  const { shape, lights } = battleLights(kind, year, strength);
+  sprite.append(svg('circle', { r: 21, class: 'swarm-glow' }));
+  for (const { x, y, lit } of lights) sprite.append(svg('path', { d: shape, transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`, class: lit ? 'light' : 'light out' }));
   return sprite;
 }
 
@@ -646,7 +638,8 @@ export function renderWatchFacts(war) {
       actions = joinButtons(own, war).join('') ||
         '<p class="small subtle">To take a side, you need an ally fighting in this war or a rival on the other side.</p>';
     } else {
-      actions = `<p class="small subtle">${app.state.user ? 'Take office in a nation to take a side.' : 'Sign in and take office to take a side.'}</p>`;
+      const odds = war.odds && `<p><strong>${html(coalitionName(war, 'attackers'))}</strong> has a ${war.odds.attackers}% chance of coming out ahead.${war.odds.contested ? ' More than one god is pulling on this war.' : war.odds.unseen ? ' Something unseen has a hand in it.' : war.odds.touched ? ' You have a hand in it.' : ''}</p>`;
+      actions = war.odds ? `${odds}${button('Lean on this war', 'power', { id: 'tide', war: war.id })}` : '<p class="small subtle">In a world of your own, you could lean on this war.</p>';
     }
   }
   const unitHeading = total === 50 ? `States (${count}/${total} taken)` : 'Sectors';
@@ -691,9 +684,8 @@ export function paintWatchSprites(war, anchor, formations, front) {
         'data-offset-y': oy.toFixed(1),
       });
 
-      // Subtle tactical halo disc behind unit
-      marker.append(svg('circle', { r: 17, class: 'watch-unit-halo' }));
-      marker.append(battleSprite(item.type, item.type === 'troops' ? .64 : item.type === 'tanks' ? .66 : .62, facing));
+      const left = !unknown && item.committed > 0 ? clamp(item.remaining / item.committed, 0, 1) : 1;
+      marker.append(battleSprite(item.type, 1, facing, left));
 
       if (unknown && !(item.estimated > 0)) {
         // An unconfirmed unit with no estimate is drawn as its icon alone.
@@ -701,7 +693,7 @@ export function paintWatchSprites(war, anchor, formations, front) {
         continue;
       }
       // Compact on-map unit readout pill + strength bar
-      const pill = svg('g', { class: 'watch-unit-pill', transform: 'translate(0 21)' });
+      const pill = svg('g', { class: 'watch-unit-pill', transform: 'translate(0 27)' });
       pill.append(svg('rect', { x: -31, y: -7, width: 62, height: 15, rx: 4, class: 'watch-unit-pill-bg' }));
       const label = svg('text', { x: 0, y: 2, 'text-anchor': 'middle', class: 'watch-unit-pill-text' });
       label.textContent = unknown ? `≈${compactUnits(item.estimated)} est.` : compactUnits(item.remaining);

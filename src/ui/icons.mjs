@@ -26,6 +26,14 @@ export const ICONS = {
   world: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
   strange: `<path d="M3 15c2.500 2 15.500 2 18 0-1-2-3-3-5-3.300M8 11.700C6 12 4 13 3 15M8 12.500a4 4 0 0 1 8 0"/>${dot(8, 19.500)}${dot(12, 20.500)}${dot(16, 19.500)}`,
   victory: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 5.500H4.500c0 3 1.500 4.500 3.700 4.700M16 5.500h3.500c0 3-1.500 4.500-3.700 4.700M12 13v4M8.500 20h7M10 17h4v3h-4z"/>',
+  whisper: `${dot(5.500, 12, 1.500)}<path d="M10 8.200a6 6 0 0 1 0 7.600M14 5a10.500 10.500 0 0 1 0 14"/>`,
+  ward: '<path d="M12 3l7.500 2.800v5.400c0 4.800-3 8-7.500 9.800-4.500-1.800-7.500-5-7.500-9.800V5.800z"/>',
+  heart: '<path d="M12 20s-7.500-4.600-7.500-10A4.300 4.300 0 0 1 12 7.300 4.300 4.300 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z"/>',
+  drought: '<circle cx="12" cy="8" r="3.500"/><path d="M12 1.800v.7M5.800 8h.7M17.500 8h.7M7.600 3.600l.5.5M16.400 3.600l-.5.5M3 17h5l2 3 2-3 2 3 2-3h5"/>',
+  clash: '<path d="M4 12h5M20 12h-5M12 3l-1.500 5 3 1.500L11 14l2 2-1 5"/>',
+  sickness: '<path d="M10 14.500V5a2 2 0 1 1 4 0v9.500a4 4 0 1 1-4 0zM12 10v7"/>',
+  hand: '<path d="M7 12V6.500a1.500 1.500 0 0 1 3 0V11M10 10V4.500a1.500 1.500 0 0 1 3 0V11M13 10.500V6a1.500 1.500 0 0 1 3 0v6M16 10a1.500 1.500 0 0 1 3 0v4c0 4-2.500 7-6.500 7-3.500 0-5-1.800-6.500-4.500L4.500 13.500a1.500 1.500 0 0 1 2.500-1.500z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4.500v15l12-7.500z"/>',
   pride: '<path d="M3 19a9 9 0 0 1 18 0M6.500 19a5.500 5.500 0 0 1 11 0M10 19a2 2 0 0 1 4 0"/>',
   build: '<path d="M4 20V10l5-3v13M9 20h11V4l-6 3v13M17 9v.01M17 13v.01M17 17v.01"/>',
   // Interface
@@ -46,7 +54,7 @@ export const ICONS = {
 const KINDS = {
   war: 'war', battle: 'war', victory: 'victory', diplomacy: 'pact', election: 'vote', government: 'crown', politics: 'person', reform: 'law', law: 'law', impeachment: 'law',
   revolution: 'revolt', disaster: 'quake', health: 'plague', faith: 'faith', culture: 'art', economy: 'market', research: 'idea', construction: 'build', strange: 'strange', murmur: 'watch',
-  world: 'world', announcement: 'world', season: 'world',
+  world: 'world', announcement: 'world', season: 'world', divine: 'hand',
 };
 const TYPES = {
   storm: 'storm', 'great-storm': 'storm', flood: 'storm', drought: 'faith', pride: 'pride', protest: 'revolt', crackdown: 'revolt', uprising: 'revolt', 'bread-riot': 'revolt',

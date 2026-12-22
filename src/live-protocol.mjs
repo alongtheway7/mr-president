@@ -13,6 +13,7 @@ const SHAPE = map({
     nations: list(),
     news: list(),
     ticker: list(),
+    watcher: map({ acts: list(), rivals: list() }),
     stories: list(),
     wars: list(map({ battles: list(), reports: list() })),
   }),

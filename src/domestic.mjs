@@ -5,6 +5,8 @@ import { boost, setBoost } from './boosts.mjs';
 import { DOCTRINE_RULES, doctrineFor, PROGRAM_RULES, programDays, programFor, programLevel, programName } from './programs.mjs';
 import { inventLeader, inventTraits, traitSum } from './leaders.mjs';
 import { chance } from './seeded.mjs';
+import { setMark } from './events.mjs';
+import { pushEvents, swayOf } from './watcher/pushes.mjs';
 
 const DAY = 86_400_000;
 const SPEED = 12;
@@ -606,7 +608,10 @@ function succeed(n, world, now, next, outcome = 'removed') {
   n.influenceRate = influenceRate(n, now, world);
 }
 
-function electionChance(n) {
+// Who would take over if the leader lost.
+export const challengerOf = n => opponent(n).name;
+
+export function electionChance(n) {
   return Math.round(clamp(12 + n.approval * 0.67 + (n.happiness - 50) * 0.35 +
     (hasRole(n, 'chief') ? 8 : 0) + (n.party === n.chamberParty ? 5 : 0), 5, 95));
 }
@@ -616,7 +621,19 @@ function resolveElection(n, world, now, emit) {
   const next = opponent(n);
   // Seeded in the living world, so that the same world repeats exactly.
   const roll = world.living ? chance(`${world.id}:election:${n.id}:${n.nextElectionAt}`) : Math.random();
-  const won = n.candidate && roll * 100 < electionChance(n);
+  const sways = n.sways?.filter(sway => sway.polls <= now) ?? [];
+  const pushed = sways.length ? swayOf(n) : 0;
+  const won = n.candidate && roll * 100 < Math.max(3, Math.min(97, electionChance(n) + pushed));
+  const causes = pushEvents(sways);
+  if (n.sways) {
+    n.lastElection = { won, name: won ? n.leader : next.name, at: world.lastTick };
+    delete n.sways;
+    // A result that nobody expected is not always believed.
+    if (sways.some(sway => sway.loud && (sway.for === 'incumbent') === won) && chance(`${world.id}:fraud:${n.id}:${n.nextElectionAt}`) < .45) {
+      const event = emit('politics', `Many in ${n.name} refuse to believe the result.`, { nations: [n.id], level: 'story', why: 'Nobody they know voted for the winner.', causes });
+      if (event) setMark(n, 'unrest', 60, now, event);
+    }
+  }
   if (won) {
     recordTermEnd(n, now, 'reelected');
     n.terms += 1;
@@ -625,7 +642,7 @@ function resolveElection(n, world, now, emit) {
     if (isUS(n)) n.nextLegislativeAt = deadlineAfterYears(2, world, now);
     n.legislatureSupport = clamp((n.legislatureSupport + n.approval) / 2);
     n.chamberParty = n.legislatureSupport >= 50 ? n.party : next.party;
-    emit('election', `${n.leader} won another term in ${n.name}.`, { nations: [n.id], why: `Approval stood at ${Math.round(n.approval)}%.` });
+    emit('election', `${n.leader} won another term in ${n.name}.`, { nations: [n.id], why: `Approval stood at ${Math.round(n.approval)}%.`, causes });
     return;
   }
   const former = n.leader;
@@ -633,7 +650,7 @@ function resolveElection(n, world, now, emit) {
   succeed(n, world, now, next, 'defeated');
   n.chamberParty = next.party;
   n.legislatureSupport = 52;
-  emit('election', `${next.name} of the ${next.party} succeeded ${former} in ${n.name}.`, { nations: [n.id], why });
+  emit('election', `${next.name} of the ${next.party} succeeded ${former} in ${n.name}.`, { nations: [n.id], why, causes });
 }
 
 function resolveMidterm(n, world, now, emit) {

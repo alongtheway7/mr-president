@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#07090b">
-  <meta name="description" content="A world that runs itself. Watch leaders rise and fall, wars begin and faiths spread, and trace why.">
-  <title>Mr. President</title>
+  <meta name="description" content="You are an unseen god over a world that runs itself. Watch it, raise a nation, turn a war, and trace what you caused.">
+  <title>The Watcher</title>
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Mr. President">
-  <meta property="og:title" content="Mr. President">
-  <meta property="og:description" content="A world that runs itself. Watch leaders rise and fall, wars begin and faiths spread, and trace why.">
+  <meta property="og:site_name" content="The Watcher">
+  <meta property="og:title" content="The Watcher">
+  <meta property="og:description" content="You are an unseen god over a world that runs itself. Watch it, raise a nation, turn a war, and trace what you caused.">
   <meta property="og:url" content="https://mr-president.example.com/">
   <meta property="og:image" content="https://mr-president.example.com/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A world map above the Mr. President crest.">
+  <meta property="og:image:alt" content="The world at night, with an eye rising over it.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/tokens.css">
@@ -28,8 +28,10 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/" aria-label="Mr. President home"><span id="brand-mark"></span><span>Mr. President</span></a>
+    <a class="brand" href="/" aria-label="The Watcher home"><span id="brand-mark"></span><span>The Watcher</span></a>
     <strong id="game-clock" class="date" aria-label="Date in this world"></strong>
+    <div id="time" class="time"></div>
+    <div id="influence"></div>
     <div class="country-search">
       <label class="visually-hidden" for="country-search">Find a country</label>
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
@@ -49,6 +51,7 @@
         <div id="map-status" class="map-status">Lighting the map…</div>
         <div id="notices" class="notices" aria-live="polite"></div>
         <aside id="landing" class="landing" aria-label="Welcome" hidden></aside>
+        <aside id="genesis-root" class="genesis-root" aria-label="Begin a world" hidden></aside>
         <div id="map-tooltip" class="map-tooltip" role="tooltip" hidden></div>
         <aside id="map-force-detail" class="map-force-detail" aria-label="The forces in this war" hidden></aside>
         <aside id="watch-result-card" class="watch-result-card" aria-label="Battle result" hidden></aside>
@@ -110,8 +113,6 @@
     </section>
     <aside class="rail" aria-label="Details">
       <nav id="screens" class="screens" aria-label="Screens"></nav>
-      <div id="nation-bar" class="nation-bar" hidden></div>
-      <nav id="desk-nav" class="desk-nav" aria-label="Your office"></nav>
       <div id="watch-panel" class="watch-panel" hidden>
         <button type="button" id="watch-sheet-handle" class="watch-sheet-handle" data-cmd="watch-sheet" aria-expanded="false" aria-controls="watch-panel-body">
           <span class="watch-sheet-grip" aria-hidden="true"></span><span id="watch-sheet-label">Forces and battle log</span>
@@ -140,6 +141,7 @@
       <div id="dialog-actions" class="actions"></div>
     </form>
   </dialog>
+  <div id="rise" class="rise-root" hidden></div>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

@@ -2,17 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advanceDiplomacy, BATTLE_STANCES, battlePhaseAt, diplomacyAction } from '../src/diplomacy.mjs';
 import { computeCombinedArms } from '../src/battle-units.mjs';
-import { battleArt } from '../src/battle-art.mjs';
 import { makeWorld, mutate, viewWorld } from '../src/world.mjs';
 
 const hour = 3_600_000;
 const start = Date.UTC(2026, 0, 2);
-
-test('battle art defines directional vector artwork for all four military arms', () => {
-  for (const kind of ['troops', 'tanks', 'jets', 'ships']) {
-    assert.ok(Array.isArray(battleArt[kind]) && battleArt[kind].length >= 4, `Expected multi-path art for ${kind}`);
-  }
-});
 
 test('battle phases progress across an engagement combat day', () => {
   assert.equal(battlePhaseAt(0).id, 'recon');

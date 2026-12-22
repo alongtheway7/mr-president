@@ -3,6 +3,7 @@
 // world.events holds the most recent ones, newest first. The Worker copies each one to the `chronicle` table.
 // nation.marks = [{ tag, until, event, message }] remembers recent trouble or luck, so later events can follow from it.
 import { domesticTime, gameTimeAt } from './clock.mjs';
+import { traceHand } from './watcher/hand.mjs';
 
 export const LEVELS = ['murmur', 'story', 'headline', 'epoch'];
 export const EVENTS_KEPT = 200;
@@ -86,10 +87,11 @@ export function recordEvent(world, kind, message, at, details = {}) {
   const event = {
     id: world.eventSequence = (world.eventSequence ?? 0) + 1, type: details.type ?? kind, kind, level, message, nations, at,
     gameAt: gameTimeAt(world, at), ...(details.place ? { place: details.place } : {}), ...(why ? { why } : {}),
-    ...(causes.length ? { causes } : {}), ...(details.tags?.length ? { tags: details.tags } : {}),
+    ...(causes.length ? { causes: [...new Set(causes)] } : {}), ...(details.god ? { god: details.god } : {}), ...(details.tags?.length ? { tags: details.tags } : {}),
   };
   world.events = [event, ...(world.events ?? [])];
   if (world.events.length > EVENTS_KEPT) world.events.length = EVENTS_KEPT;
+  traceHand(world, event, details.act);
   const rank = levelRank(level);
   if (rank >= 1) world.living.storyAt = Math.max(world.living.storyAt ?? 0, at);
   if (rank >= 2) world.living.headlineAt = Math.max(world.living.headlineAt ?? 0, at);

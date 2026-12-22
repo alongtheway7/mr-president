@@ -30,6 +30,9 @@ export const tones = Object.freeze(['#2a343a', '#303a41', '#263137', '#343d42', 
 export const playerTones = Object.freeze(['#d99a2b', '#c0689c', '#3ba07c', '#c9b83a', '#8a80d0', '#cf7040', '#4a9cc4']);
 export const sides = Object.freeze({ attackers: color.war, defenders: color.faith });
 
+// The colours of the other gods, used only on their signs.
+export const hues = Object.freeze({ ember: '#ff8a6b', leaf: '#9ad4a0', violet: '#c3a6ff', frost: '#a9d6e8' });
+
 export const type = Object.freeze({ tiny: '12px', small: '14px', body: '16px', title: '20px', large: '28px', huge: '44px' });
 export const time = Object.freeze({ quick: 150, panel: 400, headline: 2000 });
 

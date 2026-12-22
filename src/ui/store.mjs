@@ -99,6 +99,8 @@ export const app = {
   openPanels: new Set(),
   nationBarMarkup: '',
   country: null,
+  casting: null,
+  risen: null,
   vital: null,
   storyOpen: null,
   moreStories: false,
@@ -220,13 +222,16 @@ export function hydrateNationsFromReference() {
   app.nations = new Map(merged.map(nation => [nation.id, nation]));
 }
 
+// The present in this world, which stands still while it is paused.
+export const worldNow = () => app.state.clock?.paused ? app.lastResponse : Date.now() + app.clockOffset;
+
 export function gameDate(realTime) {
   if (!app.state.world) return null;
   return new Date(gameTimeAt(app.state.world, Number(realTime)));
 }
 
 export function countdown(at) {
-  const seconds = Math.max(0, Math.ceil((at - Date.now() - app.clockOffset) / 1000));
+  const seconds = Math.max(0, Math.ceil((at - worldNow()) / 1000));
   if (seconds === 0) return 'Due';
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor(seconds / 3600) % 24;
@@ -256,7 +261,7 @@ export function formatGameDuration(gameDays) {
 }
 
 export function drawClock() {
-  const current = gameDate(Date.now() + app.clockOffset);
+  const current = gameDate(worldNow());
   const speed = app.state.world?.speed || 12;
   byId('game-clock').textContent = current && Number.isFinite(+current) ? longDate.format(current) : 'Before the beginning';
   byId('game-clock').title = current ? `Time runs ${speed} times faster here. A day passes in ${formatRealDuration(86_400_000 / speed)}.` : '';

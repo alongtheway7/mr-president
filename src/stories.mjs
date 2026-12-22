@@ -3,6 +3,7 @@
 // world.stories = [{ id, kind, type, level, title, why, nations, events, count, startedAt, at, tag, tagFrom, tagUntil, place }]
 import { domesticTime } from './clock.mjs';
 import { GAME_DAY, levelRank } from './events.mjs';
+import { contested } from './watcher/pushes.mjs';
 
 const KEPT = 60;
 const SHOWN = 14;
@@ -38,6 +39,7 @@ export function trackStory(world, event) {
   const tag = URGENT.find(name => event.tags?.includes(name));
   Object.assign(story, { tag: tag ?? null, tagFrom: now, tagUntil: tag ? now + 90 * GAME_DAY : now + 20 * GAME_DAY });
   event.storyId = story.id;
+  if (event.hand) story.hand = true;
 }
 
 export function closeStories(world, domesticNow) {
@@ -58,7 +60,7 @@ function warStory(world, war) {
   const closing = speed && Math.sign(speed) === Math.sign(front || speed) ? (1 - Math.abs(front)) / Math.abs(speed) : null;
   const left = closing === null ? null : Math.max(1, Math.round(Math.min(closing, 80 - days)));
   return {
-    id: `war:${war.id}`, warId: war.id, kind: 'war', type: 'war', level: 'headline', title, why: war.why ?? `Day ${days} of the fighting.`,
+    id: `war:${war.id}`, warId: war.id, ...(world.watcher && contested(war.fates) ? { contested: true } : {}), kind: 'war', type: 'war', level: 'headline', title, why: war.why ?? `Day ${days} of the fighting.`,
     next: left === null ? 'The tide may turn' : `${front >= 0 ? defender.name : attacker.name} ${left > 60 ? 'can hold for months' : `could fall within ${left} ${left === 1 ? 'day' : 'days'}`}`,
     progress: Math.round(Math.abs(front) * 100), measure: 'How far the front has moved', nations: [...war.attackers, ...war.defenders],
     at: war.engagement?.startedAt ?? war.startsAt, startedAt: war.startsAt, count: war.engagement?.number ?? 1,
@@ -84,7 +86,7 @@ export function viewStories(world, crisisView) {
   const chains = (world.stories ?? []).map(story => {
     const age = (now - story.tagFrom) / GAME_DAY;
     return {
-      id: story.id, kind: story.kind, type: story.type, level: story.level, title: story.title, why: story.why, nations: story.nations, place: story.place ?? null,
+      id: story.id, ...(story.hand ? { hand: true } : {}), kind: story.kind, type: story.type, level: story.level, title: story.title, why: story.why, nations: story.nations, place: story.place ?? null,
       next: story.tag ? NEXT[story.tag] : null, at: story.at, startedAt: story.startedAt, count: story.count, tag: story.tag,
       progress: story.tag ? Math.min(100, Math.round(age / ((story.tagUntil - story.tagFrom) / GAME_DAY) * 100)) : null, measure: 'How long this has been building',
       score: levelRank(story.level) * 24 + Math.min(story.count, 6) * 9 + 26 * Math.exp(-age / 14) + weightOf(world, story.nations.slice(0, 2)),

@@ -535,7 +535,7 @@ function paintFleet(key, route, fleet, side, { closeUp, formation, moving }) {
       ...(closeUp ? { 'data-unit-type': 'ships', 'data-unconfirmed': String(!formation) } : {}), 'aria-hidden': 'true' });
   const figure = svg('g', { class: moving && fleet?.sailing ? 'fleet-moving' : '' });
   if (closeUp) figure.append(svg('circle', { r: 16, class: 'watch-unit-halo' }));
-  figure.append(battleSprite('ships', closeUp ? .56 : .40, side === 'attackers' ? 1 : -1));
+  figure.append(battleSprite('ships', closeUp ? .9 : .5, side === 'attackers' ? 1 : -1));
   ship.append(figure);
   app.forceLayer.append(ship);
   if (animate) moveFleetSprite(ship, route, previous.progress, progress);

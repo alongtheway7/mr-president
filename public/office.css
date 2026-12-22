@@ -107,15 +107,15 @@ details.card.folded[open] > summary { margin-bottom: 9px; }
 .watching .territory:hover { stroke: #edf1ee; stroke-width: 1.8px; }
 .watch-overlay { pointer-events: none; }
 .watch-control-edge { stroke: rgba(235, 212, 168, 0.28); stroke-width: 0.9; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.watch-front-line-glow { fill: none; stroke: rgba(255, 196, 112, 0.32); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.watch-front-line-edge { fill: none; stroke: rgba(9, 18, 32, 0.85); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.watch-front-line { fill: none; stroke: #edf1ee; stroke-width: 2.6; stroke-dasharray: 7 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line-glow { fill: none; stroke: #ff624266; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line-edge { fill: none; stroke: #ff6242; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line { fill: none; stroke: #ffe9b8; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .watch-front-chevron { fill: none; stroke: #edf1ee; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .watch-formation { pointer-events: none; }
 .watch-formation[data-unconfirmed="true"] { opacity: .78; }
 .watch-unit-halo { fill: rgba(8, 17, 30, 0.72); stroke: currentColor; stroke-opacity: .68; stroke-width: 1.5px; }
-.watch-unit-pill-bg { fill: rgba(9, 17, 30, 0.9); stroke: currentColor; stroke-opacity: .55; stroke-width: 1px; }
-.watch-unit-pill-text { fill: #78baff; font: 700 9.2px Inter, system-ui, sans-serif; }
+.watch-unit-pill-bg { fill: #07090bcc; stroke: currentColor; stroke-opacity: .55; stroke-width: 1px; }
+.watch-unit-pill-text { fill: #78baff; font: 700 9.2px var(--face); }
 .watch-unit-hp-bg { fill: rgba(255, 255, 255, 0.16); }
 .watch-unit-hp-fill { fill: currentColor; }
 .watch-coalitions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; }
@@ -293,7 +293,9 @@ details.card.folded[open] > summary { margin-bottom: 9px; }
 .stance-option.active { border-color: var(--moon); background: rgba(228, 189, 121, 0.14); }
 .stance-option strong { font-size: var(--t-small); }
 .stance-option span { font-size: var(--t-tiny); color: var(--mist); line-height: 1.3; }
-.battle-sprite { paint-order: stroke; stroke: #07090b; stroke-linejoin: round; stroke-width: 1.1px; }
+.battle-sprite .light { fill: currentColor; }
+.battle-sprite .light.out { opacity: .16; }
+.swarm-glow { fill: currentColor; opacity: .1; }
 @media (max-width: 480px) {
   .battle-watch button, .battle-watch-stats button { font-size: var(--t-tiny); padding-inline: 8px; }
   .stance-grid { grid-template-columns: 1fr; }

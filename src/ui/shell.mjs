@@ -2,16 +2,17 @@
 // and long desk sections that open on request.
 import { formatDollars as treasury } from '../domestic.mjs';
 import { icon, mark } from './icons.mjs';
-import { amount, app, byId, compact, html, gameDate, warsFor } from './store.mjs';
+import { amount, app, byId, compact, html, gameDate, warsFor, worldNow } from './store.mjs';
 
-const SCREENS = [['world', 'World', 'world'], ['brief', 'Country', 'country'], ['chronicle', 'Chronicle', 'history']];
-export const isOffice = tab => !['world', 'brief', 'chronicle', 'battle', 'admin'].includes(tab);
+const SCREENS = [['world', 'World', 'world'], ['brief', 'Country', 'country'], ['powers', 'Powers', 'hand'], ['chronicle', 'Chronicle', 'history']];
+export const isOffice = tab => !['world', 'brief', 'powers', 'chronicle', 'battle', 'admin'].includes(tab);
 
-// The main screens. Leaders who still hold a country get one more, for their office.
-export function renderScreens(ownsNation) {
-  const items = [...(app.watchView ? [['battle', 'Battle', 'war']] : []), ...SCREENS, ...(ownsNation ? [['office', 'Office', 'office']] : [])];
-  const current = isOffice(app.activeTab) ? 'office' : app.activeTab;
-  return items.map(([id, title, sign]) => `<button type="button" class="screen" data-cmd="tab" data-id="${id}"${current === id ? ' aria-current="page"' : ''}>${icon(sign)}<span>${title}</span></button>`).join('');
+// The main screens. A dot marks something waiting for a decision.
+export function renderScreens() {
+  const own = app.state.world?.watcher;
+  const waiting = own && (own.unspent || own.offer);
+  const items = [...(app.watchView ? [['battle', 'Battle', 'war']] : []), ...SCREENS];
+  return items.map(([id, title, sign]) => `<button type="button" class="screen" data-cmd="tab" data-id="${id}"${app.activeTab === id ? ' aria-current="page"' : ''}>${icon(sign)}<span>${title}</span>${id === 'powers' && waiting ? '<i class="dot"><span class="visually-hidden">needs a decision</span></i>' : ''}</button>`).join('');
 }
 
 const NAV_GROUPS = [
@@ -25,7 +26,7 @@ const NAV_GROUPS = [
     icon: 'M2 1l9 9 1-1 2 3-2 2-3-2 1-1-9-9zM14 1l-9 9-1-1-2 3 2 2 3-2-1-1 9-9z' },
 ];
 // The administrator's tools live in the account menu rather than the nation's navigation.
-const OUTSIDE_NAV = ['admin', 'world', 'brief', 'chronicle', 'battle'];
+const OUTSIDE_NAV = ['admin', 'world', 'brief', 'powers', 'chronicle', 'battle'];
 
 const badgeMarkup = (count, description) => count > 0
   ? `<span aria-label="${count} ${description}" class="office-badge">${count > 9 ? '9+' : count}</span>` : '';
@@ -85,11 +86,11 @@ export function renderLanding() {
     root.replaceChildren();
     return false;
   }
-  const date = gameDate(Date.now() + app.clockOffset);
+  const date = gameDate(worldNow());
   const signIn = app.state.development ? '<button type="button" class="button" data-cmd="devlogin">Sign in</button>'
     : app.state.googleClientId ? '<div id="landing-login" class="landing-login"></div>' : '';
   const markup = `${mark(56)}<h2>A world that runs itself</h2>
-    <p>${world.nations.length} countries, living through ${date.getUTCFullYear()}. Leaders rise and fall, wars start for reasons you can trace, and it never stops. Watch.</p>
+    <p>${world.nations.length} countries, living through ${date.getUTCFullYear()}. Leaders rise and fall, and wars start for reasons you can trace. Watch it as long as you like. Sign in, and you get a world of your own to bend.</p>
     <div class="actions"><button type="button" class="button primary" data-cmd="browse-nations">Start watching</button>${signIn}</div>`;
   if (app.landingMarkup === markup) return false;
   app.landingMarkup = markup;

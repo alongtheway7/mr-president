@@ -362,28 +362,19 @@ export function renderEconomy(nation) {
     ${renderDoctrine(nation)}`;
 }
 
+// The world that visitors see before they sign in. An administrator's own world is never touched from here.
 export function renderAdmin() {
   if (!app.state.user?.admin) return '';
-  const current = app.state.world;
   const latest = app.state.maxStartYear || new Date().getUTCFullYear();
-  return `<div class="nation-head"><p class="eyebrow">ADMINISTRATION</p><h2>${current ? 'World administration' : 'Open the shared world'}</h2></div>
-    <section class="card">
-      <h3>${current ? 'Reset the world' : 'Choose a starting year'}</h3>
-      <p class="subtle">${current ? 'A reset replaces the shared campaign, including claims, developments, and wars.' : 'Every player will use this timeline. The map uses the closest available historical reference.'}</p>
-      <form class="form" data-action="${current ? 'reset' : 'init'}">
-        <label>Starting year<input type="number" name="year" min="1800" max="${latest}" value="${current?.startYear ?? latest}" required></label>
-        ${current ? '<label>Type RESET to confirm<input name="confirm" required pattern="RESET" autocomplete="off"></label>' : ''}
-        <div class="actions"><button class="button ${current ? 'danger' : 'primary'}" type="submit">${current ? 'Reset shared world' : 'Open shared world'}</button></div>
-      </form>
-    </section>
-    ${current ? `<section class="card"><h3>Game speed</h3>
-      <form class="form" data-action="setSpeed">
-        <label>World clock<select name="speed">${GAME_SPEEDS.map(speed => `<option value="${speed}"${speed === current.speed ? ' selected' : ''}>${speed}× real time</option>`).join('')}</select></label>
-        <p class="subtle small">Player war warnings and inactivity limits use real time.</p>
-        <div class="actions"><button class="button" type="submit">Set game speed</button></div>
-      </form></section><section class="card"><h3>Login announcement</h3>
-      <form class="form" data-action="announce">
-        <label>Message<textarea name="message" maxlength="700" required></textarea></label>
-        <div class="actions"><button class="button" type="submit">Publish announcement</button></div>
-      </form></section>` : ''}`;
+  return `<div class="nation-head"><h2>The visitors’ world</h2><p class="subtle">What people watch before they sign in.</p></div>
+    <section class="card"><h3>Announcement</h3>
+      <form class="form" data-action="announce"><label>Message<textarea name="message" maxlength="700" required></textarea></label>
+        <div class="actions"><button class="button" type="submit">Publish</button></div></form></section>
+    <section class="card"><h3>Speed</h3>
+      <form class="form" data-action="setSpeed"><label>World clock<select name="speed">${GAME_SPEEDS.map(speed => `<option value="${speed}"${speed === 192 ? ' selected' : ''}>${speed}×</option>`).join('')}</select></label>
+        <div class="actions"><button class="button" type="submit">Set speed</button></div></form></section>
+    <section class="card"><h3>Replace it</h3><p class="subtle">Ends the visitors’ world and its history for good.</p>
+      <form class="form" data-action="reset"><label>Starting year<input type="number" name="year" min="1800" max="${latest}" value="${latest}" required></label>
+        <label>Type RESET to confirm<input name="confirm" required pattern="RESET" autocomplete="off"></label>
+        <div class="actions"><button class="button danger" type="submit">Replace it</button></div></form></section>`;
 }

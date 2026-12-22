@@ -1,6 +1,6 @@
 # Mr. President project guide
 
-This folder is ready to open in Google Antigravity in Local mode. Mr. President is a shared multiplayer historical strategy game. Cloudflare Workers hosts the site and a SQLite Durable Object named `shared-world-v1` stores the live campaign.
+This folder is ready to open in Google Antigravity in Local mode. The Watcher (formerly Mr. President) is a solo game in which the player is an unseen god over a living historical world. Cloudflare Workers hosts the site and a SQLite Durable Object named `shared-world-v1` stores the live campaign.
 
 ## Local development
 
@@ -31,6 +31,10 @@ This folder is ready to open in Google Antigravity in Local mode. Mr. President 
 - `src/features/living.mjs` runs the living world: AI leaders with traits, rising and falling fortunes, and the director that chooses events from `src/living-events.mjs`. The Worker switches it on with `enableLivingWorld`; `makeWorld` alone keeps the earlier rules, which most tests use. AI elections, laws and falls from power run in `governAlone` in `src/domestic.mjs`, and AI diplomacy by region in `advanceRegions` in `src/diplomacy.mjs`.
 - `src/events.mjs` records events with a level (murmur, story, headline, epoch), countries and cause. `world.events` keeps the latest 200; the Worker copies every event to the `chronicle` table, read through `/api/chronicle` (`before`, `level`, `nation`, `limit`). Use the seeded helpers in `src/seeded.mjs` for chance in the living world, never `Math.random`.
 - `node scripts/soak.mjs` runs worlds without players and reports how lively and stable they are. Run it after changing events, pacing or AI diplomacy.
+- **The Watcher.** Each signed-in player is a god with a private world, in the Durable Object `watcher-v1:<user id>`. Visitors watch `shared-world-v1`, the campaign from before, which nobody can act in. Private worlds run on a clock of their own (`WorldRoom.now()`), move by alarms, and stop after three days alone. The god's level, domains, name and sign live in the `room` table and outlive the world.
+- `src/watcher/` holds the rules: `levels.mjs`, `powers.mjs` (`quote()` sets every price and chance, for the player and the rival gods alike), `acts.mjs` (casting and what follows), `rivals.mjs`, `pushes.mjs` (weight on wars and elections) and `hand.mjs` (tracing consequences). `src/features/watcher.mjs` runs them each tick and lists the only actions a player has. Never send a rival's identity behind an act to the browser.
+- `node scripts/odds.mjs` checks that the chances shown are honest, and `node scripts/gods.mjs` plays simulated gods to check pace and fairness. Run them after changing powers, wars or elections.
+- The office of the old game (`src/ui/desk-*.mjs`, its features and `public/office.css`) is switched off and waits to be deleted. `src/battle-lights.mjs` draws armies as lights.
 - `src/programs.mjs` defines the research branches, repeatable national programs and national doctrines. Their rules run in `src/domestic.mjs`.
 - `src/client.mjs` and `public/index.html` own the browser interface. Its screens are `src/ui/world-view.mjs`, `country-view.mjs` and `chronicle-view.mjs`; `sky.mjs` draws city lights and event ripples on one canvas.
 - `src/ui/tokens.mjs` holds every colour, size and timing. The build writes it to `public/tokens.css`. New styles go in `public/watcher.css`, with no raw colours (a test checks). `public/office.css` holds the leader's office and battle view until they are replaced. All icons are in `src/ui/icons.mjs`.

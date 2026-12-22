@@ -13,6 +13,7 @@ import { nearby } from './geography.mjs';
 import { markOf } from './events.mjs';
 import { hasTrait, regionOf, REGIONS } from './leaders.mjs';
 import { chance, pick, stream } from './seeded.mjs';
+import { fadeFates, fateOf, pushEvents } from './watcher/pushes.mjs';
 
 const hour = 60 * 60 * 1000;
 const oneDay = 24 * 60 * 60 * 1000;
@@ -1063,7 +1064,7 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
       result = 'peace';
     }
     const days = Math.max(1, Math.round(war.battleDays));
-    emit = because(emit, `It was decided after ${days} ${days === 1 ? 'day' : 'days'} of fighting.`);
+    emit = because(emit, `It was decided after ${days} ${days === 1 ? 'day' : 'days'} of fighting.`, pushEvents(war.fates));
   }
   const previous = sectorControllers(world, war);
   const dictated = endReason === 'war-aim';
@@ -1738,7 +1739,7 @@ function advanceWarStep(world, war, from, to, emit) {
   const offense = power('attackers');
   const defense = power('defenders');
   war.power = { attackers: offense, defenders: defense };
-  const rawBalance = (offense - defense) / (offense + defense || 1);
+  const rawBalance = clamp((offense - defense) / (offense + defense || 1) + fateOf(war), -1, 1);
   const pushingSide = rawBalance >= 0 ? 'attackers' : 'defenders';
   const pushingStance = BATTLE_STANCES[dominantStance(war, pushingSide)] ?? BATTLE_STANCES.balanced;
   const speed = rawBalance * 0.07 * arms.breakthroughFactor[pushingSide] * pushingStance.speedBonus * currentPhase.speed;
@@ -1749,6 +1750,7 @@ function advanceWarStep(world, war, from, to, emit) {
   war.progress = Math.max(0, nextFront);
   war.defenseProgress = Math.max(0, -nextFront);
   war.battleDays += battleDays;
+  fadeFates(war, battleDays);
   const current = frontControl(war);
   const controlBefore = sectorControllers(world, war, previous);
   const engagement = openEngagement(world, war, start, beforeDays, previous.side ? previous : current, front, controlBefore);
@@ -1880,7 +1882,7 @@ function tireOfWar(world, day, to, emit) {
 }
 
 // Adds a reason to whatever an action reports.
-const because = (emit, why, event) => (kind, message, details) => emit(kind, message, { why, ...(event ? { causes: [event] } : {}), ...details });
+const because = (emit, why, event) => (kind, message, details) => emit(kind, message, { why, ...(event ? { causes: [event].flat() } : {}), ...details });
 
 function reviewRegion(world, region, key, to, emit) {
   const next = stream(key);
@@ -1902,7 +1904,7 @@ function reviewRegion(world, region, key, to, emit) {
     for (const entry of pacts('rival')) {
       for (const [first, second] of [entry.countries, [...entry.countries].reverse()].map(pair => pair.map(id => world.nations[id]))) {
         const ratio = (combatPower(first) || 1) / (combatPower(second) || 1);
-        const appetite = next() + (hasTrait(first, 'warlike') ? .7 : 0) + (hasTrait(first, 'reckless') ? .4 : 0) + (markOf(first, 'clash', now) ? .5 : 0) +
+        const appetite = next() + (hasTrait(first, 'warlike') ? .7 : 0) + (hasTrait(first, 'reckless') ? .4 : 0) + (markOf(first, 'clash', now) ? .5 : 0) + (first.life.lean?.until > now ? { war: .7, peace: -.9 }[first.life.lean.to] ?? 0 : 0) +
           clamp(Math.log2(ratio) * .3, -.8, .4) - (Math.log2((second.population || 1) / (first.population || 1)) > 2 ? .6 : 0);
         if (appetite > (best?.appetite ?? .75) && !declarationBlocker(world, first, second, to)) best = { appetite, first, second };
       }
@@ -1910,7 +1912,7 @@ function reviewRegion(world, region, key, to, emit) {
     if (best) {
       const clash = markOf(best.first, 'clash', now);
       const why = clash?.message || (hasTrait(best.first, 'warlike') ? `${best.first.leader} has wanted this war for a long time.` : 'The two countries have been rivals for years.');
-      declare(world, best.first, best.second, to, because(emit, why, clash?.event), undefined, { why });
+      declare(world, best.first, best.second, to, because(emit, why, [clash?.event, best.first.life.lean?.to === 'war' && best.first.life.lean.until > now ? best.first.life.lean.event : null].filter(Boolean)), undefined, { why });
     }
     return;
   }

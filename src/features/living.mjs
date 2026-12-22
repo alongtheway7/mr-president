@@ -16,6 +16,8 @@ import { chance, pick, seedOf, stream } from '../seeded.mjs';
 import { combatPower } from '../battle-units.mjs';
 import { daysLeft, sampleTrend, sampleVitals, TREND_KEYS } from '../pulse.mjs';
 import { closeStories, PROSPECTS } from '../stories.mjs';
+import { LEANS } from '../watcher/powers.mjs';
+import { divineDetails } from './watcher.mjs';
 
 const VERSION = 1;
 export const DIRECTOR = Object.freeze({
@@ -84,9 +86,10 @@ function review(world, nation, day, now) {
   sampleTrend(world, nation, combatPower(nation));
   setBoost(nation, 'life', { income: Math.round((life.prosperity - 50) / 2.5) / 100 }, { until: null, label: 'Living conditions' });
   // Tired or unpopular leaders do not stand again.
-  nation.candidate = Boolean(nation.nextElectionAt) && nation.approval > 30 && (nation.terms ?? 0) < 2;
+  nation.candidate = Boolean(nation.nextElectionAt) && ((nation.approval > 30 && (nation.terms ?? 0) < 2) || Boolean(nation.sways?.some(sway => sway.for === 'incumbent')));
   if (nation.occupiedBy || nation.pendingReform || (life.reformAt ?? 0) > now) return;
-  const eager = hasTrait(nation, 'reformer') ? .02 : hasTrait(nation, 'paranoid') && life.stability < 45 ? .02 : .003;
+  const leaning = life.lean?.until > now ? life.lean.to : null;
+  const eager = leaning === 'reform' ? .06 : hasTrait(nation, 'reformer') ? .02 : hasTrait(nation, 'paranoid') && life.stability < 45 ? .02 : .003;
   if (next() >= eager) return;
   life.reformAt = now + 900 * GAME_DAY;
   if (next() < .35) plan(nation, 'economy', pick(['Market economy', 'Mixed economy', 'Planned economy'].filter(value => value !== nation.economy), next()), now);
@@ -96,6 +99,18 @@ function review(world, nation, day, now) {
 
 function plan(nation, category, value, now) {
   nation.pendingReform = { category, value, remainingDays: 6, endsAt: now + 6 * GAME_DAY };
+}
+
+// Moves the fortunes of a country, within bounds.
+export function shiftNation(nation, { prosperity = 0, stability = 0, happiness = 0, approval = 0, legislature = 0, population = 0 }) {
+  if (nation.life) {
+    nation.life.prosperity = clamp(nation.life.prosperity + prosperity, 2, 98);
+    nation.life.stability = clamp(nation.life.stability + stability);
+  }
+  nation.happiness = clamp(nation.happiness + happiness);
+  nation.approval = clamp(nation.approval + approval);
+  nation.legislatureSupport = clamp(nation.legislatureSupport + legislature);
+  if (population && nation.population > 0) nation.population = Math.max(1, Math.round(nation.population * (1 + population)));
 }
 
 function context(world, nation, now, t, next) {
@@ -117,16 +132,7 @@ function context(world, nation, now, t, next) {
       c.why ??= mark.message;
       if (mark.event) c.causes.push(mark.event);
     },
-    shift({ prosperity = 0, stability = 0, happiness = 0, approval = 0, legislature = 0, population = 0 }, other = nation) {
-      if (other.life) {
-        other.life.prosperity = clamp(other.life.prosperity + prosperity, 2, 98);
-        other.life.stability = clamp(other.life.stability + stability);
-      }
-      other.happiness = clamp(other.happiness + happiness);
-      other.approval = clamp(other.approval + approval);
-      other.legislatureSupport = clamp(other.legislatureSupport + legislature);
-      if (population && other.population > 0) other.population = Math.max(1, Math.round(other.population * (1 + population)));
-    },
+    shift: (changes, other = nation) => shiftNation(other, changes),
     tags: [],
     tag(tag, days, other = nation) { c.tags.push([tag, days, other]); },
     replace: options => replaceLeader(nation, world, t, options),
@@ -189,6 +195,10 @@ function choose(world, level, now, t, slot) {
       if (!(weight > 0)) continue;
       // A continuing story is worth more than a new one, and is not held back by having been in the news.
       weight *= entry.from ? 5 : rested;
+      // What a player set in motion is likelier to go somewhere.
+      if (entry.from && world.watcher?.touched[c.mark(entry.from).event]) weight *= 4;
+      // A thought someone put there makes some choices likelier.
+      if (leansTo(nation, entry.id, t)) weight = weight * 5 + 1;
       weight *= .3 ** recent.filter(item => item[0] === entry.id).length * .75 ** crowded;
       options.push([weight, entry, c]);
       total += weight;
@@ -207,8 +217,14 @@ function choose(world, level, now, t, slot) {
   return null;
 }
 
-function happen(world, { entry, c }, emit) {
+const leansTo = (nation, event, t) => Boolean(nation.life.lean?.until > t && LEANS[nation.life.lean.to]?.events.includes(event));
+
+function happen(world, { entry, c }, emit, details = {}) {
   const { n } = c;
+  if (leansTo(n, entry.id, c.t)) {
+    if (n.life.lean.event) c.causes.push(n.life.lean.event);
+    delete n.life.lean;
+  }
   const spot = place(world, n, c.next());
   c.city = spot ? spot.name : n.name;
   c.place = spot && spot.name !== n.name ? spot.name : 'the capital';
@@ -218,7 +234,7 @@ function happen(world, { entry, c }, emit) {
   if (spot && !message.includes(n.name)) message = message.replace(spot.name, `${spot.name}, ${n.name}`);
   const event = emit(entry.kind, message, {
     type: entry.id, level: entry.level, nations: [n.id, ...(c.other ? [c.other.id] : [])], at: c.now, why: c.why, causes: c.causes,
-    place: spot ? { name: spot.name, coordinates: spot.coordinates } : null, tags: (entry.marks ?? []).map(([tag]) => tag),
+    place: spot ? { name: spot.name, coordinates: spot.coordinates } : null, tags: (entry.marks ?? []).map(([tag]) => tag), ...details,
   });
   if (entry.from && !entry.keep) clearMark(n, entry.from);
   for (const [tag, days, other] of [...(entry.marks ?? []), ...c.tags]) setMark(other ?? n, tag, days, c.t, event);
@@ -226,6 +242,14 @@ function happen(world, { entry, c }, emit) {
     n.life.eventAt = c.t;
     world.living.recent = [[entry.id, regionOf(n)], ...world.living.recent].slice(0, DIRECTOR.recent);
   }
+  return event;
+}
+
+// Makes an event happen whether or not it was likely. For gods.
+export function forceEvent(world, id, nation, now, emit, details) {
+  const t = domesticTime(world, now);
+  const c = context(world, nation, now, t, stream(`${world.id}:force:${id}:${nation.id}:${now}`));
+  return happen(world, { entry: LIVING_EVENTS.find(item => item.id === id), c }, emit, details);
 }
 
 // Makes one named event happen in one country now. Returns false when it cannot happen there.
@@ -267,6 +291,7 @@ export function countryDetails(world, nation) {
     id: nation.id, trends: Object.fromEntries(TREND_KEYS.map((key, index) => [key, world.trends?.[nation.id]?.[index] ?? []])),
     marks: (nation.marks ?? []).filter(mark => mark.until > t).map(({ tag, until, event, message }) => ({ tag, days: daysLeft(until, t), event, message })),
     prospects: prospects(world, nation), friends: people('allied').slice(0, 12), foes: people('rival').slice(0, 12),
+    divine: divineDetails(world, nation),
     since: nation.life?.since ? realDomesticDeadline(world, nation.life.since) : null, terms: nation.terms ?? 0,
   };
 }

@@ -1,0 +1,183 @@
+// What a god can do, what it costs and how likely it is to work. Every price and chance comes from quote(), for the
+// player and the rival gods alike.
+import { combatPower } from '../battle-units.mjs';
+import { domesticTime } from '../clock.mjs';
+import { challengerOf, electionChance, isRunnable } from '../domestic.mjs';
+import { GAME_DAY, markOf } from '../events.mjs';
+import { hasTrait } from '../leaders.mjs';
+import { DOMAIN_COST, DOMAIN_ODDS, levelAt, MASTERY } from './levels.mjs';
+import { attackerOdds, contested, SWAY_MOST, swayOf } from './pushes.mjs';
+
+export const LEANS = {
+  war: { name: 'Toward war', traits: ['warlike', 'reckless'], against: ['reformer', 'beloved'], events: ['border-clash', 'ultimatum'] },
+  peace: { name: 'Toward peace', traits: ['reformer', 'beloved', 'pious'], against: ['warlike', 'paranoid'], events: ['border-talks', 'aid', 'concession', 'refugees-welcome'] },
+  reform: { name: 'Toward reform', traits: ['reformer'], against: ['paranoid', 'corrupt'], events: ['charter', 'concession'] },
+  order: { name: 'Toward an iron hand', traits: ['paranoid', 'warlike'], against: ['reformer', 'beloved'], events: ['crackdown', 'purge', 'plot-foiled'] },
+};
+
+// target: what must be chosen. `kind` is help, harm or either. `days` is how long the world takes to answer.
+export const POWERS = {
+  whisper: { name: 'Whisper to a leader', icon: 'whisper', domain: 'crowns', base: 8, level: 1, target: 'nation', kind: 'either', days: 1, options: Object.entries(LEANS).map(([id, { name }]) => [id, name]),
+    about: 'Puts a thought in a leader’s head. For three months their choices lean the way you want.', risk: 'They hear voices, and grow paranoid.' },
+  stir: { name: 'Stir the crowd', icon: 'revolt', domain: 'crowns', base: 10, level: 1, target: 'nation', kind: 'harm', days: 1,
+    about: 'Anger finds its way into the streets. Order and approval fall, and worse may follow.', risk: 'The crowd rallies around the leader instead.' },
+  soothe: { name: 'Soothe the crowd', icon: 'calm', domain: 'crowns', base: 10, level: 1, target: 'nation', kind: 'help', days: 1,
+    about: 'Tempers cool. Order and happiness rise, and unrest fades.', risk: 'The quiet is taken for weakness.' },
+  bless: { name: 'Bless the harvest', icon: 'thriving', domain: 'earth', base: 15, level: 1, target: 'nation', kind: 'help', days: 3,
+    about: 'Full barns and good prices. Prosperity and happiness rise, and a boom may follow.', risk: 'A glut ruins the farmers.' },
+  blight: { name: 'Blight the harvest', icon: 'drought', domain: 'earth', base: 15, level: 1, target: 'nation', kind: 'harm', days: 3,
+    about: 'Crops fail. Prosperity falls and hunger spreads, with everything that brings.', risk: 'Neighbours rush to help, and the country is loved for it.' },
+  distrust: { name: 'Sow distrust', icon: 'clash', domain: 'heart', base: 12, level: 1, target: 'pair', kind: 'harm', days: 2,
+    about: 'Turns two neighbours against each other. They become rivals, and may come to blows.', risk: 'The plot is found out, and they grow closer.' },
+  mend: { name: 'Mend ties', icon: 'pact', domain: 'heart', base: 12, level: 1, target: 'pair', kind: 'help', days: 2,
+    about: 'Ends a feud between two countries, or turns strangers into allies.', risk: 'An insult at the table makes it worse.' },
+  sway: { name: 'Sway an election', icon: 'vote', domain: 'crowns', base: 25, level: 2, target: 'election', kind: 'either', days: 0, options: [['incumbent', 'For the leader'], ['challenger', 'For the challenger']],
+    about: 'Moves votes until polling day. A big push in a lopsided race looks like fraud.', risk: 'A disputed result and protests.' },
+  sicken: { name: 'Strike a leader ill', icon: 'sickness', domain: 'life', base: 30, level: 3, target: 'nation', kind: 'harm', days: 2,
+    about: 'The leader falls ill. They may recover, or they may not. Plots thrive in the meantime.', risk: 'Sympathy makes them more popular than ever.' },
+  heal: { name: 'Heal a leader', icon: 'heart', domain: 'life', base: 30, level: 3, target: 'nation', kind: 'help', days: 1,
+    about: 'A leader who is ill gets out of bed.', risk: 'The cure changes them.' },
+  ward: { name: 'Ward a nation', icon: 'ward', domain: 'faith', base: 30, level: 3, target: 'nation', kind: 'help', days: 0,
+    about: 'For two months, hostile powers from other gods are far more likely to fail here.', risk: '' },
+  tide: { name: 'Turn the tide of war', icon: 'war', domain: 'war', base: 40, level: 5, target: 'war', kind: 'either', days: 0, options: [['attackers', 'For the attackers'], ['defenders', 'For the defenders']],
+    about: 'Leans on one side of a war for as long as it lasts, a little less each day.', risk: 'The doomed side finds a hero.' },
+};
+export const BOOSTS = [{ price: 1, odds: 0, push: 1 }, { price: 1.5, odds: .1, push: 1.4 }, { price: 2, odds: .16, push: 1.7 }];
+export const WARD_DAYS = 60;
+const SWAY_POINTS = 18;
+const TIDE_STRENGTH = .12;
+
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+export const relationBetween = (world, a, b) => world.relations[[a, b].sort().join('|')];
+export const warded = (nation, now) => (nation.ward?.until ?? 0) > now;
+export const devotionTo = (world, id, god) => world.watcher?.devotion?.[id]?.[god] ?? 0;
+
+function sizeOf(nation) {
+  const people = (nation.population ?? 0) / 1e6;
+  return people < 5 ? [.7, 'Small country'] : people < 50 ? [1, 'Mid-sized country'] : people < 300 ? [1.6, 'Large country'] : [2.2, 'Giant country'];
+}
+function resistanceOf(nation) {
+  const { stability } = nation.life;
+  return stability < 35 ? [.8, 'Already shaken'] : stability < 68 ? [1, 'Steady'] : [1.4, 'Very stable'];
+}
+const LEAP = { likely: .8, plausible: 1, wild: 1.6 };
+const byChance = chance => chance >= .45 ? [LEAP.likely, 'It may happen anyway'] : chance >= .2 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'Against all odds'];
+
+// Weaker each time the same god does the same thing to the same country within three months.
+export function fatigue(world, actor, power, target, now) {
+  return (actor.recent ?? []).filter(item => item.power === power && item.target === target && now - item.at < 90 * GAME_DAY).length;
+}
+
+// Rules out what makes no sense, in words a player can act on.
+function reject(world, request, power, now) {
+  const nation = world.nations[request.target];
+  if (power.target === 'war') {
+    const war = world.wars.find(item => item.id === request.war && item.status !== 'ended');
+    return !war ? 'That war is over.' : !power.options.some(([id]) => id === request.option) ? 'Choose a side.' : null;
+  }
+  if (!nation) return 'Choose a country.';
+  if (!isRunnable(nation) || !nation.life) return 'Nobody lives there.';
+  if (power.options && !power.options.some(([id]) => id === request.option)) return 'Choose which way to lean.';
+  if (request.power === 'heal' && !markOf(nation, 'ill', now)) return `${nation.leader} is not ill.`;
+  if (request.power === 'sicken' && markOf(nation, 'ill', now)) return `${nation.leader} is already ill.`;
+  if (nation.occupiedBy && ['whisper', 'sicken', 'sway'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
+  if (power.target === 'election' && !(nation.democratic && nation.nextElectionAt)) return `${nation.name} holds no elections.`;
+  if (power.target === 'pair') {
+    const other = world.nations[request.other];
+    if (!other || other === nation || !other.life) return 'Choose a second country.';
+    const relation = relationBetween(world, nation.id, other.id);
+    if (world.wars.some(war => war.status !== 'ended' && [nation.id, other.id].every(id => war.attackers.includes(id) || war.defenders.includes(id)))) return 'They are already at war.';
+    if (request.power === 'distrust' && relation?.status === 'rival') return 'They already hate each other.';
+    if (request.power === 'mend' && relation?.status === 'allied') return 'They are already allies.';
+  }
+  return null;
+}
+
+function leapOf(world, request, nation, now) {
+  const { stability, prosperity } = nation?.life ?? {};
+  switch (request.power) {
+    case 'whisper': {
+      const lean = LEANS[request.option];
+      return lean.traits.some(id => hasTrait(nation, id)) ? [LEAP.likely, 'It suits them'] : lean.against.some(id => hasTrait(nation, id)) ? [LEAP.wild, 'Against their nature'] : [LEAP.plausible, 'They could be persuaded'];
+    }
+    case 'stir': return stability < 42 ? [LEAP.likely, 'Tempers are already short'] : stability < 70 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'People are content'];
+    case 'soothe': return stability > 50 ? [LEAP.likely, 'Mostly calm already'] : stability > 24 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'On the edge of collapse'];
+    case 'bless': return prosperity > 58 ? [LEAP.likely, 'Times are already good'] : prosperity > 26 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'The land is ruined'];
+    case 'blight': return markOf(nation, 'drought', now) || prosperity < 35 ? [LEAP.likely, 'The fields are already failing'] : prosperity < 70 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'The barns are full'];
+    case 'distrust': return relationBetween(world, request.target, request.other)?.status === 'allied' ? [LEAP.wild, 'They are allies'] : [LEAP.plausible, 'They hardly know each other'];
+    case 'mend': return relationBetween(world, request.target, request.other)?.status === 'rival' ? [relationBetween(world, request.target, request.other).historical ? LEAP.wild : LEAP.plausible, 'They are enemies'] : [LEAP.plausible, 'They hardly know each other'];
+    case 'sicken': return hasTrait(nation, 'frail') ? [LEAP.likely, 'Never in good health'] : [LEAP.plausible, 'In good health'];
+    default: return [1, ''];
+  }
+}
+
+const standing = (nation, extra = 0) => {
+  const base = electionChance(nation);
+  return clamp((nation.candidate || extra > 0 ? base : 5) + clamp(swayOf(nation) + extra, -SWAY_MOST, SWAY_MOST), 3, 97) / 100;
+};
+const ratioOf = (world, war) => {
+  const sum = side => war[side].reduce((total, id) => total + (combatPower(world.nations[id]) || 1), 0);
+  return sum('attackers') / sum('defenders');
+};
+export const warChance = (world, war, extra = 0) => attackerOdds(war, ratioOf(world, war), extra);
+export const electionOdds = nation => standing(nation);
+
+// The full terms of an act: price with reasons, chance or change in chance, and what could go wrong.
+export function quote(world, actor, request, real = world.lastTick) {
+  const power = Object.hasOwn(POWERS, request.power ?? '') ? POWERS[request.power] : null;
+  if (!power) return { blocked: 'Choose a power.' };
+  const now = domesticTime(world, real);
+  const { level } = levelAt(actor.points);
+  const blocked = reject(world, request, power, now);
+  if (blocked) return { blocked };
+  const boost = BOOSTS[request.boost] ?? BOOSTS[0];
+  const war = power.target === 'war' ? world.wars.find(item => item.id === request.war) : null;
+  // A war is as hard to move as the bigger of its two leading countries.
+  const nation = war ? [war.attacker, war.defender].map(id => world.nations[id]).sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0] : world.nations[request.target];
+  const key = war?.id ?? nation.id;
+  const tired = fatigue(world, actor, request.power, key, now);
+  const weight = .6 ** tired;
+  const points = actor.domains?.[power.domain] ?? 0;
+  const factors = [];
+  const add = (value, label) => { if (value !== 1) factors.push({ label, value: Math.round(value * 100) / 100 }); return value; };
+  let times = add(...sizeOf(nation));
+  if (power.kind !== 'help' && !war) times *= add(...resistanceOf(nation));
+  let chance = null;
+  let shift = null;
+  if (war) {
+    const forAttack = request.option === 'attackers';
+    const push = TIDE_STRENGTH * boost.push * weight * (1 + points * DOMAIN_ODDS);
+    const before = warChance(world, war);
+    const after = warChance(world, war, forAttack ? push : -push);
+    shift = { before: forAttack ? before : 1 - before, after: forAttack ? after : 1 - after, strength: push,
+      of: `${world.nations[forAttack ? war.attacker : war.defender].name} coming out ahead`, contested: contested(war.fates) };
+    times *= add(...byChance(shift.before));
+  } else if (power.target === 'election') {
+    const forLeader = request.option === 'incumbent';
+    const push = SWAY_POINTS * boost.push * weight * (1 + points * DOMAIN_ODDS);
+    const before = standing(nation);
+    const after = standing(nation, forLeader ? push : -push);
+    shift = { before: forLeader ? before : 1 - before, after: forLeader ? after : 1 - after, strength: push,
+      of: `${forLeader ? nation.leader : challengerOf(nation, world)} winning`, contested: contested(nation.sways), days: Math.max(0, Math.round((nation.nextElectionAt - now) / GAME_DAY)) };
+    times *= add(...byChance(shift.before));
+  } else {
+    const leap = leapOf(world, request, nation, now);
+    times *= add(...leap);
+    chance = .78 + points * DOMAIN_ODDS + boost.odds - (leap[0] > 1 ? .2 : leap[0] < 1 ? -.08 : 0) - (power.kind === 'harm' && nation.life.stability >= 68 ? .1 : 0) +
+      (power.kind === 'help' ? devotionTo(world, nation.id, actor.id) * .0015 : 0);
+    if (power.kind !== 'help' && warded(nation, now) && nation.ward.by !== actor.id) chance -= .45;
+    if (request.power === 'ward') chance = 1;
+    else chance = clamp(chance * (.4 + .6 * weight), .1, .95);
+  }
+  times = clamp(times, .4, 5);
+  if ((actor.favourites ?? []).some(item => item.nation === (war ? world.nations[war[request.option === 'attackers' ? 'attacker' : 'defender']].id : nation.id))) times *= add(.8, 'Your favourite');
+  if (points) times *= add(1 - points * DOMAIN_COST, 'Your domain');
+  if (boost.price > 1) times *= add(boost.price, 'Extra force');
+  const cost = Math.max(1, Math.round(power.base * times));
+  return {
+    power: request.power, target: nation.id, cost, base: power.base, factors, chance, shift, days: power.days, tired,
+    backfire: request.power === 'ward' ? 0 : (power.kind === 'help' ? .3 : .4) * (points >= MASTERY ? .5 : 1),
+    blocked: level < power.level ? `Opens at level ${power.level}.` : cost > (actor.influence ?? 0) + 1e-9 ? `You need ${cost} Influence.` : null,
+    locked: level < power.level,
+  };
+}

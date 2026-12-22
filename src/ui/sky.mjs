@@ -1,6 +1,6 @@
 // The night over the map: city lights, the edge of daylight, and ripples where something has just happened.
 // One canvas above the map. It draws only when something changes, and stops when the page is hidden.
-import { app, byId, gameDate } from './store.mjs';
+import { app, byId, gameDate, worldNow } from './store.mjs';
 import { color, time } from './tokens.mjs';
 
 const GLOW = { thriving: 1, calm: .72, uneasy: .5, revolt: .55, plague: .4, war: .28, occupied: .3, collapsed: .1 };
@@ -43,7 +43,7 @@ export function placeLights() {
 }
 
 function drawDaylight(paint, width, height) {
-  const date = gameDate(Date.now() + app.clockOffset);
+  const date = gameDate(worldNow());
   if (!date || lowEffects()) return;
   const { x, y, k } = app.transform;
   const [left] = app.projection([-179.9, 0]);
@@ -117,6 +117,21 @@ function drawPulses(paint) {
     const [px, py] = [pulse.at[0] * k + x, pulse.at[1] * k + y];
     paint.strokeStyle = pulse.tint;
     paint.lineWidth = 1.5;
+    if (pulse.beam) {
+      const width = 5 + 42 * Math.sin(Math.min(1, age * 1.4) * Math.PI) ** 2;
+      const light = paint.createLinearGradient(0, 0, 0, py);
+      light.addColorStop(0, `${pulse.tint}00`);
+      light.addColorStop(1, pulse.tint);
+      paint.globalAlpha = .55 * Math.sin(Math.min(1, age * 1.4) * Math.PI);
+      paint.fillStyle = light;
+      paint.beginPath();
+      paint.moveTo(px - width * .25, 0);
+      paint.lineTo(px + width * .25, 0);
+      paint.lineTo(px + width, py);
+      paint.lineTo(px - width, py);
+      paint.fill();
+      paint.drawImage(sprite(pulse.tint), px - width * 2, py - width, width * 4, width * 2);
+    }
     if (pulse.from) {
       // Something crossed a border: a light travels from one country to the other.
       const [fx, fy] = [pulse.from[0] * k + x, pulse.from[1] * k + y];
@@ -176,6 +191,16 @@ export function pulseNews(ticker, tintFor) {
     drawSky();
   }
   return fresh;
+}
+
+// A power falls on a country: a column of light, and a ring that spreads from where it lands.
+export function castAt(ids) {
+  const now = performance.now();
+  ids.forEach((id, index) => {
+    const at = centre(id);
+    if (at) pulses.push({ at, from: null, tint: color.moon, strong: true, beam: !lowEffects(), start: now + index * 220, length: lowEffects() ? 900 : 2600 });
+  });
+  drawSky();
 }
 
 export function pulseAt(id, tint = color.moon) {

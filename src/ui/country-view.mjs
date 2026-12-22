@@ -6,6 +6,7 @@ import { conditionTint, icon, tintFor } from './icons.mjs';
 import { app, html, request, shortDate, gameDate, units, warsFor, coalitionName } from './store.mjs';
 import { eventRow, nationChip } from './world-view.mjs';
 import { countryRecords } from './desk-domestic.mjs';
+import { favouriteRow, powerList, watcher } from './powers-view.mjs';
 
 const FRESH = 45_000;
 
@@ -59,7 +60,23 @@ const MARKS = {
 };
 const MARK_TINT = { sickness: 'plague', unrest: 'revolt', clash: 'war', hunger: 'revolt', boom: 'thriving', resource: 'thriving', faith: 'faith' };
 
-export function renderCountry(own) {
+// What this country is to a god, and what a god can do to it.
+function divine(nation, facts) {
+  const own = watcher();
+  if (!own || !nation.life) return '';
+  const favourite = own.favourites.find(item => item.nation === nation.id);
+  const { election, devotion = 0 } = facts ?? {};
+  const war = warsFor(nation.id)[0];
+  return `<section class="divine">
+    ${favourite ? `<ul class="rows">${favouriteRow(favourite)}</ul>` : `<button type="button" class="button" data-cmd="favour" data-id="${html(nation.id)}">${icon('heart')}Make it your favourite</button>`}
+    ${devotion ? `<p class="quiet-text">Devotion to you: ${devotion}%${facts.patron === 'you' ? '. You are its patron.' : ''}</p>` : ''}
+    ${facts?.warded ? `<p class="quiet-text">Under your ward.</p>` : ''}
+    ${election ? `<p>${icon('vote')} <span>Votes in ${election.days} days. ${html(nation.leader)} has a ${election.leader}% chance of staying${election.contested ? ', and more than one god is pushing' : ''}.</span></p>` : ''}
+    <details data-panel-key="country:powers"><summary>Act here</summary>${powerList(own, { target: nation.id }, (id, power) => power.target !== 'war' && (power.target !== 'election' || election))}
+      ${war ? `<ul class="powers"><li><button type="button" class="power" data-cmd="power" data-id="tide" data-war="${html(war.id)}"${own.level < 5 ? ' disabled' : ''}>${icon('war')}<span><strong>Turn the tide of war</strong><span>${own.level < 5 ? 'Opens at level 5' : 'Lean on one side of it.'}</span></span></button></li></ul>` : ''}</details></section>`;
+}
+
+export function renderCountry() {
   const nation = app.nations.get(app.selected);
   const feature = app.features.get(app.selected)?.properties;
   if (!nation) {
@@ -85,6 +102,7 @@ export function renderCountry(own) {
       <p class="quiet-text">${html(nation.government)}${nation.party ? `, ${html(nation.party)}` : ''}</p></div></section>` : ''}
     ${wars.map(war => `<section class="at-war"><p>${icon('war')}<span>${html(coalitionName(war, 'attackers'))} against ${html(coalitionName(war, 'defenders'))}</span></p>
       <button type="button" class="button" data-cmd="watch-battle" data-id="${html(war.id)}">Watch the front</button></section>`).join('')}
+    ${divine(nation, details?.divine)}
     ${details ? `<section><h3 class="visually-hidden">Over the last six months</h3><dl class="trends">${TRENDS.map(item => trend(item, details.trends[item.key])).join('')}</dl></section>
       ${details.marks.length ? `<section><h3>Still felt</h3><ul class="marks">${details.marks.map(mark => `<li style="--tint:${conditionTint(MARK_TINT[mark.tag])}"><strong>${MARKS[mark.tag] ?? html(mark.tag)}</strong><span>${html(mark.message)}</span></li>`).join('')}</ul></section>` : ''}
       ${details.prospects.length ? `<section><h3>What may come next</h3><ul class="prospects">${details.prospects.map(item => `<li style="--tint:${tintFor(item.kind, item.id)}"><span>${html(item.label)}</span><i style="width:${Math.max(4, item.share)}%"></i><b>${item.share}%</b></li>`).join('')}</ul></section>` : ''}
@@ -94,6 +112,5 @@ export function renderCountry(own) {
     : held?.failed ? `<section><p class="quiet-text">The details could not be loaded. They will be tried again shortly.</p></section>`
       : nation.life ? '<section class="waiting" aria-label="Loading"><i></i><i></i><i></i></section>' : ''}
     <section><details data-panel-key="country:records"><summary>Historical record</summary>${countryRecords(nation)}</details></section>
-    ${own && own.id !== nation.id ? `<section><button type="button" class="text-button" data-cmd="tab" data-id="foreign">Open your diplomacy</button></section>`
-    : !nation.owner && nation.life && app.state.user && !own ? `<section><button type="button" class="text-button" data-cmd="claim" data-id="${html(nation.id)}">Govern this country yourself</button></section>` : ''}`;
+`;
 }
