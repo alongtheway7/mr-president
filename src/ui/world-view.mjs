@@ -89,7 +89,7 @@ export function renderWorld() {
   const covered = new Set(shown.map(story => story.title));
   const latest = (world.news ?? []).filter(item => !covered.has(item.message) && (!filter || filter.kinds.includes(item.kind))).slice(0, 6);
   return `${digest()}<section>${title}
-      ${shown.length ? `<ol class="stories">${shown.map(storyCard).join('')}</ol>` : '<p class="quiet-text">Nothing of the kind is under way. Enjoy it while it lasts.</p>'}
+      ${shown.length ? `<ol class="stories">${shown.map(storyCard).join('')}</ol>` : `<p class="quiet-text">${filter ? 'Nothing of the kind is under way. Enjoy it while it lasts.' : 'The world is holding its breath. The first stories will appear here.'}</p>`}
       ${stories.length > 5 ? `<button type="button" class="text-button" data-cmd="more-stories">${app.moreStories ? 'Show fewer' : `Show ${stories.length - 5} more`}</button>` : ''}</section>
     ${following()}
     <section><header><h2>Latest</h2><button type="button" class="text-button" data-cmd="tab" data-id="chronicle">Open the chronicle</button></header>
