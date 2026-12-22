@@ -18,11 +18,11 @@ const start = Date.UTC(2026, 11, 22, 12);
 const HOUR = 3_600_000;
 const user = { id: 'p1', name: 'One', email: 'one@example.test' };
 
-function room(db = new DatabaseSync(':memory:')) {
+function room(db = new DatabaseSync(':memory:'), env = {}) {
   const storage = { alarm: null,
     sql: { exec: (query, ...values) => { const rows = db.prepare(query).all(...values); return { toArray: () => rows }; } },
     transactionSync: change => change(), getAlarm: async () => storage.alarm, setAlarm: async at => { storage.alarm = at; } };
-  const object = new WorldRoom({ storage, setWebSocketAutoResponse() {}, getWebSockets: () => [], waitUntil() {} }, { DEVELOPMENT: '1' });
+  const object = new WorldRoom({ storage, setWebSocketAutoResponse() {}, getWebSockets: () => [], waitUntil() {} }, { DEVELOPMENT: '1', ...env });
   return { object, db, storage };
 }
 const call = async (object, action = null, role = 'private', present = true) => {
@@ -142,4 +142,39 @@ test('signed-in players reach their own room and visitors the shared one', async
   await act(admin, { type: 'announce', message: 'Hello.', steward: true });
   assert.ok(asked.some(([name, , body]) => name === 'shared-world-v1' && body?.action?.type === 'announce'));
   assert.equal(asked.at(-1)[0], 'watcher-v1:local:admin');
+});
+
+test('the visitors’ world is replaced once for each edition and never otherwise', async t => {
+  let clock = start;
+  t.mock.method(Date, 'now', () => clock);
+  const tick = object => object.fetch(new Request('https://room.internal/tick'));
+  const old = room();
+  const steward = { id: 'a', name: 'A', email: 'a@example.test', admin: true };
+  await old.object.fetch(new Request('https://room.internal/state', { method: 'POST', headers: { 'X-Room-Role': 'shared' }, body: JSON.stringify({ user: steward, action: { type: 'init', year: 1914, steward: true }, present: true, dev: true }) }));
+  const first = old.object.world.id;
+  await tick(old.object);
+  assert.equal(old.object.world.id, first, 'no edition is set, so nothing happens');
+
+  const next = room(old.db, { PUBLIC_EDITION: '2' });
+  assert.equal(next.object.world.id, first);
+  assert.equal((await tick(next.object)).status, 204);
+  const second = next.object.world.id;
+  assert.notEqual(second, first);
+  assert.equal(next.object.world.startYear, 2026);
+  assert.equal(next.object.world.watcher, undefined);
+  assert.ok(next.object.world.events.length > 10);
+  assert.deepEqual(next.object.world.players, {});
+  assert.equal(old.db.prepare('SELECT COUNT(*) AS count FROM chronicle WHERE at < ?').get(start - 11 * HOUR).count, 0);
+  clock += HOUR;
+  await tick(next.object);
+  const again = room(old.db, { PUBLIC_EDITION: '2' });
+  await tick(again.object);
+  assert.equal(again.object.world.id, second, 'the same edition never replaces it again');
+
+  // A player's own world is never touched by this.
+  const own = room(undefined, { PUBLIC_EDITION: '2' });
+  await call(own.object, { type: 'newWorld', year: 1960, name: 'Owl', rivals: 'off' });
+  const { id } = own.object.world;
+  await tick(own.object);
+  assert.equal(own.object.world.id, id);
 });

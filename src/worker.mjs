@@ -468,16 +468,31 @@ export class WorldRoom extends DurableObject {
     await this.schedule(real);
   }
 
-  // Begins a private world a little in the past, so that it is already busy when its god arrives.
-  begin({ year, name, sigil, rivals }, real) {
-    const held = this.meta.god ?? {};
-    const record = { ...held, name: cleanName(name ?? held.name ?? 'The Watcher'), sigil: SIGILS.includes(sigil) ? sigil : held.sigil };
-    const now = real;
-    const next = makeWorld(year, now - HEAD_START, new Date(real).getUTCFullYear());
+  // The visitors' world is numbered in the configuration. Raising the number replaces it, once, and erases the one before.
+  renewPublic(real) {
+    const edition = this.env.PUBLIC_EDITION;
+    if (this.private || !edition || this.meta.edition === edition) return false;
+    const next = this.makeBusy(new Date(real).getUTCFullYear(), real);
+    this.save(next, [], true, null, true);
+    this.remember('edition', edition);
+    this.announce();
+    return true;
+  }
+
+  // A world that begins a little in the past, so that much is already going on in it.
+  makeBusy(year, now) {
+    const next = makeWorld(year, now - HEAD_START, new Date(now).getUTCFullYear());
     next.speed = PRIVATE_SPEEDS.at(-1);
     next.clockChanges = [{ at: next.startedAt, elapsed: 0, speed: next.speed }];
     enableLivingWorld(next);
     advanceWorld(next, now);
+    return next;
+  }
+
+  begin({ year, name, sigil, rivals }, real) {
+    const held = this.meta.god ?? {};
+    const record = { ...held, name: cleanName(name ?? held.name ?? 'The Watcher'), sigil: SIGILS.includes(sigil) ? sigil : held.sigil };
+    const next = this.makeBusy(year, real);
     enterWorld(next, record, { temper: rivals });
     this.remember('clock', { offset: 0, pausedAt: null });
     this.save(next, [], true, null, true);
@@ -687,6 +702,7 @@ export class WorldRoom extends DurableObject {
     const now = Date.now();
     const path = new URL(request.url).pathname;
     if (path === '/tick') {
+      if (this.renewPublic(now)) return new Response(null, { status: 204 });
       if (this.world) {
         const next = structuredClone(this.world);
         const notices = [];

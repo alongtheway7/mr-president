@@ -10,6 +10,7 @@
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "GAME_ORIGIN": "https://mr-president.example.com",
+    "PUBLIC_EDITION": "1",
     "GOOGLE_CLIENT_ID": "<your-google-client-id>.apps.googleusercontent.com"
   },
   "observability": { "enabled": true },
