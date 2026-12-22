@@ -64,6 +64,8 @@ select option { background: var(--raise); }
 .tip-condition { display: inline-flex; align-items: center; gap: 5px; color: var(--tint); font-size: var(--t-tiny); font-weight: 600; white-space: nowrap; }
 .tip-condition .i { width: 15px; height: 15px; }
 .account { display: flex; align-items: center; gap: 16px; }
+/* Google's button sits in a frame that turns white unless it is told the page is light. */
+#google-login, .landing-login { color-scheme: light; }
 .account-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 
 /* The state of the world */
