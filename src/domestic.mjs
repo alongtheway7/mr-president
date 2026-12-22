@@ -3,6 +3,8 @@ import { INTELLIGENCE, spyPoints, spyRate } from './intelligence.mjs';
 import { expandMilitaryPool, hasPort, restoreMilitary } from './battle-units.mjs';
 import { boost, setBoost } from './boosts.mjs';
 import { DOCTRINE_RULES, doctrineFor, PROGRAM_RULES, programDays, programFor, programLevel, programName } from './programs.mjs';
+import { inventLeader, inventTraits, traitSum } from './leaders.mjs';
+import { chance } from './seeded.mjs';
 
 const DAY = 86_400_000;
 const SPEED = 12;
@@ -432,6 +434,11 @@ export function moodBaseline(n, world) {
     const effect = STATUTE_MOOD[id];
     if (effect) add(catalogItem(RULES.policies, id).name, effect.happiness, effect.approval);
   }
+  if (n.life) {
+    const conditions = Math.round((n.life.prosperity - 50) * 0.75);
+    add('Living conditions', conditions, Math.round(conditions * 0.8));
+    add('Leadership', traitSum(n, 'mood'), traitSum(n, 'standing'));
+  }
   if (n.cabinet && hasRole(n, 'chief')) add('Chief of Staff', 0, 3);
   add('Civic institutions', developmentLevel(n, 'institutions'));
   const war = world?.wars?.find(entry => entry.status !== 'ended' && (entry.attackers?.includes(n.id) || entry.defenders?.includes(n.id)));
@@ -563,10 +570,11 @@ function hash(text) {
 
 function opponent(n, revolution = false, keepParty = false) {
   const seed = hash(`${n.id}:${n.leader}:${n.nextElectionAt}`);
+  const living = n.life && !n.owner ? inventLeader(n, seed) : null;
   const alternate = n.parties.find(party => party !== n.party);
   const direction = seed % 2 === 0 ? 1 : -1;
   return {
-    name: `${firstNames[seed % firstNames.length]} ${surnames[Math.floor(seed / firstNames.length) % surnames.length]}`,
+    name: living ?? `${firstNames[seed % firstNames.length]} ${surnames[Math.floor(seed / firstNames.length) % surnames.length]}`,
     party: keepParty ? n.party : alternate ?? (revolution ? 'Provisional Coalition' : 'Civic Opposition'),
     beliefs: {
       ...n.beliefs,
@@ -588,6 +596,7 @@ function recordTermEnd(n, now, outcome) {
 function succeed(n, world, now, next, outcome = 'removed') {
   recordTermEnd(n, now, outcome);
   takeOffice(n, now, next.name, world);
+  if (n.life) n.life = { ...n.life, traits: inventTraits(`${n.id}:${next.name}:${Math.round(now)}`), since: now };
   n.party = next.party;
   n.beliefs = next.beliefs;
   if (!n.parties.includes(next.party)) n.parties.push(next.party);
@@ -605,7 +614,9 @@ function electionChance(n) {
 function resolveElection(n, world, now, emit) {
   if (!n.nextElectionAt || now < n.nextElectionAt) return;
   const next = opponent(n);
-  const won = n.candidate && Math.random() * 100 < electionChance(n);
+  // Seeded in the living world, so that the same world repeats exactly.
+  const roll = world.living ? chance(`${world.id}:election:${n.id}:${n.nextElectionAt}`) : Math.random();
+  const won = n.candidate && roll * 100 < electionChance(n);
   if (won) {
     recordTermEnd(n, now, 'reelected');
     n.terms += 1;
@@ -614,14 +625,15 @@ function resolveElection(n, world, now, emit) {
     if (isUS(n)) n.nextLegislativeAt = deadlineAfterYears(2, world, now);
     n.legislatureSupport = clamp((n.legislatureSupport + n.approval) / 2);
     n.chamberParty = n.legislatureSupport >= 50 ? n.party : next.party;
-    emit('election', `${n.leader} won another term in ${n.name}.`);
+    emit('election', `${n.leader} won another term in ${n.name}.`, { nations: [n.id], why: `Approval stood at ${Math.round(n.approval)}%.` });
     return;
   }
   const former = n.leader;
+  const why = !n.candidate ? `${former} did not stand again.` : `Approval had slipped to ${Math.round(n.approval)}%.`;
   succeed(n, world, now, next, 'defeated');
   n.chamberParty = next.party;
   n.legislatureSupport = 52;
-  emit('election', `${next.name} of the ${next.party} succeeded ${former} in ${n.name}.`);
+  emit('election', `${next.name} of the ${next.party} succeeded ${former} in ${n.name}.`, { nations: [n.id], why });
 }
 
 function resolveMidterm(n, world, now, emit) {
@@ -647,7 +659,7 @@ function advanceCrisis(n, world, now, days, emit) {
     const next = opponent(n, true);
     succeed(n, world, now, next);
     sentiment(n, 12, 10);
-    emit('revolution', `After prolonged unrest, ${next.name} took office in ${n.name} with the ${next.party}.`);
+    emit('revolution', `After prolonged unrest, ${next.name} took office in ${n.name} with the ${next.party}.`, { nations: [n.id], why: `Life in ${n.name} had been miserable for weeks.` });
     return true;
   }
 
@@ -756,7 +768,7 @@ function finishReform(n, world, now, emit) {
     outcome = category === 'faith' ? 'completed its existing faith reform'
       : `changed its civic priority for ${(CIVIC_PRIORITIES[category] ?? category).toLowerCase()}`;
   }
-  emit('reform', `${n.name} ${outcome}.`);
+  emit('reform', `${n.name} ${outcome}.`, { nations: [n.id], ...(n.life ? { why: `${n.leader} pushed the change through.` } : {}) });
 }
 
 function enactLaw(n, policy, now, emit) {
@@ -802,7 +814,10 @@ function openBill(n, policy, emit) {
   emit('law', `${n.legislature} in ${n.name} opened debate on the ${policy.name}.`);
 }
 
-function advanceBill(n, now, days, emit) {
+// Repeatable in the living world.
+const draw = (n, world, kind) => (world.living ? chance(`${world.id}:${kind}:${n.id}:${n.nextBillAt}`) : Math.random()) * 100;
+
+function advanceBill(n, world, now, days, emit) {
   if (!n.bill) {
     if (!n.democratic || now < n.nextBillAt) return;
     const options = RULES.policies.filter(policy => policy.id !== n.lastLaw?.id);
@@ -814,7 +829,7 @@ function advanceBill(n, now, days, emit) {
   const policy = catalogItem(RULES.policies, n.bill.id);
   if (n.bill.stage === 'judicial') {
     // A higher court score represents stronger backing for the government's position.
-    if (Math.random() * 100 >= n.courtSupport) {
+    if (draw(n, world, 'court') >= n.courtSupport) {
       overturnLaw(n);
       emit('law', `${n.court} struck down the ${policy.name} in ${n.name}.`);
     } else emit('law', `${n.court} upheld the ${policy.name} in ${n.name}.`);
@@ -835,7 +850,7 @@ function advanceBill(n, now, days, emit) {
     return;
   }
   const support = n.legislatureSupport + (policy.popular ? 8 : -7) + (n.party === n.chamberParty ? 5 : 0);
-  if (Math.random() * 100 >= clamp(support, 10, 95)) {
+  if (draw(n, world, 'bill') >= clamp(support, 10, 95)) {
     n.bill = null;
     n.nextBillAt = now + 3 * REAL_GAME_DAY;
     emit('law', `${n.legislature} in ${n.name} defeated the ${policy.name}.`);
@@ -861,6 +876,38 @@ function aiProject(n, now) {
   n.nextAiProjectAt = now + (17 + seed % 15) * REAL_GAME_DAY;
 }
 
+// Forces a change of leader outside an election. Returns the new leader's name.
+export function replaceLeader(n, world, now, { revolution = false, keepParty = false } = {}) {
+  const next = opponent(n, revolution, keepParty);
+  succeed(n, world, now, next, 'removed');
+  return next.name;
+}
+
+export const isRunnable = n => n.population !== 0;
+
+// A country no player holds still has elections, laws, reforms and falls from power.
+function governAlone(n, world, now, days, emit) {
+  if (n.occupiedBy) {
+    // Occupiers hold no elections.
+    if (n.nextElectionAt && n.nextElectionAt <= now) n.nextElectionAt = now + 30 * REAL_GAME_DAY;
+    return;
+  }
+  const { leader } = n;
+  if (advanceCrisis(n, world, now, days, emit) || n.leader !== leader) return;
+  resolveElection(n, world, now, emit);
+  resolveMidterm(n, world, now, emit);
+  if (n.pendingReform) {
+    n.pendingReform.remainingDays = Math.max(0, n.pendingReform.remainingDays - days);
+    if (!n.pendingReform.remainingDays) finishReform(n, world, now, emit);
+  }
+  // Ordinary lawmaking is quiet and slower than under a player: only the result is worth a word.
+  const hadBill = Boolean(n.bill);
+  const law = n.lastLaw;
+  advanceBill(n, world, now, days, noNews);
+  if (n.lastLaw !== law) emit('law', `${n.name} enacted the ${n.lastLaw.name}.`);
+  if (hadBill && !n.bill) n.nextBillAt = now + (150 + hash(`${n.id}:${Math.round(now)}`) % 210) * REAL_GAME_DAY;
+}
+
 export function advanceDomestic(n, world, from, to, active, emit = noNews) {
   if (!(to > from)) return;
   passiveProgress(n, world, from, to, emit);
@@ -869,6 +916,7 @@ export function advanceDomestic(n, world, from, to, active, emit = noNews) {
   if (!n.owner) {
     driftMood(n, world, days);
     aiProject(n, to);
+    if (world.living && n.life) governAlone(n, world, to, days, emit);
     return;
   }
   n.spyPoints = Math.min(INTELLIGENCE.cap, spyPoints(n) + days * spyRate(n));
@@ -881,7 +929,7 @@ export function advanceDomestic(n, world, from, to, active, emit = noNews) {
     n.pendingReform.endsAt = to + n.pendingReform.remainingDays * REAL_GAME_DAY;
     if (!n.pendingReform.remainingDays) finishReform(n, world, to, emit);
   }
-  advanceBill(n, to, days, emit);
+  advanceBill(n, world, to, days, emit);
   n.influenceRate = influenceRate(n, to, world);
 }
 

@@ -5,7 +5,8 @@ export const WIRE_FILTERS = [
   { id: 'battles', label: 'Battles', kinds: ['battle', 'victory'] },
   { id: 'conflict', label: 'War & diplomacy', kinds: ['war', 'battle', 'victory', 'diplomacy'] },
   { id: 'politics', label: 'Politics', kinds: ['government', 'politics', 'reform', 'law', 'election', 'impeachment', 'revolution'] },
-  { id: 'development', label: 'Development', kinds: ['research', 'construction'] },
+  { id: 'development', label: 'Economy & culture', kinds: ['research', 'construction', 'economy', 'culture', 'faith'] },
+  { id: 'disasters', label: 'Disasters', kinds: ['disaster', 'health'] },
   { id: 'announcements', label: 'Announcements', kinds: ['world', 'announcement'] },
 ];
 
@@ -21,7 +22,7 @@ export const WIRE_ICONS = {
   construction: 'M2 14V7l4 3V7l4 3V4h4v10z',
   world: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 2c1 0 2 2 2 5s-1 5-2 5-2-2-2-5 1-5 2-5ZM3 7h10v2H3z',
 };
-const ICON_FOR = { politics: 'government', impeachment: 'government', revolution: 'government', reform: 'law', announcement: 'world' };
+const ICON_FOR = { politics: 'government', impeachment: 'government', revolution: 'government', reform: 'law', announcement: 'world', economy: 'construction', culture: 'victory', faith: 'world', disaster: 'battle', health: 'battle', strange: 'world' };
 export const wireIcon = kind => WIRE_ICONS[kind] ?? WIRE_ICONS[ICON_FOR[kind]] ?? WIRE_ICONS.world;
 
 const JOINED = /^(.+) joined the war on (.+)’s side\.$/;
@@ -42,7 +43,7 @@ export function wireGroups(entries, dayOf, own = []) {
       earlier.names.unshift(joined[1]);
       earlier.message = `${list(earlier.names)} joined the war on ${earlier.side}’s side.`;
     } else {
-      group.items.push({ kind: entry.kind, message: entry.message, ...(joined ? { side: joined[2], names: [joined[1]] } : {}) });
+      group.items.push({ kind: entry.kind, message: entry.message, ...(entry.why ? { why: entry.why } : {}), ...(entry.level && entry.level !== 'story' ? { level: entry.level } : {}), ...(joined ? { side: joined[2], names: [joined[1]] } : {}) });
     }
   }
   for (const group of days) {

@@ -29,11 +29,12 @@ import agenda from './features/agenda.mjs';
 import notifications from './features/notifications.mjs';
 import returnReport from './features/return-report.mjs';
 import crises from './features/crises.mjs';
+import living from './features/living.mjs';
 import treaties from './features/treaties.mjs';
 
 // Order matters in advance: the war advisor sees this interval's spy points and treaties; notifications sees finished
 // queues; the return report comes last so that it sees everything else.
-export const FEATURES = [protection, reputation, queues, dilemmas, council, crises, treaties, espionage, warAdvisor, deskAdvisors, legacy, seasons, agenda, notifications, returnReport];
+export const FEATURES = [living, protection, reputation, queues, dilemmas, council, crises, treaties, espionage, warAdvisor, deskAdvisors, legacy, seasons, agenda, notifications, returnReport];
 
 // Built on first use, because feature modules and the core rules import each other.
 let handlers = null;

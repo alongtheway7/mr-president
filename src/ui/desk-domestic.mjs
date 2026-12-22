@@ -4,6 +4,7 @@ import { advisor, CIVIC_PRIORITIES, civicModifiers, constitutionOf, DEVELOPMENT_
 import { BRANCHES, DOCTRINE_RULES, doctrineFor, NATIONAL_DOCTRINES, programLevel, programName, PROGRAMS } from '../programs.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
 import { GAME_SPEEDS } from '../clock.mjs';
+import { TRAITS } from '../leaders.mjs';
 import { UNIT_NAMES } from '../battle-units.mjs';
 import { countryOverview } from '../features/agenda.mjs';
 import {
@@ -160,6 +161,9 @@ export function renderBrief(country, feature, own) {
   const standing = featureState('reputation')?.watched.find(entry => entry.id === country.id);
   const rows = [
     [country.leaderTitle ?? 'Leader', incumbent || country.leader],
+    ['Leader’s character', country.life?.traits.map(id => TRAITS[id]?.name).filter(Boolean).join(', ')],
+    ['Living conditions', country.life && (country.life.prosperity >= 70 ? 'Thriving' : country.life.prosperity >= 45 ? 'Steady' : country.life.prosperity >= 25 ? 'Hard' : 'Desperate')],
+    ['Order', country.life && (country.life.stability >= 65 ? 'Firm' : country.life.stability >= 40 ? 'Holding' : country.life.stability >= 25 ? 'Shaky' : 'Close to collapse')],
     ['Starting officeholder', country.startingOffice ? null : country.historicalLeader],
     ['Government', country.government], ['Legislature', country.legislature], ['Court', country.court], ['Economy', country.economy],
     ['Party', country.party],

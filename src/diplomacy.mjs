@@ -3,13 +3,16 @@ import { addAggression, AI_WAR, alliancePenalty, answerToCoalition, COALITION, c
   planAiWar, reclaiming, REPUTATION, settlementAggression } from './features/reputation.mjs';
 import { treatyBlocker } from './features/treaties.mjs';
 import { clearBoost, setBoost } from './boosts.mjs';
-import { DEFAULT_SPEED, gameElapsed, gameTimeAt } from './clock.mjs';
+import { DEFAULT_SPEED, domesticTime, gameElapsed, gameTimeAt } from './clock.mjs';
 import { BATTLE_SCALES, combatPower, computeCombinedArms, mobilizeBattle, readiness, applyUnitLosses, capDeployedUnits, recordMilitaryLosses } from './battle-units.mjs';
 import { economyBasis, formatDollars, strategicTraits } from './domestic.mjs';
 import { INTELLIGENCE, spyPoints } from './intelligence.mjs';
 import { battlePlace, frontOrder, sectorCountOf, sectorName } from './battle-places.mjs';
 import { sectorThresholdsFor, sectorUnit } from './sectors.mjs';
 import { nearby } from './geography.mjs';
+import { markOf } from './events.mjs';
+import { hasTrait, regionOf, REGIONS } from './leaders.mjs';
+import { chance, pick, stream } from './seeded.mjs';
 
 const hour = 60 * 60 * 1000;
 const oneDay = 24 * 60 * 60 * 1000;
@@ -960,7 +963,8 @@ function reviewAllyCalls(world, war, now, emit) {
     }
     if (spend > 0) sender.influence -= spend;
     call.spent = spend;
-    if (Math.random() * 100 < aidChance(world, pact, ally, call.side === 'defenders' || call.homeDefense, spend, now)) {
+    const roll = world.living ? chance(`${world.id}:aid:${war.attacker}:${war.defender}:${war.declaredAt}:${ally.id}:${now}`) : Math.random();
+    if (roll * 100 < aidChance(world, pact, ally, call.side === 'defenders' || call.homeDefense, spend, now)) {
       intervene(world, ally, war, call.side, now, emit);
     } else {
       Object.assign(call, { status: 'declined', reason: 'The government declined to join', retryAt: gameElapsed(world, now) + allyRetryDays * oneDay });
@@ -1050,6 +1054,17 @@ function sectorChanges(before, after) {
 }
 
 function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
+  if (world.living && ['attackers', 'defenders'].includes(result)) {
+    // A small country can beat a giant but cannot hold it. It takes a border region instead.
+    const [winner, loser] = (result === 'attackers' ? [war.attacker, war.defender] : [war.defender, war.attacker]).map(id => world.nations[id]);
+    if (!reclaiming(winner, loser) && !loser.owner && !winner.owner && (result === 'attackers' || war.defenseProgress >= 1) &&
+        (loser.population || 0) > (winner.population || 0) * 2.5) {
+      war.settlement = { side: result, count: 1 };
+      result = 'peace';
+    }
+    const days = Math.max(1, Math.round(war.battleDays));
+    emit = because(emit, `It was decided after ${days} ${days === 1 ? 'day' : 'days'} of fighting.`);
+  }
   const previous = sectorControllers(world, war);
   const dictated = endReason === 'war-aim';
   const battleResult = endReason === 'ceasefire' ? 'ceasefire' : dictated ? 'attackers' : result === 'peace' ? 'draw' : result;
@@ -1840,7 +1855,89 @@ function attackPlayer(world, now, emit, queueMail) {
   return true;
 }
 
+const LIVING_WARS = { most: 6, occupiedShare: 0.08 };
+
+// In the living world each region goes its own way on the game clock, so a faster world has more diplomacy.
+function advanceRegions(world, to, emit) {
+  const { living } = world;
+  const today = Math.floor(gameElapsed(world, to) / oneDay);
+  living.diplomacyDay ??= today - 1;
+  for (let day = Math.max(living.diplomacyDay + 1, today - 60); day <= today; day += 1) {
+    tireOfWar(world, day, to, emit);
+    REGIONS.forEach((region, index) => {
+      if ((day + index * 3) % 8 === 0) reviewRegion(world, region, `${world.id}:${region}:${day}`, to, emit);
+    });
+  }
+  living.diplomacyDay = today;
+}
+
+// Two AI governments whose war is going nowhere stop fighting.
+function tireOfWar(world, day, to, emit) {
+  for (const war of world.wars) {
+    if (war.status !== 'active' || war.battleDays < 25 || [...war.attackers, ...war.defenders].some(id => world.nations[id].owner)) continue;
+    if (Math.abs(war.progress - war.defenseProgress) < .18 && chance(`${world.id}:${war.attacker}:${war.defender}:${war.declaredAt}:${day}`) < .07) finishWar(world, war, 'peace', to, emit);
+  }
+}
+
+// Adds a reason to whatever an action reports.
+const because = (emit, why, event) => (kind, message, details) => emit(kind, message, { why, ...(event ? { causes: [event] } : {}), ...details });
+
+function reviewRegion(world, region, key, to, emit) {
+  const next = stream(key);
+  const roll = next();
+  if (roll >= .3) return;
+  const fighting = new Set(world.wars.filter(war => war.status !== 'ended').flatMap(war => [...war.attackers, ...war.defenders]));
+  const free = Object.values(world.nations).filter(nation => !nation.owner && nation.life && !nation.occupiedBy && !fighting.has(nation.id));
+  const locals = free.filter(nation => regionOf(nation) === region).map(nation => [next(), nation]).sort((a, b) => a[0] - b[0]).map(([, nation]) => nation);
+  const mine = new Set(locals.map(nation => nation.id));
+  const ready = new Set(free.map(nation => nation.id));
+  const pacts = status => Object.values(world.relations).filter(entry => entry.status === status && !entry.historical &&
+    entry.countries.some(id => mine.has(id)) && entry.countries.every(id => ready.has(id)));
+  if (roll < .11) {
+    const wars = world.wars.filter(war => war.status !== 'ended').length;
+    const held = Object.values(world.nations).filter(nation => nation.occupiedBy).length;
+    if (wars >= LIVING_WARS.most || held > Object.keys(world.nations).length * LIVING_WARS.occupiedShare) return;
+    const now = domesticTime(world, to);
+    let best = null;
+    for (const entry of pacts('rival')) {
+      for (const [first, second] of [entry.countries, [...entry.countries].reverse()].map(pair => pair.map(id => world.nations[id]))) {
+        const ratio = (combatPower(first) || 1) / (combatPower(second) || 1);
+        const appetite = next() + (hasTrait(first, 'warlike') ? .7 : 0) + (hasTrait(first, 'reckless') ? .4 : 0) + (markOf(first, 'clash', now) ? .5 : 0) +
+          clamp(Math.log2(ratio) * .3, -.8, .4) - (Math.log2((second.population || 1) / (first.population || 1)) > 2 ? .6 : 0);
+        if (appetite > (best?.appetite ?? .75) && !declarationBlocker(world, first, second, to)) best = { appetite, first, second };
+      }
+    }
+    if (best) {
+      const clash = markOf(best.first, 'clash', now);
+      declare(world, best.first, best.second, to, because(emit, clash?.message ||
+        (hasTrait(best.first, 'warlike') ? `${best.first.leader} has wanted this war for a long time.` : `The two countries have been rivals for years.`), clash?.event));
+    }
+    return;
+  }
+  if (roll < .24) {
+    const hostile = roll < .17;
+    for (const nation of locals) {
+      const other = free.find(entry => entry.id !== nation.id && nearby(nation, entry) && !relation(world, nation.id, entry.id));
+      if (!other) continue;
+      if (hostile) pact(world, nation, other, 'rival', to, because(emit, hasTrait(nation, 'paranoid') ? `${nation.leader} sees enemies everywhere.` : `An old quarrel over the border between them has flared up.`));
+      else if (!allianceLimitBlocker(world, nation, other) && aiAlliancePreview(world, nation, other, to).currentAccepted) pact(world, nation, other, 'proposeAlliance', to, because(emit, nation.democratic === other.democratic ? 'Their governments see the world the same way.' : 'Both fear the same neighbours.'));
+      else continue;
+      return;
+    }
+    return;
+  }
+  const ending = pick([...pacts(roll < .275 ? 'rival' : 'allied'), null], next());
+  if (!ending) return;
+  const [first, second] = ending.countries.map(id => world.nations[id]);
+  if (ending.status === 'allied') pact(world, first, second, 'breakAlliance', to, because(emit, `${first.leader} and ${second.leader} could not agree.`));
+  else {
+    delete world.relations[relationKey(first.id, second.id)];
+    emit('diplomacy', `${first.name} and ${second.name} settle their quarrel.`);
+  }
+}
+
 function advanceAi(world, to, emit, queueMail) {
+  if (world.living) advanceRegions(world, to, emit);
   if ((world.activeUntil ?? 0) < to) return;
   world.nextAiDiplomacyAt ??= (world.startedAt ?? to) + 18 * hour;
   if (to < world.nextAiDiplomacyAt) return;
@@ -1869,6 +1966,7 @@ function advanceAi(world, to, emit, queueMail) {
     }
   }
 
+  if (world.living) return;
   const ready = id => Object.hasOwn(world.nations, id) && !world.nations[id].owner &&
     !world.nations[id].occupiedBy && !occupied.has(id);
   const rivalries = Object.values(world.relations).filter(entry => entry.status === 'rival' && !entry.historical && entry.countries.every(ready));

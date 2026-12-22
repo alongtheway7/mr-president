@@ -208,7 +208,7 @@ function renderNews() {
   };
   const groups = wireGroups(feed, day, own ? [own.name, own.historicalName] : []);
   byId('news').innerHTML = groups.length ? groups.map(group => `<section class="wire-day"><h3>${html(group.day)}</h3><ul>${group.items.map(item =>
-    `<li class="dispatch${item.own ? ' own' : ''}"><svg viewBox="0 0 16 16" role="img" aria-label="${html(label(item.kind))}"><path d="${wireIcon(item.kind)}"></path></svg><p class="dispatch-message">${html(item.message)}</p></li>`).join('')}</ul></section>`).join('')
+    `<li class="dispatch${item.own ? ' own' : ''}${item.level ? ' headline' : ''}"><svg viewBox="0 0 16 16" role="img" aria-label="${html(label(item.kind))}"><path d="${wireIcon(item.kind)}"></path></svg><p class="dispatch-message">${html(item.message)}${item.why ? `<small>${html(item.why)}</small>` : ''}</p></li>`).join('')}</ul></section>`).join('')
     : `<p class="empty">${app.state.world ? 'No dispatches in this view.' : 'Waiting for the first dispatch.'}</p>`;
 }
 

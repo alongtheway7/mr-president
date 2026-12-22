@@ -3,6 +3,9 @@
 import { economyBasis, formatDollars } from '../domestic.mjs';
 import { clearBoost, setBoost } from '../boosts.mjs';
 import { gameTimeAt } from '../clock.mjs';
+import { setMark } from '../events.mjs';
+import { hasTrait } from '../leaders.mjs';
+import { chance, pick } from '../seeded.mjs';
 
 // Timers run on the domestic clock: these are real hours at the default speed and shorten on faster clocks.
 const HOUR = 3_600_000;
@@ -248,6 +251,32 @@ function open(world, nation, ctx) {
   nation.dilemmaNextAt = at + within(DILEMMA_TIMING.gap, `${seed}:next`);
 }
 
+const AI_GAP = [90 * GAME_DAY, 200 * GAME_DAY];
+const LEAVES = { harvest: 'hunger', cholera: 'sickness', influenza: 'sickness', pandemic: 'sickness', 'bank-panic': 'slump', 'mill-strike': 'unrest',
+  'general-strike': 'unrest', 'war-surplus': 'scandal', 'railway-boom': 'boom', 'tech-boom': 'boom' };
+
+// AI governments face the same matters less often and answer according to their leader.
+function decideAlone(world, nation, ctx) {
+  const at = ctx.domesticTo;
+  if (!Number.isFinite(nation.dilemmaNextAt)) nation.dilemmaNextAt = at + chance(`${world.id}:${nation.id}:first`) * AI_GAP[1];
+  if (at < nation.dilemmaNextAt || nation.occupiedBy) return;
+  open(world, nation, ctx);
+  const definition = nation.dilemma && definitionOf(nation.dilemma.key);
+  const key = `${world.id}:${nation.id}:${nation.dilemmaNextAt}`;
+  if (definition) {
+    const able = definition.options.filter(option => money(nation, option.cost ?? 0) <= nation.treasury && (option.influence ?? 0) <= nation.influence);
+    const idle = hasTrait(nation, 'corrupt') || hasTrait(nation, 'reckless') ? 0.6 : 0.2;
+    const active = able.filter(option => !option.fallback);
+    const option = active.length && chance(`${key}:act`) >= idle ? pick(active, chance(`${key}:option`)) : definition.options.find(entry => entry.fallback);
+    applyOption(nation, definition, option, at, at);
+    close(nation, option, at, Boolean(option.fallback));
+    const event = ctx.emit('politics', `${definition.title} in ${nation.name}. ${nation.leader}'s answer: ${option.label.charAt(0).toLowerCase()}${option.label.slice(1)}.`,
+      { type: `dilemma-${definition.id}`, level: 'murmur', nations: [nation.id] });
+    if (option.fallback && LEAVES[definition.id]) setMark(nation, LEAVES[definition.id], 60, at, event);
+  }
+  nation.dilemmaNextAt = at + within(AI_GAP, `${key}:next`);
+}
+
 function schedule(world, nation, from) {
   nation.dilemmaNextAt = from + within(DILEMMA_TIMING.firstDelay, `${world.id}:${nation.id}:${from}`);
 }
@@ -285,7 +314,10 @@ export default {
 
   advance(world, ctx) {
     for (const nation of Object.values(world.nations)) {
-      if (!nation.owner) continue;
+      if (!nation.owner) {
+        if (nation.life) decideAlone(world, nation, ctx);
+        continue;
+      }
       const pending = nation.dilemma;
       if (pending) {
         const definition = definitionOf(pending.key);

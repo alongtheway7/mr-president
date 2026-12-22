@@ -241,6 +241,8 @@ details.card.folded[open] > summary { margin-bottom: 9px; }
 .wire-day ul { list-style: none; margin: 0; padding: 0; }
 .dispatch { display: grid; grid-template-columns: 14px minmax(0,1fr); gap: 10px; align-items: start; padding: 8px 6px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
 .dispatch svg { width: 13px; height: 13px; margin-top: 3px; fill: var(--gold); }
+.dispatch.headline .dispatch-message { font-weight: 650; }
+.dispatch-message small { display: block; margin-top: 2px; color: var(--muted); font-size: .8rem; font-weight: 400; }
 .dispatch.own { border-left-color: #f2c14e; background: #f2c14e14; }
 .dispatch-message { margin: 0; line-height: 1.4; font-size: .89rem; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 10px; }

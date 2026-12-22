@@ -12,11 +12,13 @@ import { recordWarPresence, viewWarSince } from './war-presence.mjs';
 import { frontOrder, locateLegacyBattle, regionalBattlePlaces, sectorCountOf } from './battle-places.mjs';
 import { viewWarAdvice } from './features/war-advisor.mjs';
 import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
+import { recordEvent } from './events.mjs';
 import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
 
 export const DAY = 86_400_000;
 export const PRESENCE = 7 * 24 * 60 * 60 * 1000;
 const OFFLINE_LIMIT = 7 * DAY;
+const LIVING_STEP = 60 * 60 * 1000;
 const US_PARTY_SEED_VERSION = 1;
 const HISTORICAL_PROFILE_VERSION = 1;
 const BELIEF_PROFILE_VERSION = 1;
@@ -171,9 +173,19 @@ export function upgradeMilitaryPools(world) {
   return added.length > 0;
 }
 
-export function emit(world, kind, message, now) {
-  world.news.unshift({ id: ++world.sequence, kind, message, at: now, gameAt: gameNow(world, now) });
+// In the living world every item is also an event with a level; murmurs stay out of the news.
+export function emit(world, kind, message, now, details = {}) {
+  let extra = {};
+  let event;
+  if (world.living) {
+    now = details.at ?? now;
+    event = recordEvent(world, kind, message, now, details);
+    if (event.level === 'murmur') return event;
+    extra = { level: event.level, ...(event.why ? { why: event.why } : {}) };
+  }
+  world.news.unshift({ id: ++world.sequence, kind, message, at: now, gameAt: gameNow(world, now), ...extra });
   if (world.news.length > 160) world.news.length = 160;
+  return event;
 }
 
 export function nationOf(world, userId) {
@@ -206,7 +218,18 @@ export function upgradeContinuousCombat(world, rolloutAt) {
 export function advanceWorld(world, now, queueMail) {
   const from = world.lastTick;
   if (now <= from) return;
-  const send = (kind, message) => emit(world, kind, message, now);
+  if (world.living) {
+    // The living world never waits for a visitor.
+    world.activeUntil = Math.max(world.activeUntil ?? 0, now + PRESENCE);
+    // A long gap is played out in steps, so that wars, elections and events can affect one another.
+    if (now - from > LIVING_STEP) {
+      const step = Math.max(LIVING_STEP, (now - from) / 400);
+      for (let at = from + step; at < now; at += step) advanceWorld(world, Math.round(at));
+      advanceWorld(world, now, queueMail);
+      return;
+    }
+  }
+  const send = (kind, message, details) => emit(world, kind, message, now, details);
   const nations = Object.values(world.nations);
   // Separate any period after a claimant's lease expires from their tenure.
   const expiryTimes = [world.activeUntil, world.continuousCombatAt];
@@ -522,6 +545,9 @@ export function viewWorld(world, user, options = {}) {
             if (Number.isFinite(publicNation[key])) publicNation[key] = tenth(publicNation[key]);
           }
         }
+        // Traits and condition are public; the exact figures behind them are rounded.
+        delete publicNation.marks;
+        if (n.life) publicNation.life = { traits: n.life.traits, prosperity: Math.round(n.life.prosperity / 5) * 5, stability: Math.round(n.life.stability / 5) * 5 };
         return { ...publicNation, combatStrength, militaryStrength: n === nation ? militaryStrength : tenth(militaryStrength), owner: Boolean(n.owner),
           startingOffice: !n.owner && n.officeSince === world.startedAt && n.leader === 'AI administration',
         };

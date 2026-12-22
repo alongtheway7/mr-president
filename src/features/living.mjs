@@ -1,0 +1,291 @@
+// The living world: AI countries have leaders with traits, their fortunes rise and fall, and a director picks events
+// that the state of the world has made likely. See ../living-events.mjs for the events themselves.
+//
+// world.living = { version, day, storyAt, headlineAt, recent, diplomacyDay }   absent in worlds under the earlier rules
+// nation.life = { traits, since, prosperity, stability, base, occupiedAt, eventAt }
+// Everything here follows game time and uses seeded choices, so the same world run with the same ticks repeats exactly.
+import { setBoost } from '../boosts.mjs';
+import { regionalBattlePlaces } from '../battle-places.mjs';
+import { domesticTime, gameTimeAt, realDomesticDeadline } from '../clock.mjs';
+import { isRunnable, replaceLeader } from '../domestic.mjs';
+import { clearMark, GAME_DAY, levelRank, markOf, setMark } from '../events.mjs';
+import { nearby } from '../geography.mjs';
+import { hasTrait, inventLeader, inventTraits, regionOf, traitSum } from '../leaders.mjs';
+import { LIVING_EVENTS } from '../living-events.mjs';
+import { chance, pick, seedOf, stream } from '../seeded.mjs';
+
+const VERSION = 1;
+export const DIRECTOR = Object.freeze({
+  slot: GAME_DAY / 8, // about one real minute at 192×
+  murmur: 0.5, // chance per slot
+  storyFrom: 8, // slots of quiet before another story may come
+  storyBy: 20, // and after this many one always does
+  story: 0.16,
+  headlineDays: 18, // game days between headlines the director may add
+  headline: 0.05,
+  candidates: 30,
+  recent: 14, // events remembered so that the same kind does not repeat
+});
+const REVIEW_DAYS = 10;
+const ENDED_WARS_KEPT = 12;
+const PLACEHOLDER = 'AI administration';
+
+const clamp = (value, low = 0, high = 100) => Math.max(low, Math.min(high, value));
+const atWar = (world, nation) => world.wars.some(war => war.status !== 'ended' && (war.attackers.includes(nation.id) || war.defenders.includes(nation.id)));
+const lives = nation => !nation.owner && isRunnable(nation);
+const pairKey = (a, b) => [a, b].sort().join('|');
+
+function begin(world, nation, now) {
+  const next = stream(`${world.id}:life:${nation.id}`);
+  const base = Math.round(26 + next() * 50);
+  nation.life = { traits: inventTraits(`${world.id}:${nation.id}`), since: now, base, prosperity: clamp(base + (next() - .5) * 24), stability: Math.round(40 + next() * 40) };
+  if (nation.termYears && nation.nextElectionAt) {
+    // Spread the first elections over a full term instead of holding them all on one day.
+    nation.nextElectionAt = now + Math.round(next() * nation.termYears * 365.2425 * GAME_DAY);
+  }
+}
+
+function seat(world, nation, now) {
+  if (nation.leader !== PLACEHOLDER) return;
+  nation.leader = inventLeader(nation, `${world.id}:${nation.id}:${Math.round(now)}`);
+}
+
+// Turns on the living world in a new or running campaign. Returns true if anything changed.
+export function enableLivingWorld(world) {
+  if (!world || world.living?.version >= VERSION) return false;
+  const now = domesticTime(world, world.lastTick);
+  world.living = { version: VERSION, day: Math.floor(now / GAME_DAY), storyAt: world.lastTick, headlineAt: world.lastTick, recent: [] };
+  world.events ??= [];
+  for (const nation of Object.values(world.nations)) {
+    if (!isRunnable(nation)) continue;
+    begin(world, nation, now);
+    if (!nation.owner) seat(world, nation, now);
+  }
+  return true;
+}
+
+// Every ten game days each AI country takes stock: its fortunes move and its leader makes plans.
+function review(world, nation, day, now) {
+  const { life } = nation;
+  const next = stream(`${world.id}:review:${nation.id}:${day}`);
+  const fighting = atWar(world, nation);
+  if (nation.occupiedBy) life.occupiedAt ??= now;
+  else delete life.occupiedAt;
+  const aim = clamp(life.base + (fighting ? -14 : 0) + (nation.occupiedBy ? -18 : 0) + (hasTrait(nation, 'corrupt') ? -8 : 0) + (hasTrait(nation, 'reformer') ? 7 : 0));
+  life.prosperity = Math.round(clamp(life.prosperity + (aim - life.prosperity) * .045 + (next() - .5) * 7, 2, 98) * 10) / 10;
+  const calm = 14 + nation.happiness * .75 + traitSum(nation, 'stability') + (nation.occupiedBy ? -20 : 0) + (fighting ? -5 : 0);
+  life.stability = Math.round(clamp(life.stability + (calm - life.stability) * .14 + (next() - .5) * 6) * 10) / 10;
+  const backing = clamp(nation.approval * 1.15 - 14 + (nation.party === nation.chamberParty ? 6 : -4));
+  nation.legislatureSupport = clamp(nation.legislatureSupport + (backing - nation.legislatureSupport) * .3);
+  if (nation.population > 0) nation.population = Math.round(nation.population * (1 + .0003 * (.4 + life.prosperity / 100) - (fighting ? .0002 : 0)));
+  setBoost(nation, 'life', { income: Math.round((life.prosperity - 50) / 2.5) / 100 }, { until: null, label: 'Living conditions' });
+  // Tired or unpopular leaders do not stand again.
+  nation.candidate = Boolean(nation.nextElectionAt) && nation.approval > 30 && (nation.terms ?? 0) < 2;
+  if (nation.occupiedBy || nation.pendingReform || (life.reformAt ?? 0) > now) return;
+  const eager = hasTrait(nation, 'reformer') ? .02 : hasTrait(nation, 'paranoid') && life.stability < 45 ? .02 : .003;
+  if (next() >= eager) return;
+  life.reformAt = now + 900 * GAME_DAY;
+  if (next() < .35) plan(nation, 'economy', pick(['Market economy', 'Mixed economy', 'Planned economy'].filter(value => value !== nation.economy), next()), now);
+  else if (hasTrait(nation, 'reformer') && !nation.democratic) plan(nation, 'government', pick(['Presidential republic', 'Parliamentary democracy', 'Constitutional monarchy'], next()), now);
+  else if (hasTrait(nation, 'paranoid') && nation.democratic) plan(nation, 'government', 'One-party republic', now);
+}
+
+function plan(nation, category, value, now) {
+  nation.pendingReform = { category, value, remainingDays: 6, endsAt: now + 6 * GAME_DAY };
+}
+
+function context(world, nation, now, t, next) {
+  const c = {
+    world, n: nation, now, t, next, year: new Date(gameTimeAt(world, now)).getUTCFullYear(), why: undefined, causes: [],
+    get s() { return nation.life.stability; }, get p() { return nation.life.prosperity; }, get h() { return nation.happiness; },
+    trait: id => hasTrait(nation, id),
+    mark: (tag, other = nation) => markOf(other, tag, t),
+    atWar: (other = nation) => atWar(world, other),
+    relation: other => world.relations[pairKey(nation.id, other.id)],
+    since: what => what === 'occupied' && nation.life.occupiedAt ? (t - nation.life.occupiedAt) / GAME_DAY : 0,
+    neighbour(test) {
+      const found = neighbours(world, nation).filter(other => isRunnable(other) && test(other));
+      return found.length ? found[seedOf(`${world.id}:${nation.id}:${Math.floor(t / GAME_DAY)}`) % found.length] : null;
+    },
+    because(tag, other = nation) {
+      const mark = markOf(other, tag, t);
+      if (!mark?.message) return;
+      c.why ??= mark.message;
+      if (mark.event) c.causes.push(mark.event);
+    },
+    shift({ prosperity = 0, stability = 0, happiness = 0, approval = 0, legislature = 0, population = 0 }, other = nation) {
+      if (other.life) {
+        other.life.prosperity = clamp(other.life.prosperity + prosperity, 2, 98);
+        other.life.stability = clamp(other.life.stability + stability);
+      }
+      other.happiness = clamp(other.happiness + happiness);
+      other.approval = clamp(other.approval + approval);
+      other.legislatureSupport = clamp(other.legislatureSupport + legislature);
+      if (population && other.population > 0) other.population = Math.max(1, Math.round(other.population * (1 + population)));
+    },
+    tags: [],
+    tag(tag, days, other = nation) { c.tags.push([tag, days, other]); },
+    replace: options => replaceLeader(nation, world, t, options),
+    regime(odds, preferred) {
+      if (next() >= odds) return;
+      const options = nation.democratic ? ['One-party republic'] : preferred && nation.government !== preferred && next() < .5 ? [preferred]
+        : ['Presidential republic', 'Parliamentary democracy'];
+      plan(nation, 'government', pick(options, next()), t);
+    },
+    relate(status) {
+      const key = pairKey(nation.id, c.other.id);
+      const current = world.relations[key];
+      if (current?.historical && status !== 'rival') return;
+      if (status) {
+        if (current?.status === status) return;
+        world.relations[key] = { countries: [nation.id, c.other.id].sort(), status, since: now, ...(status === 'rival' ? { rivalBy: [nation.id] } : {}) };
+      } else delete world.relations[key];
+      (world.relationOverrides ??= {})[key] = true;
+    },
+  };
+  return c;
+}
+
+// Borders do not move, so each world's neighbours are worked out once per load.
+const nearbyCache = new Map();
+function neighbours(world, nation) {
+  const key = `${world.map?.file}|${nation.id}`;
+  if (!nearbyCache.has(key)) {
+    nearbyCache.set(key, Object.values(world.nations).filter(other => other.id !== nation.id && nearby(nation, other)).map(other => other.id));
+  }
+  return nearbyCache.get(key).map(id => world.nations[id]).filter(Boolean);
+}
+
+function place(world, nation, number) {
+  const places = regionalBattlePlaces(world, [nation.id]).sort((a, b) => b.population - a.population).slice(0, 8);
+  // Large cities come up most often.
+  return places.length ? places[Math.min(places.length - 1, Math.floor(number ** 1.6 * places.length))] : null;
+}
+
+function choose(world, level, now, t, slot) {
+  const next = stream(`${world.id}:${level}:${slot}`);
+  const all = Object.values(world.nations).filter(nation => lives(nation) && nation.life);
+  if (!all.length) return null;
+  const picked = new Set();
+  for (let index = 0; index < DIRECTOR.candidates; index += 1) picked.add(pick(all, next()));
+  // Trouble already under way always gets a chance to develop.
+  if (level !== 'murmur') for (const nation of all) if (nation.marks?.some(mark => mark.until > t)) picked.add(nation);
+  const year = new Date(gameTimeAt(world, now)).getUTCFullYear();
+  const recent = world.living.recent;
+  const options = [];
+  let total = 0;
+  for (const nation of picked) {
+    const c = context(world, nation, now, t, next);
+    const rested = clamp((t - (nation.life.eventAt ?? 0)) / (20 * GAME_DAY), .1, 1);
+    const crowded = recent.slice(0, 4).filter(entry => entry[1] === regionOf(nation)).length;
+    for (const entry of LIVING_EVENTS) {
+      if (entry.level !== level || (entry.years && (year < entry.years[0] || year > entry.years[1]))) continue;
+      if (entry.from && !c.mark(entry.from)) continue;
+      let weight = entry.weight(c);
+      if (!(weight > 0)) continue;
+      // A continuing story is worth more than a new one, and is not held back by having been in the news.
+      weight *= entry.from ? 5 : rested;
+      weight *= .3 ** recent.filter(item => item[0] === entry.id).length * .75 ** crowded;
+      options.push([weight, entry, c]);
+      total += weight;
+    }
+  }
+  for (let attempt = 0; attempt < 12 && total > 0; attempt += 1) {
+    let point = next() * total;
+    const index = options.findIndex(([weight]) => (point -= weight) < 0);
+    if (index < 0) return null;
+    const [weight, entry, c] = options[index];
+    c.other = entry.other ? entry.other(c) : null;
+    if (!entry.other || c.other) return { entry, c };
+    options.splice(index, 1);
+    total -= weight;
+  }
+  return null;
+}
+
+function happen(world, { entry, c }, emit) {
+  const { n } = c;
+  const spot = place(world, n, c.next());
+  c.city = spot ? spot.name : n.name;
+  c.place = spot && spot.name !== n.name ? spot.name : 'the capital';
+  if (entry.from) c.because(entry.from);
+  let message = entry.run(c);
+  // A town alone does not say where in the world something happened.
+  if (spot && !message.includes(n.name)) message = message.replace(spot.name, `${spot.name}, ${n.name}`);
+  const event = emit(entry.kind, message, {
+    type: entry.id, level: entry.level, nations: [n.id, ...(c.other ? [c.other.id] : [])], at: c.now, why: c.why, causes: c.causes,
+    place: spot ? { name: spot.name, coordinates: spot.coordinates } : null, tags: (entry.marks ?? []).map(([tag]) => tag),
+  });
+  if (entry.from && !entry.keep) clearMark(n, entry.from);
+  for (const [tag, days, other] of [...(entry.marks ?? []), ...c.tags]) setMark(other ?? n, tag, days, c.t, event);
+  if (levelRank(entry.level) > 0) {
+    n.life.eventAt = c.t;
+    world.living.recent = [[entry.id, regionOf(n)], ...world.living.recent].slice(0, DIRECTOR.recent);
+  }
+}
+
+// Makes one named event happen in one country now. Returns false when it cannot happen there.
+export function playEvent(world, id, nation, now, emit) {
+  const entry = LIVING_EVENTS.find(item => item.id === id);
+  const t = domesticTime(world, now);
+  const c = context(world, nation, now, t, stream(`${world.id}:play:${id}:${nation.id}:${now}`));
+  if (!entry || (entry.from && !c.mark(entry.from)) || !(entry.weight(c) > 0)) return false;
+  c.other = entry.other ? entry.other(c) : null;
+  if (entry.other && !c.other) return false;
+  happen(world, { entry, c }, emit);
+  return true;
+}
+
+function direct(world, ctx) {
+  const { living } = world;
+  const first = Math.floor(ctx.domesticFrom / DIRECTOR.slot) + 1;
+  const last = Math.floor(ctx.domesticTo / DIRECTOR.slot);
+  // The rules before this one stamp their news with the end of the interval. Within it, only the director's own pace counts.
+  let storyAt = Math.min(living.storyAt ?? 0, ctx.from);
+  let headlineAt = Math.min(living.headlineAt ?? 0, ctx.from);
+  for (let slot = first; slot <= last; slot += 1) {
+    const t = slot * DIRECTOR.slot;
+    const now = Math.min(ctx.to, Math.round(realDomesticDeadline(world, t)));
+    const since = at => (now - at) * (world.speed ?? 12) / 12;
+    const quiet = since(storyAt) / DIRECTOR.slot;
+    const key = `${world.id}:slot:${slot}`;
+    let level = null;
+    if (since(headlineAt) > DIRECTOR.headlineDays * GAME_DAY && quiet >= 4 && chance(`${key}:headline`) < DIRECTOR.headline) level = 'headline';
+    else if (quiet >= DIRECTOR.storyBy || (quiet >= DIRECTOR.storyFrom && chance(`${key}:story`) < DIRECTOR.story)) level = 'story';
+    else if (chance(`${key}:murmur`) < DIRECTOR.murmur) level = 'murmur';
+    const chosen = level && (choose(world, level, now, t, slot) ?? (level === 'headline' ? choose(world, 'story', now, t, slot) : null));
+    if (!chosen) continue;
+    happen(world, chosen, ctx.emit);
+    if (levelRank(chosen.entry.level) >= 1) storyAt = now;
+    if (levelRank(chosen.entry.level) >= 2) headlineAt = now;
+  }
+}
+
+// Finished wars between AI countries live on in the chronicle; only the latest stay in the campaign itself.
+function forgetWars(world) {
+  let kept = 0;
+  const old = new Set(world.wars.filter(war => war.status === 'ended').sort((a, b) => b.endedAt - a.endedAt)
+    .filter(war => ![...war.attackers, ...war.defenders].some(id => world.nations[id]?.owner) && ++kept > ENDED_WARS_KEPT));
+  if (old.size) world.wars = world.wars.filter(war => !old.has(war));
+}
+
+export default {
+  id: 'living',
+  advance(world, ctx) {
+    if (!world.living) return;
+    const today = Math.floor(ctx.domesticTo / GAME_DAY);
+    const nations = Object.values(world.nations).filter(lives);
+    for (const nation of nations) {
+      if (!nation.life) begin(world, nation, ctx.domesticTo);
+      seat(world, nation, ctx.domesticTo);
+      if (nation.marks?.some(mark => mark.until <= ctx.domesticTo)) nation.marks = nation.marks.filter(mark => mark.until > ctx.domesticTo);
+    }
+    for (let day = Math.max(world.living.day + 1, today - 400); day <= today; day += 1) {
+      for (const nation of nations) if ((day + seedOf(nation.id)) % REVIEW_DAYS === 0) review(world, nation, day, day * GAME_DAY);
+    }
+    world.living.day = today;
+    direct(world, ctx);
+    forgetWars(world);
+  },
+};
+

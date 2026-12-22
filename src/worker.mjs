@@ -7,6 +7,8 @@ import { cookieHeader, cookieValue, development, googleUser, pack, unpack } from
 import { mailReady, sendWarEmail } from './mail.mjs';
 import { seedNationalIntelligence } from './intelligence.mjs';
 import { upgradeFeatures } from './features.mjs';
+import { enableLivingWorld } from './features/living.mjs';
+import { LEVELS, levelRank } from './events.mjs';
 import { makeDelta } from './live-protocol.mjs';
 import { fromRows, toRows } from './storage.mjs';
 import { upgradeWarPresence } from './war-presence.mjs';
@@ -18,6 +20,9 @@ const STATE_INTERVAL = 10_000;
 // How often the single-row copy that earlier releases can read is refreshed between player decisions.
 const SNAPSHOT_INTERVAL = 10 * 60_000;
 const SNAPSHOT_LIMIT = 1_900_000;
+// Small events are kept for a month; stories and headlines for good.
+const MURMURS_KEPT = 30 * 86_400_000;
+const CHRONICLE_PRUNE_EVERY = 60 * 60_000;
 // Live connections are re-opened regularly so that sign-in changes take effect.
 const SOCKET_LIFETIME = 10 * 60_000;
 const SOCKET_LIMIT = 400;
@@ -91,6 +96,7 @@ async function api(request, env, url) {
     const version = url.searchParams.get('v') || '';
     return room(env).fetch(`https://room.internal/reference?v=${encodeURIComponent(version)}`);
   }
+  if (!post && path === '/api/chronicle') return room(env).fetch(`https://room.internal/chronicle${url.search}`);
   if (!post && path === '/api/state') {
     const compact = url.searchParams.get('compact') === '1';
     const includeOutreach = url.searchParams.get('outreach') !== '0';
@@ -176,7 +182,16 @@ export class WorldRoom extends DurableObject {
       id TEXT PRIMARY KEY, at INTEGER NOT NULL, details TEXT NOT NULL
     )`);
     this.sql.exec('CREATE TABLE IF NOT EXISTS world_parts (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    // Everything that has happened in this campaign. The campaign itself keeps only the latest events.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS chronicle (
+      id INTEGER PRIMARY KEY, level INTEGER NOT NULL, at INTEGER NOT NULL, nations TEXT NOT NULL, details TEXT NOT NULL
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS chronicle_level ON chronicle (level, id)');
     const restored = this.load();
+    const newest = this.sql.exec('SELECT MAX(id) AS id FROM chronicle').toArray()[0]?.id ?? 0;
+    // After a rollback the campaign counts from an earlier event, and those numbers are written again.
+    this.savedEventId = Math.min(newest, this.world?.eventSequence ?? 0);
+    this.chroniclePrunedAt = 0;
     // What each live connection holds. After hibernation it is rebuilt from what the client reports.
     this.held = new WeakMap();
     this.revision = 0;
@@ -225,13 +240,14 @@ export class WorldRoom extends DurableObject {
     const intelligenceUpdated = seedNationalIntelligence(this.world);
     const diplomacyUpdated = updateHistoricalDiplomacy(this.world, this.world?.lastTick);
     const balanceUpdated = upgradeBalance(this.world);
+    const livingUpdated = enableLivingWorld(this.world);
     const featuresUpdated = upgradeFeatures(this.world);
     const briefingsCleared = upgradeWarPresence(this.world);
     const now = Date.now();
     const combatUpdated = upgradeContinuousCombat(this.world, now);
     const warsUpdated = startWaitingAiWars(this.world, now, id =>
       this.sql.exec("SELECT 1 FROM mail WHERE json_extract(details, '$.warId') = ? LIMIT 1", id).toArray().length > 0);
-    if (migratedNormalized || usUpdated || partiesUpdated || beliefsUpdated || profilesUpdated || poolsUpdated || diplomacyUpdated || warsUpdated || intelligenceUpdated || combatUpdated || balanceUpdated || featuresUpdated || briefingsCleared) this.save(this.world);
+    if (migratedNormalized || usUpdated || partiesUpdated || beliefsUpdated || profilesUpdated || poolsUpdated || diplomacyUpdated || warsUpdated || intelligenceUpdated || combatUpdated || balanceUpdated || featuresUpdated || livingUpdated || briefingsCleared) this.save(this.world);
   }
 
   // Reads the campaign. Returns true when the rows need to be written again.
@@ -285,6 +301,7 @@ export class WorldRoom extends DurableObject {
         this.sql.exec('DELETE FROM ended_wars');
         this.sql.exec('DELETE FROM intel_archives');
         this.sql.exec('DELETE FROM diplomatic_cables');
+        this.sql.exec('DELETE FROM chronicle');
       } else {
         for (const id of this.savedEndedWarIds) {
           if (!endedWars.has(id)) this.sql.exec('DELETE FROM ended_wars WHERE id = ?', id);
@@ -318,6 +335,15 @@ export class WorldRoom extends DurableObject {
             id, cable.at ?? 0, JSON.stringify(cable));
         }
       }
+      for (const event of [...(world.events ?? [])].reverse()) {
+        if (!resetting && event.id <= this.savedEventId) continue;
+        this.sql.exec('INSERT OR REPLACE INTO chronicle (id, level, at, nations, details) VALUES (?, ?, ?, ?, ?)',
+          event.id, levelRank(event.level), event.at, `|${event.nations.join('|')}|`, JSON.stringify(event));
+      }
+      if (world.lastTick - this.chroniclePrunedAt > CHRONICLE_PRUNE_EVERY) {
+        this.sql.exec('DELETE FROM chronicle WHERE level = 0 AND at < ?', world.lastTick - MURMURS_KEPT);
+        this.chroniclePrunedAt = world.lastTick;
+      }
       for (const item of outbox) {
         this.sql.exec('INSERT OR IGNORE INTO mail (id, recipient, details, due) VALUES (?, ?, ?, ?)', item.id, item.recipient, JSON.stringify(item.data), item.due);
       }
@@ -326,9 +352,25 @@ export class WorldRoom extends DurableObject {
     this.savedEndedWarIds = new Set(endedWars.keys());
     this.savedIntelIds = new Map([...intel].map(([nationId, reports]) => [nationId, new Set(reports.keys())]));
     this.savedCableIds = new Set(cables.keys());
+    this.savedEventId = world.eventSequence ?? 0;
     this.savedRows = rows;
     if (snapshot) this.snapshotTick = world.lastTick;
     this.world = world;
+  }
+
+  // A page of history, newest first. Filters: before (event id), level (this or more important), nation, limit.
+  chronicle(params) {
+    const before = Number.parseInt(params.get('before') ?? '', 10);
+    const limit = Math.max(1, Math.min(100, Number.parseInt(params.get('limit') ?? '', 10) || 50));
+    const nation = params.get('nation') ?? '';
+    if (nation && !Object.hasOwn(this.world?.nations ?? {}, nation)) throw new ActionError('Choose a country in this world.');
+    const level = params.get('level') ?? 'story';
+    if (!LEVELS.includes(level)) throw new ActionError('Choose one of the event levels.');
+    const rows = this.sql.exec(
+      'SELECT details FROM chronicle WHERE id < ? AND level >= ? AND (? = \'\' OR instr(nations, ?) > 0) ORDER BY id DESC LIMIT ?',
+      Number.isFinite(before) ? before : Number.MAX_SAFE_INTEGER, levelRank(level), nation, `|${nation}|`, limit).toArray();
+    const events = rows.map(row => JSON.parse(row.details));
+    return { worldId: this.world?.id ?? null, events, next: events.length === limit ? events.at(-1).id : null };
   }
 
   // A signed-in player is looking at the world: bring it up to date and record their visit.
@@ -487,6 +529,14 @@ export class WorldRoom extends DurableObject {
       return new Response(null, { status: 204 });
     }
     if (path === '/live') return this.connect(request);
+    if (path === '/chronicle') {
+      try {
+        return json(this.chronicle(new URL(request.url).searchParams));
+      } catch (error) {
+        if (error instanceof ActionError) return json({ error: error.message }, error.status);
+        throw error;
+      }
+    }
     if (path === '/reference') {
       const ref = viewReference(this.world);
       const requested = new URL(request.url).searchParams.get('v');
@@ -502,6 +552,7 @@ export class WorldRoom extends DurableObject {
         if (action.type === 'init' && this.world) throw new ActionError('The world already exists.', 409);
         if (action.type === 'reset' && (!this.world || action.worldId !== this.world.id || action.confirm !== 'RESET')) throw new ActionError('Reload the current world and type RESET to confirm.', 409);
         const next = makeWorld(action.year, now);
+        enableLivingWorld(next);
         markPresent(next, user, now);
         this.save(next, [], Boolean(this.world), null, true);
         this.announce();

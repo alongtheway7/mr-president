@@ -4,7 +4,7 @@
 export const STATIC_NATION_FIELDS = ['historicalName', 'historicalAuthority', 'startingName', 'startingAuthority', 'isoA3', 'centroid',
   'verified', 'historicalNotes', 'historicalLeader', 'historicalEvidence', 'partySource', 'neighbors'];
 // Top-level collections with a row of their own. All other top-level values share the `core` row.
-const OWN_ROW = ['players', 'wars', 'relations', 'news'];
+const OWN_ROW = ['players', 'wars', 'relations', 'news', 'events'];
 // SQLite storage limits a value to 2 MB. Longer parts continue in further rows.
 export const ROW_LENGTH = 500_000;
 const isStatic = new Set(STATIC_NATION_FIELDS);

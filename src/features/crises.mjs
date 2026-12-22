@@ -5,6 +5,7 @@
 // All crisis timestamps are real milliseconds.
 import { clearBoost, setBoost } from '../boosts.mjs';
 import { domesticTime } from '../clock.mjs';
+import { chance } from '../seeded.mjs';
 import { economyBasis, formatDollars } from '../domestic.mjs';
 
 const DAY = 86_400_000;
@@ -135,7 +136,7 @@ function applyActiveStrain(world, crisis, now) {
   if (!def) return;
   const until = domesticTime(world, crisis.endsAt);
   for (const nation of Object.values(world.nations ?? {})) {
-    if (!nation.owner) continue;
+    if (!nation.owner && !nation.life) continue;
     setBoost(nation, 'crisisStrain', def.strain, { until, label: def.strainLabel });
   }
 }
@@ -157,6 +158,11 @@ function resolveCrisis(world, now, emit) {
   clearActiveStrain(world);
 
   if (contained) {
+    if (world.living) {
+      // Everyone feels the relief, not only those who paid for it.
+      const until = domesticTime(world, now + CRISES.aftermathMs);
+      for (const nation of Object.values(world.nations)) if (nation.life) setBoost(nation, 'crisisRelief', { happiness: 3, income: 0.02 }, { until, label: def.rewardLabel });
+    }
     const rewardUntil = domesticTime(world, now + CRISES.rewardMs);
     const winningMembers = new Set(winningBloc?.members ?? []);
     for (const [id, record] of Object.entries(crisis.contributions)) {
@@ -176,7 +182,7 @@ function resolveCrisis(world, now, emit) {
   } else {
     const aftermathUntil = domesticTime(world, now + CRISES.aftermathMs);
     for (const nation of Object.values(world.nations ?? {})) {
-      if (!nation.owner) continue;
+      if (!nation.owner && !nation.life) continue;
       setBoost(nation, 'crisisAftermath', def.aftermath, { until: aftermathUntil, label: def.aftermathLabel });
     }
     emit?.('world', `${def.title} was not contained in time and left a lingering global aftermath.`);
@@ -197,6 +203,16 @@ function resolveCrisis(world, now, emit) {
   ].slice(0, 8);
   store.active = null;
   store.nextAt = now + (CRISES.cycleMs - CRISES.activeMs);
+}
+
+// AI governments work on a crisis by themselves. How well depends on the crisis and on how the world is doing.
+function ownEffort(world, crisis, ctx) {
+  const alive = Object.values(world.nations).filter(nation => nation.life && !nation.owner);
+  if (!alive.length) return 0;
+  const prosperity = alive.reduce((sum, nation) => sum + nation.life.prosperity, 0) / alive.length;
+  const luck = 0.7 + chance(`${world.id}:${crisis.id}`) * 0.7;
+  const time = Math.max(0, Math.min(ctx.to, crisis.endsAt) - Math.max(ctx.from, crisis.startedAt));
+  return crisis.target * luck * (0.5 + prosperity / 100) * time / CRISES.activeMs;
 }
 
 export function contributionTreasuryCost(nation) {
@@ -258,6 +274,7 @@ export default {
     if (!world.crises) this.upgrade(world);
     const store = world.crises;
     if (store.active) {
+      if (world.living) store.active.progress = Math.round((store.active.progress + ownEffort(world, store.active, ctx)) * 1000) / 1000;
       if (store.active.progress >= store.active.target || ctx.to >= store.active.endsAt) {
         resolveCrisis(world, Math.min(ctx.to, store.active.endsAt), ctx.emit);
       } else {
