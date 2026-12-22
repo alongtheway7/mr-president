@@ -113,14 +113,15 @@ export const WATCHER_ACTIONS = {
   truce(world, action, now) { requireGod(world); answerOffer(world, action.accept === true, now); },
 };
 
-// Looking at the world is worth something: big news witnessed pays a little, once.
+// Looking at the world is worth something: big news witnessed pays a little, once. Returns true if there was any.
 export function witness(world) {
   const { watcher } = world;
-  if (!watcher) return;
+  if (!watcher) return false;
   const fresh = (world.events ?? []).filter(event => event.id > watcher.witnessed && levelRank(event.level) >= 2);
   watcher.witnessed = Math.max(watcher.witnessed, world.eventSequence ?? 0);
   const cap = influenceCap(levelAt(watcher.god.points).level);
   if (fresh.length && watcher.god.influence < cap) watcher.god.influence = Math.min(cap, watcher.god.influence + Math.min(WITNESS.most, fresh.length) * WITNESS.each);
+  return fresh.length > 0;
 }
 
 function viewAct(world, act) {

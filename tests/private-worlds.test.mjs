@@ -121,6 +121,29 @@ test('a world left alone runs for three days, stops, and picks up when its god r
   assert.ok(storage.alarm > clock);
 });
 
+test('a lost alarm is set again, and what was witnessed is kept', async t => {
+  let clock = start;
+  t.mock.method(Date, 'now', () => clock);
+  const home = room();
+  const { object, storage } = home;
+  await call(object, { type: 'newWorld', year: 1960, name: 'Owl', rivals: 'off' });
+  storage.alarm = clock - 10 * 60_000;
+  await call(object);
+  assert.equal(storage.alarm, clock + 60_000, 'an alarm that never rang does not stop the world');
+  clock += 1000;
+  await call(object);
+  assert.equal(storage.alarm, clock + 59_000, 'one that is still to come is left alone');
+  storage.alarm = clock + 5 * 60_000;
+  await call(object);
+  assert.equal(storage.alarm, clock + 60_000, 'and it comes sooner while somebody watches');
+
+  object.world.watcher.god.influence = 10;
+  object.world.events.unshift({ ...object.world.events[0], id: ++object.world.eventSequence, level: 'headline' });
+  clock += 1000;
+  assert.equal((await call(object)).world.watcher.influence, 13);
+  assert.equal(room(home.db).object.world.watcher.god.influence, 13);
+});
+
 test('signed-in players reach their own room and visitors the shared one', async () => {
   const asked = [];
   const env = { DEVELOPMENT: '1', ADMIN_EMAIL: 'admin@example.test', WORLD: { idFromName: name => name, get: name => ({ fetch: async (url, options) => { asked.push([name, typeof url === 'string' ? new URL(url).pathname : '', options?.body ? JSON.parse(options.body) : null]); return Response.json({ ok: true }); } }) } };

@@ -446,9 +446,12 @@ export class WorldRoom extends DurableObject {
 
   async schedule(real = Date.now()) {
     if (!this.world || !this.private || this.meta.clock?.pausedAt != null) return;
-    if (await this.ctx.storage.getAlarm() !== null) return;
     const watched = this.ctx.getWebSockets().length > 0 || real - (this.meta.seen ?? 0) < WATCHED;
-    await this.ctx.storage.setAlarm(real + (watched ? TICK_WATCHED : TICK_ALONE));
+    const next = real + (watched ? TICK_WATCHED : TICK_ALONE);
+    // An alarm that should have rung long ago was lost, and one set while nobody was here is too far off.
+    const due = await this.ctx.storage.getAlarm();
+    if (due !== null && due > real - TICK_WATCHED && due <= next) return;
+    await this.ctx.storage.setAlarm(next);
   }
 
   async alarm() {
@@ -552,7 +555,7 @@ export class WorldRoom extends DurableObject {
         advanceWorld(next, now);
         witness(next);
         this.save(next);
-      } else witness(this.world);
+      } else if (witness(this.world)) this.save(this.world);
       return;
     }
     const nation = nationOf(this.world, user.id);
