@@ -1,6 +1,8 @@
 // The largest moments: the map falls away, a globe turns to where it happened, and the news is told in one line.
 import { geoArea, geoOrthographic, geoPath } from 'd3-geo';
+import { feature as topoFeatures } from 'topojson-client';
 import { icon } from './icons.mjs';
+import { prepareFeature } from './map.mjs';
 import { lowEffects } from './sky.mjs';
 import { app, byId, html } from './store.mjs';
 import { dayOf } from './world-view.mjs';
@@ -87,6 +89,42 @@ function turn(canvas, ids) {
   draw(began);
 }
 
+// Two worlds side by side, looking at the part of them that the story was about.
+const LOOKS = { 1914: [[18, 48], 2.3], 1938: [[22, 47], 2.1], 1962: [[25, 15], 1], 1991: [[42, 48], 2] };
+async function compare(root, timeline, year) {
+  const [centre, zoom] = LOOKS[timeline] ?? [[15, 25], 1];
+  const paintMap = (canvas, features) => {
+    const size = canvas.clientWidth || 200;
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    canvas.width = canvas.height = Math.round(size * ratio);
+    const paint = canvas.getContext('2d');
+    paint.scale(ratio, ratio);
+    const projection = geoOrthographic().translate([size / 2, size / 2]).scale((size / 2 - 2) * zoom).rotate([-centre[0], -centre[1]]).clipAngle(90);
+    const path = geoPath(projection, paint);
+    paint.beginPath();
+    paint.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2);
+    paint.fillStyle = color.ink;
+    paint.fill();
+    paint.clip();
+    paint.lineWidth = 1;
+    paint.strokeStyle = color.void;
+    for (const [index, feature] of features.entries()) {
+      paint.beginPath();
+      path(feature);
+      paint.fillStyle = [color.edge, color.press, color.dim, color.occupied][index % 4];
+      paint.fill();
+      paint.stroke();
+    }
+  };
+  paintMap(root.querySelector('[data-map="yours"]'), [...app.features.values()]);
+  try {
+    const response = await fetch(`/data/topo/world-${year}.json`);
+    const topo = await response.json();
+    const canvas = root.querySelector('[data-map="record"]');
+    if (canvas) paintMap(canvas, topoFeatures(topo, topo.objects.countries).features.map(prepareFeature));
+  } catch { /* The rest of the page still tells the story. */ }
+}
+
 // `more` is extra markup under the news, such as what an age amounted to.
 export function showMoment(event, more = '') {
   const root = byId('moment');
@@ -98,7 +136,10 @@ export function showMoment(event, more = '') {
     <p class="quiet-text">${html(dayOf(event.at))}</p><h2 id="moment-title">${html(event.message)}</h2>${event.why ? `<p>${html(event.why)}</p>` : ''}${more}
     <button type="button" class="button primary" data-cmd="moment-close">${icon('next')}Go on</button></div>`;
   root.hidden = false;
-  turn(root.querySelector('canvas'), event.nations ?? []);
+  root.scrollTop = 0;
+  const { timeline } = app.state.world ?? {};
+  if (root.querySelector('[data-map]')) { root.querySelector('.moment > canvas').remove(); compare(root, timeline?.id, timeline?.summary?.record); }
+  else turn(root.querySelector('canvas'), event.nations ?? []);
   root.querySelector('button').focus({ preventScroll: true });
 }
 

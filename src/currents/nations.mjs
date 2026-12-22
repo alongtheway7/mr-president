@@ -58,14 +58,25 @@ export function divideNation(world, parent, now) {
     const size = all.length > 8 ? Math.round(all.length * (.16 + roll * .16)) : all.length >= 4 && roll > .45 ? 2 : 1;
     leaving = [first, ...order.filter(index => index !== first).sort((a, b) => distanceBetween(geometry.seeds[a], geometry.seeds[first]) - distanceBetween(geometry.seeds[b], geometry.seeds[first]))].slice(0, Math.min(size, all.length - 1));
   }
+  return carve(world, parent, leaving, now, { returning, seam: parts.length === 2 });
+}
+
+// Makes a country of some of another's land. History and gods both use this. `made` may give an id, name, leader, traits,
+// government and share of the people.
+export function carve(world, parent, leaving, now, { returning = null, seam = false, ...made } = {}) {
+  const geometry = landGeometry(world, parent.id);
+  const all = pieces(landOf(world, parent.id, geometry.seeds.length));
+  const places = landPlaces(world, parent.id);
+  const people = all.map((_, index) => (places[index] ?? []).reduce((sum, place) => sum + (place[3] || 0), 0) + 1);
+  const roll = chance(`${world.id}:divide:${parent.id}:${world.landVersion ?? 0}`);
   const gone = new Set(leaving);
-  const share = Math.min(.6, Math.max(.05, (leaving.reduce((sum, index) => sum + people[index], 0) / people.reduce((sum, value) => sum + value, 0) + leaving.length / all.length) / 2));
-  const id = returning?.id ?? `born-${(world.born = (world.born ?? 0) + 1)}`;
+  const share = made.share ?? Math.min(.6, Math.max(.05, (leaving.reduce((sum, index) => sum + people[index], 0) / people.reduce((sum, value) => sum + value, 0) + leaving.length / all.length) / 2));
+  const id = returning?.id ?? (made.id && !world.nations[made.id]?.life ? made.id : null) ?? `born-${(world.born = (world.born ?? 0) + 1)}`;
   const city = leaving.flatMap(index => places[index] ?? []).sort((a, b) => (b[3] || 0) - (a[3] || 0))[0]?.[0];
   const seeds = leaving.map(index => geometry.seeds[index]);
   const child = structuredClone(parent);
   for (const key of ['boosts', 'marks', 'sways', 'ward', 'dilemma', 'dilemmaNextAt', 'dilemmaLog', 'territoryHoldings', 'puppetOf', 'termLog', 'lastElection', 'religionPolicy']) delete child[key];
-  const name = returning?.formerName ?? nameOf(world, parent, leaving.map(index => geometry.names[index]), city, chance(`${world.id}:name:${id}:${world.landVersion ?? 0}`));
+  const name = made.name ?? returning?.formerName ?? nameOf(world, parent, leaving.map(index => geometry.names[index]), city, chance(`${world.id}:name:${id}:${world.landVersion ?? 0}`));
   Object.assign(child, initDomestic({ ...child, income: Math.round(parent.income * share) }, now), {
     id, name, historicalName: name, startingName: null, isoA3: returning?.isoA3 ?? null, historicalLeader: null, historicalEvidence: returning?.historicalEvidence ?? { religion: null, civicBeliefs: null },
     historicalNotes: `Broke away from ${parent.name}.`, partySource: null, owner: null, lastSeen: 0,
@@ -73,18 +84,36 @@ export function divideNation(world, parent, now) {
     neighbors: [...new Set([parent.id, ...(parent.neighbors ?? [])])], population: Math.round((parent.population ?? 0) * share), income: Math.round(parent.income * share), treasury: Math.round((parent.treasury ?? 0) * share), religionPolicy: null,
   });
   child.party = child.parties?.find(party => party !== parent.party) ?? child.party;
-  child.leader = inventLeader(child, `${world.id}:${id}:${world.landVersion ?? 0}`);
-  child.life = { ...structuredClone(parent.life), traits: inventTraits(`${world.id}:${id}:${world.landVersion ?? 0}`), since: now, stability: 46, prosperity: Math.max(20, parent.life.prosperity - 6), base: Math.max(26, Math.min(76, parent.life.base + Math.round((roll - .5) * 24))), bornAt: now };
+  child.leader = made.leader ?? inventLeader(child, `${world.id}:${id}:${world.landVersion ?? 0}`);
+  child.life = { ...structuredClone(parent.life), traits: made.traits ?? inventTraits(`${world.id}:${id}:${world.landVersion ?? 0}`), since: now, stability: 46, prosperity: Math.max(20, parent.life.prosperity - 6), base: Math.max(26, Math.min(76, parent.life.base + Math.round((roll - .5) * 24))), bornAt: now };
   for (const key of ['lean', 'movement', 'former', 'occupiedAt']) delete child.life[key];
   scale(child.militaryPool, share);
   scale(parent.militaryPool, 1 - share * .8);
   parent.population = Math.round((parent.population ?? 0) * (1 - share));
   parent.income = Math.round(parent.income * (1 - share * .8));
   delete parent.territoryHoldings;
-  if (returning && parts.length === 2 && parent.formerName) { parent.name = parent.formerName; delete parent.formerName; }
+  delete child.occupiedBy;
+  delete child.gone;
+  delete child.shield;
+  if (returning && seam && parent.formerName) { parent.name = parent.formerName; delete parent.formerName; }
   world.nations[id] = child;
   settleLand(world, { [id]: gather(leaving.map(index => all[index])), [parent.id]: gather(all.filter((_, index) => !gone.has(index))) });
   return child;
+}
+
+// Hands land from one country to another, with the people who live there.
+export function cede(world, from, to, sectors) {
+  const all = pieces(landOf(world, from.id, landGeometry(world, from.id).seeds.length));
+  const gone = new Set(sectors);
+  if (!gone.size || gone.size >= all.length) return false;
+  const held = pieces(landOf(world, to.id, landGeometry(world, to.id)?.seeds.length ?? 0));
+  const moved = Math.round((from.population ?? 0) * Math.min(.5, gone.size / all.length * .6));
+  from.population -= moved;
+  to.population = (to.population ?? 0) + moved;
+  for (const nation of [from, to]) delete nation.territoryHoldings;
+  from.neighbors = [...new Set([...(from.neighbors ?? []), to.id])];
+  settleLand(world, { [to.id]: gather([...held, ...all.filter((_, index) => gone.has(index))]), [from.id]: gather(all.filter((_, index) => !gone.has(index))) });
+  return true;
 }
 
 function scale(pool, share) {
@@ -131,6 +160,7 @@ export function uniteNations(world, one, two, name) {
   const { watcher } = world;
   if (watcher) {
     for (const god of [watcher.god, ...watcher.rivals]) {
+      if (god.temples) god.temples = god.temples.filter(temple => temple.nation !== two.id || !god.temples.some(other => other.nation === one.id)).map(temple => temple.nation === two.id ? { ...temple, nation: one.id } : temple);
       const held = god.favourites.find(item => item.nation === two.id);
       if (!held) continue;
       if (god.favourites.some(item => item.nation === one.id)) god.favourites = god.favourites.filter(item => item !== held);

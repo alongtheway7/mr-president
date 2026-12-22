@@ -629,7 +629,7 @@ function resolveElection(n, world, now, emit) {
   const roll = world.living ? chance(`${world.id}:election:${n.id}:${n.nextElectionAt}`) : Math.random();
   const sways = n.sways?.filter(sway => sway.polls <= now) ?? [];
   const pushed = sways.length ? swayOf(n) : 0;
-  const won = n.candidate && roll * 100 < Math.max(3, Math.min(97, electionChance(n) + pushed));
+  const won = n.backed && !pushed ? true : (n.candidate || n.backed) && roll * 100 < Math.max(3, Math.min(97, electionChance(n) + (n.backed ?? 0) + pushed));
   const causes = pushEvents(sways);
   if (n.sways || world.watcher) n.lastElection = { won, name: won ? n.leader : next.name, at: world.lastTick, polls: n.nextElectionAt };
   if (n.sways) {
@@ -921,7 +921,8 @@ function governAlone(n, world, now, days, emit) {
     return;
   }
   const { leader } = n;
-  if (advanceCrisis(n, world, now, days, emit) || n.leader !== leader) return;
+  // In a timeline, only history or a god brings down the leaders it is about.
+  if (n.backed ? (n.coupDays = 0, n.unrestDays = 0, n.impeachment = null, n.misconduct = false) : advanceCrisis(n, world, now, days, emit) || n.leader !== leader) return;
   resolveElection(n, world, now, emit);
   resolveMidterm(n, world, now, emit);
   if (n.pendingReform) {

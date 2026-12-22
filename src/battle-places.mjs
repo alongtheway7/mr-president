@@ -16,6 +16,8 @@ const geometryOf = (world, id) => {
 };
 const altered = new Map();
 export const landGeometry = geometryOf;
+// What each part of a country was called on the original map, whoever holds it now.
+export const partNames = (world, id) => isAltered(world, id) ? world.lands[id].flatMap(([base, sectors]) => sectors.map(sector => catalogOf(world)?.geometry[base]?.names[sector])) : geometryOf(world, id)?.names ?? [];
 
 // Towns by sector: for each, a list of [name, coordinates, nearby, population].
 export function landPlaces(world, id) {

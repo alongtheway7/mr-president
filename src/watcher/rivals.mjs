@@ -48,7 +48,8 @@ function wishes(world, rival, nature, next, now, gentle) {
   const spared = gentle || rival.truceUntil > now;
   const want = (power, weight, fields) => { if (nature.likes[power] && weight > 0) list.push([nature.likes[power] * weight, { power, ...fields }]); };
   for (const war of world.wars) {
-    if (war.status === 'ended') continue;
+    // The wars of a timeline are between history and the player.
+    if (war.status === 'ended' || war.history) continue;
     for (const [side, ids] of [['attackers', war.attackers], ['defenders', war.defenders]]) {
       const cares = ids.some(id => own.has(id)) ? 3 : side === (nature.id === 'korrin' ? 'attackers' : 'defenders') ? .5 : 0;
       const against = war[side === 'attackers' ? 'defenders' : 'attackers'].some(id => yours.has(id));

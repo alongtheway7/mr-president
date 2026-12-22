@@ -9,16 +9,23 @@ import { colourMap, countryGeometry, inPolygon, subdivisionGeometry } from './ge
 const root = new URL('../', import.meta.url);
 const read = async file => JSON.parse(await readFile(new URL(file, root), 'utf8'));
 const index = await read('public/data/index.json');
+// The historical timelines use the same maps, with their empires divided along the borders that followed. They have files of
+// their own, so that ordinary worlds from the same years keep the sectors they began with. See build-successors.py.
+const successors = await read('public/data/successors.json');
+const TIMELINE_MAPS = { 1914: 'world-1914.geojson', 1938: 'world-1938.geojson', 1962: 'world-1960.geojson', 1991: 'world-1991.geojson' };
+const timelines = Object.entries(TIMELINE_MAPS).map(([year, from]) => ({ ...index.find(entry => entry.file === from), year: Number(year), from, file: `history-${year}.geojson`, timeline: true, empires: successors[year] }));
+const pieceKey = (year, id) => `parts-${year}-${id}`;
 
 // The map files take a while to work out and depend only on these inputs, so they are kept until one changes.
 const STAMP = new URL('node_modules/.cache/mr-president-atlas.json', root);
-const inputs = ['public/data/index.json', 'public/data/us-states.geojson', 'scripts/battle-places.json', 'scripts/geometry.mjs', 'scripts/build.mjs', 'package-lock.json',
+const inputs = ['public/data/index.json', 'public/data/us-states.geojson', 'scripts/battle-places.json', 'scripts/geometry.mjs', 'scripts/build.mjs', 'package-lock.json', 'public/data/successors.json',
   ...index.map(entry => `public/data/${entry.file}`)];
 const inputHash = createHash('sha256');
 for (const file of inputs) inputHash.update(file).update(await readFile(new URL(file, root)));
 const inputKey = inputHash.digest('hex');
 const outputs = ['src/map-catalog.generated.mjs', 'public/data/topo/us-states.json',
-  ...index.flatMap(({ file }) => ['geometry', 'topo'].map(folder => `public/data/${folder}/${file.replace('.geojson', '.json')}`))];
+  ...timelines.flatMap(({ year, empires }) => Object.keys(empires).map(id => `public/data/topo/${pieceKey(year, id)}.json`)),
+  ...[...index, ...timelines].flatMap(({ file }) => ['geometry', 'topo'].map(folder => `public/data/${folder}/${file.replace('.geojson', '.json')}`))];
 const held = await readFile(STAMP, 'utf8').then(JSON.parse, () => null);
 // Compares sizes as well, so that a half-written or edited file is made again.
 const sizes = () => Promise.all(outputs.map(file => stat(new URL(file, root)).then(entry => entry.size, () => -1)));
@@ -133,8 +140,17 @@ await writeFile(new URL('public/data/topo/us-states.json', root), usStatesTopo);
 versions.push(createHash('sha256').update(usStatesTopo).digest('hex'));
 const usStatePlaces = subdivisionBattlePlaces(usStatesSubdivisions);
 const isModernUs = (year, id) => year >= 1959 && ['united-states', 'united-states-of-america'].includes(id);
-const catalogs = await Promise.all(index.map(async entry => {
-  const collection = await read(`public/data/${entry.file}`);
+const catalogs = await Promise.all([...timelines, ...index].map(async ({ empires, from, ...entry }) => {
+  const collection = await read(`public/data/${from ?? entry.file}`);
+  const divided = {};
+  for (const [id, parts] of Object.entries(empires ?? {})) {
+    const pieces = { type: 'FeatureCollection', features: parts.map(({ name, geometry }) => ({ type: 'Feature', properties: { name }, geometry })) };
+    const shape = subdivisionGeometry(pieces);
+    divided[id] = { ...shape, places: subdivisionBattlePlaces(shape) };
+    const topo = JSON.stringify(topology({ parts: pieces }, QUANTIZATION));
+    await writeFile(new URL(`public/data/topo/${pieceKey(entry.year, id)}.json`, root), topo);
+    versions.push(createHash('sha256').update(topo).digest('hex'));
+  }
   const neighbors = borderNeighbors(collection.features);
   const nations = collection.features.flatMap(({ properties: p }) => p.playable ? [{
     id: p.id, historicalName: p.historicalName, centroid: p.centroid,
@@ -152,9 +168,9 @@ const catalogs = await Promise.all(index.map(async entry => {
     if (!playable) continue;
     const shape = countryGeometry(feature.geometry);
     const subdivided = isModernUs(entry.year, id);
-    const seeds = subdivided ? usStatesSubdivisions.seeds : shape.seeds;
-    const names = subdivided ? usStatesSubdivisions.names : shape.names;
-    const locations = subdivided ? usStatePlaces : battlePlaces(feature, shape);
+    const empire = divided[id];
+    const { seeds, names } = empire ?? (subdivided ? usStatesSubdivisions : shape);
+    const locations = empire ? empire.places : subdivided ? usStatePlaces : battlePlaces(feature, shape);
     if (locations) placesByNation[id] = locations;
     const { home, label, area, outline } = shape;
     // The server orders fronts by distance; the browser draws sectors, labels and colours.
@@ -162,7 +178,7 @@ const catalogs = await Promise.all(index.map(async entry => {
     // City lights: longitude, latitude and brightness of the largest places.
     const cities = (locations ?? []).flat().filter(place => place[3] > 0).sort((a, b) => b[3] - a[3]).slice(0, 40)
       .map(([, [lon, lat],, people]) => [Math.round(lon * 100) / 100, Math.round(lat * 100) / 100, Math.round(Math.min(1, Math.sqrt(people / 8e6)) * 100) / 100]);
-    atlas[id] = { home, seeds, names, cities, label, area, outline, tone: tones.get(id), ...(subdivided ? { subdivisions: 'us-states' } : {}) };
+    atlas[id] = { home, seeds, names, cities, label, area, outline, tone: tones.get(id), ...(empire ? { subdivisions: pieceKey(entry.year, id) } : subdivided ? { subdivisions: 'us-states' } : {}) };
   }
   const file = entry.file.replace('.geojson', '.json');
   const files = [['geometry', JSON.stringify(atlas)], ['topo', JSON.stringify(topology({ countries: collection }, QUANTIZATION))]];

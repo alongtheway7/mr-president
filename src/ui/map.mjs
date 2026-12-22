@@ -37,7 +37,7 @@ const religionColors = new Map([
   ['Judaism', 'judaism'], ['Religiously unaffiliated', 'unaffiliated'],
 ]);
 
-function prepareFeature(feature) {
+export function prepareFeature(feature) {
   feature.geometry.coordinates.forEach(polygon => polygon.forEach((ring, index) => {
     const clockwise = geoArea({ type: 'Polygon', coordinates: [ring] }) <= 2 * Math.PI;
     if ((index === 0) !== clockwise) ring.reverse();
@@ -974,7 +974,8 @@ export function createMapController({ renderDesk, onWatchChange }) {
       territoryLayer.append(shape);
       app.shapes.set(id, shape);
       const subKey = app.base.geometry.get(id)?.subdivisions;
-      const subFeatures = subKey ? app.subdivisions.get(subKey) : null;
+      // The lines an empire will break along are not shown before it does.
+      const subFeatures = subKey === 'us-states' ? app.subdivisions.get(subKey) : null;
       if (subFeatures?.length) {
         for (const sub of subFeatures) {
           subdivisionLayer.append(svg('path', {

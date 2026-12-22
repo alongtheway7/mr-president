@@ -79,6 +79,8 @@ export const app = {
   edges: new Map(),
   replay: null,
   stake: null,
+  pressureOpen: null,
+  beginning: false, // choosing another world while in one
   nameLayer: null,
   glowLayer: null,
   viewTouched: false,
@@ -274,6 +276,8 @@ export function drawClock() {
   byId('game-clock').title = current ? `Time runs ${speed} times faster here. A day passes in ${formatRealDuration(86_400_000 / speed)}.` : '';
   document.querySelectorAll('[data-countdown]').forEach(node => { node.textContent = countdown(Number(node.dataset.countdown)); });
 }
+
+export const plural = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 // A country that joined another is found where it went.
 export function landlord(id) {

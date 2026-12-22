@@ -13,7 +13,7 @@ import { nearby } from './geography.mjs';
 import { GAME_DAY, markOf } from './events.mjs';
 import { hasTrait, regionOf, REGIONS } from './leaders.mjs';
 import { chance, pick, stream } from './seeded.mjs';
-import { fadeFates, fateOf, pushEvents } from './watcher/pushes.mjs';
+import { LONG_PUSH, fadeFates, fateOf, pushEvents } from './watcher/pushes.mjs';
 
 const hour = 60 * 60 * 1000;
 const oneDay = 24 * 60 * 60 * 1000;
@@ -1054,6 +1054,31 @@ function sectorChanges(before, after) {
   }));
 }
 
+// Wars of record run for as long as they did, not for one campaign. history = { days, side, reach, ratio, tilt }: left alone,
+// the front moves `reach` toward `side` over that many days. What gods and events do to it is added to that.
+function historySpeed(world, war, balance) {
+  const { days, side, reach, tilt = 0, from = 0 } = war.history;
+  const front = war.progress - war.defenseProgress;
+  const push = fateOf(war) * LONG_PUSH;
+  // Once its course is run, a war of record stands still until something ends it.
+  if (war.battleDays > from + days) return push;
+  const sign = side === 'attackers' ? 1 : -1;
+  const strength = clamp(Math.log(balance / (war.history.ratio ||= balance)) * .3, -.2, .2);
+  const drift = (sign * (reach - tilt) + strength) / days;
+  // Only a god can carry the front all the way.
+  return (Math.abs(front) > .92 && Math.sign(drift) === Math.sign(front) ? 0 : drift) + push;
+}
+// Starts a war that the record knows about, whatever else its countries are doing.
+export function beginHistoricWar(world, attacker, target, now, emit, { days, side, reach, attackers = [], defenders = [], why }) {
+  const war = { id: `h-${world.sequence = (world.sequence ?? 0) + 1}`, attacker: attacker.id, defender: target.id, attackers: [attacker.id, ...attackers], defenders: [target.id, ...defenders], declaredAt: now, startsAt: now, status: 'active',
+    requiresPlayerWarning: false, progress: 0, defenseProgress: 0, battleDays: 0, history: { days, side, reach }, why };
+  world.wars.unshift(war);
+  recordRelation(world, attacker.id, target.id, 'rival', now);
+  emit('war', `${attacker.name} declared war on ${target.name}.`, { level: 'murmur', nations: [attacker.id, target.id] });
+  return war;
+}
+export const endHistoricWar = (world, war, result, now, emit) => finishWar(world, war, result, now, emit);
+
 // Ends a war where it stands, without a winner.
 export const callTruce = (world, war, now, emit) => finishWar(world, war, 'peace', now, emit);
 
@@ -1745,10 +1770,11 @@ function advanceWarStep(world, war, from, to, emit) {
   const rawBalance = clamp((offense - defense) / (offense + defense || 1) + fateOf(war), -1, 1);
   const pushingSide = rawBalance >= 0 ? 'attackers' : 'defenders';
   const pushingStance = BATTLE_STANCES[dominantStance(war, pushingSide)] ?? BATTLE_STANCES.balanced;
-  const speed = rawBalance * 0.07 * arms.breakthroughFactor[pushingSide] * pushingStance.speedBonus * currentPhase.speed;
+  const speed = war.history ? historySpeed(world, war, offense / (defense || 1)) : rawBalance * 0.07 * arms.breakthroughFactor[pushingSide] * pushingStance.speedBonus * currentPhase.speed;
   const front = war.progress - war.defenseProgress;
   const timeToLimit = speed > 0 ? (1 - front) / speed : speed < 0 ? (-1 - front) / speed : Infinity;
-  const battleDays = Math.min(days, timeToLimit, 80 - war.battleDays);
+  const longest = war.history ? (war.history.from ?? 0) + war.history.days * 1.6 + 60 : 80;
+  const battleDays = Math.min(days, timeToLimit, Math.max(1e-6, longest - war.battleDays));
   const nextFront = clamp(front + speed * battleDays, -1, 1);
   war.progress = Math.max(0, nextFront);
   war.defenseProgress = Math.max(0, -nextFront);
@@ -1794,8 +1820,8 @@ function advanceWarStep(world, war, from, to, emit) {
     finishWar(world, war, 'peace', endedAt, emit, 'war-aim');
   } else if (nextFront >= 1 - 1e-10) finishWar(world, war, 'attackers', endedAt, emit, 'front-limit');
   else if (nextFront <= -1 + 1e-10) finishWar(world, war, 'defenders', endedAt, emit, 'front-limit');
-  else if (war.battleDays >= 80) {
-    const result = nextFront >= 0.6 ? 'attackers' : nextFront <= -0.6 ? 'defenders' : 'peace';
+  else if (war.battleDays >= longest - 1e-5) {
+    const result = war.history ? 'peace' : nextFront >= 0.6 ? 'attackers' : nextFront <= -0.6 ? 'defenders' : 'peace';
     if (result === 'attackers') war.progress = 1;
     if (result === 'defenders') war.defenseProgress = 1;
     finishWar(world, war, result, endedAt, emit, 'campaign-limit');
@@ -1879,7 +1905,7 @@ function advanceRegions(world, to, emit) {
 // Two AI governments whose war is going nowhere stop fighting.
 function tireOfWar(world, day, to, emit) {
   for (const war of world.wars) {
-    if (war.status !== 'active' || war.battleDays < 25 || [...war.attackers, ...war.defenders].some(id => world.nations[id].owner)) continue;
+    if (war.status !== 'active' || war.history || war.battleDays < 25 || [...war.attackers, ...war.defenders].some(id => world.nations[id].owner)) continue;
     if (Math.abs(war.progress - war.defenseProgress) < .18 && chance(`${world.id}:${war.attacker}:${war.defender}:${war.declaredAt}:${day}`) < .07) finishWar(world, war, 'peace', to, emit);
   }
 }
@@ -1892,16 +1918,17 @@ function reviewRegion(world, region, key, to, emit) {
   const roll = next();
   if (roll >= .3) return;
   const fighting = new Set(world.wars.filter(war => war.status !== 'ended').flatMap(war => [...war.attackers, ...war.defenders]));
-  const free = Object.values(world.nations).filter(nation => !nation.owner && nation.life && !nation.occupiedBy && !fighting.has(nation.id));
+  // While a timeline runs, the countries it is about leave their quarrels to history.
+  const free = Object.values(world.nations).filter(nation => !nation.owner && nation.life && !nation.occupiedBy && !fighting.has(nation.id) && !world.timeline?.cast.includes(nation.id));
   const locals = free.filter(nation => regionOf(nation) === region).map(nation => [next(), nation]).sort((a, b) => a[0] - b[0]).map(([, nation]) => nation);
   const mine = new Set(locals.map(nation => nation.id));
   const ready = new Set(free.map(nation => nation.id));
   const pacts = status => Object.values(world.relations).filter(entry => entry.status === status && !entry.historical &&
     entry.countries.some(id => mine.has(id)) && entry.countries.every(id => ready.has(id)));
   if (roll < .11) {
-    const wars = world.wars.filter(war => war.status !== 'ended').length;
+    const wars = world.wars.filter(war => war.status !== 'ended' && !war.history).length;
     const held = Object.values(world.nations).filter(nation => nation.occupiedBy).length;
-    if (wars >= LIVING_WARS.most || held > Object.keys(world.nations).length * LIVING_WARS.occupiedShare) return;
+    if (wars >= (world.timeline ? 2 : LIVING_WARS.most) || held > Object.keys(world.nations).length * LIVING_WARS.occupiedShare) return;
     const now = domesticTime(world, to);
     let best = null;
     for (const entry of pacts('rival')) {
@@ -1958,6 +1985,7 @@ function advanceAi(world, to, emit, queueMail) {
   const selections = unclaimed.map(nation => [hash(seed, nation.id), nation]).sort((left, right) => left[0] - right[0]);
   // Keep voluntary intervention by established game rivals in already-active wars.
   for (const war of world.wars) {
+    if (war.history) continue;
     if (war.status !== 'active' || to > war.startsAt + 36 * hour || battleUntil(world, war, to) < to) continue;
     for (const side of ['defenders', 'attackers']) {
       const opposing = war[otherSide(side)];
@@ -2024,6 +2052,8 @@ export function advanceDiplomacy(world, from, to, emit, queueMail) {
   settlePublicOutreach(world, to);
   for (const war of world.wars) {
     advanceWar(world, war, from, to, emit);
+    // Who joins a war of record, and when, is for history to say.
+    if (war.history) continue;
     if ((world.activeUntil ?? 0) >= to) reviewAllyCalls(world, war, to, emit);
     coalitionSupport(world, war, to, emit);
   }

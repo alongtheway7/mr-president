@@ -31,9 +31,15 @@ export function levelAt(points) {
 export const rankAt = level => RANKS.findLast(rank => level >= rank.from);
 
 const between = (level, low, high) => low + (high - low) * (level - 1) / (MAX_LEVEL - 1);
-export const influenceCap = level => Math.round(between(level, 100, 600) / 10) * 10;
-// Each game day. At 192×, a real hour holds eight game days: 2 an hour at first and 8 at the top.
-export const influencePerDay = level => between(level, .25, 1);
+export const influenceCap = level => Math.round(between(level, 160, 800) / 10) * 10;
+// Each game day. At 192×, a real hour holds eight game days: about 3 an hour at first and 20 at the top.
+export const influencePerDay = level => between(level, .4, 2.5);
+// A temple is Influence spent once that pays for as long as it stands, and pays more the more its people love you.
+export const TEMPLE_NEEDS = 25; // devotion
+export const TEMPLE_KEEPS = 8;
+export const templesAt = level => 1 + Math.floor(level / 2);
+export const templeCost = standing => 40 + standing * 20;
+export const templePays = devotion => .12 + Math.min(100, devotion) * .0014;
 export const favouritesAt = level => level >= 19 ? 3 : level >= 7 ? 2 : 1;
 export const domainPoints = domains => Object.values(domains ?? {}).reduce((sum, value) => sum + value, 0);
 export const unspentPoints = god => Math.max(0, levelAt(god.points).level - domainPoints(god.domains));

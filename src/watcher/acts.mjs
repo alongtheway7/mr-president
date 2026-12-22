@@ -16,6 +16,7 @@ import { levelAt } from './levels.mjs';
 import { LEANS, POWERS, quote, regionAround, relationBetween, SHIELD_DAYS, WARD_DAYS } from './powers.mjs';
 import { divideNation, uniteNations } from '../currents/nations.mjs';
 import { callTruce } from '../diplomacy.mjs';
+import { bend, pressureById } from '../timelines/engine.mjs';
 
 const ACTS_KEPT = 40;
 const RECENT_KEPT = 40;
@@ -35,6 +36,8 @@ export function changeDevotion(world, nationId, god, amount) {
 
 export function addPoints(world, actor, points) {
   const before = levelAt(actor.points).level;
+  // A timeline seen through before has less left to teach.
+  points *= actor.rate ?? 1;
   actor.points = Math.round((actor.points + points) * 10) / 10;
   const after = levelAt(actor.points).level;
   if (after > before && actor.id === 'you') world.watcher.rose = { level: after, at: world.lastTick };
@@ -62,6 +65,7 @@ export function titleOf(world, request) {
     case 'prophet': return `Raised a prophet of ${faithName(world, option)} in ${name(target)}`;
     case 'regime': return `Planted the idea of ${SYSTEMS[option]} in ${name(target)}`;
     case 'death': return `Reached for ${world.nations[target].leader} of ${name(target)}`;
+    case 'fate': return `Leaned ${option} history: ${pressureById(world, request.fate).title}`;
     case 'muse': return `Sent a muse to ${name(target)}`;
     case 'shield': return `Shielded ${world.nations[target].leader} of ${name(target)}`;
     case 'topple': return `Moved against ${world.nations[target].leader} of ${name(target)}`;
@@ -89,11 +93,11 @@ export function cast(world, actor, request, real, emit) {
   const power = POWERS[request.power];
   const { watcher } = world;
   actor.influence = Math.round((actor.influence - terms.cost) * 100) / 100;
-  const key = request.war ?? request.target;
+  const key = request.fate ?? request.war ?? request.target;
   actor.recent = [{ power: request.power, target: key, at: now }, ...(actor.recent ?? [])].slice(0, RECENT_KEPT);
   const act = {
     id: `${actor.id}-${watcher.sequence = (watcher.sequence ?? 0) + 1}`, by: actor.id, power: request.power, target: terms.target, option: request.option ?? null,
-    ...(request.other ? { other: request.other } : {}), ...(request.war ? { war: request.war } : {}), cost: terms.cost, at: real, due: now + terms.days * GAME_DAY,
+    ...(request.other ? { other: request.other } : {}), ...(request.war ? { war: request.war } : {}), ...(request.fate ? { fate: request.fate } : {}), cost: terms.cost, at: real, due: now + terms.days * GAME_DAY,
     status: 'waiting', odds: terms.chance ?? terms.shift.after, backfire: terms.backfire, tired: terms.tired, title: titleOf(world, request), echoes: [], count: 0,
   };
   if (terms.shift) Object.assign(act, { before: terms.shift.before, strength: terms.shift.strength });
@@ -141,6 +145,10 @@ export function settle(world, actor, act, real, emit) {
   const tell = (kind, message, extra) => emit(kind, message, { level: 'story', nations: [nation.id, ...(other ? [other.id] : [])], at: real, ...details(act, extra) });
   const why = (yours, theirs = 'Nobody can say what set it off.') => say(you, yours, theirs);
 
+  if (act.power === 'fate') {
+    bend(world, act.fate, act.option === 'with' ? act.strength : -act.strength);
+    return finish(act, 'working', 'History has felt it. You will know when the day comes.', null);
+  }
   if (act.power === 'tide') {
     const war = world.wars.find(item => item.id === act.war && item.status !== 'ended');
     if (!war) return finish(act, 'missed', 'The war ended first.');
@@ -447,6 +455,12 @@ const FAILURE = {};
 export function closePushes(world) {
   for (const act of [...world.watcher.acts, ...world.watcher.rivals.flatMap(rival => rival.acts ?? [])]) {
     if (act.status !== 'working') continue;
+    if (act.power === 'fate') {
+      const done = world.timeline?.done[act.fate];
+      if (done || !world.timeline?.running) finish(act, !done ? 'faded' : done.went === (act.option === 'with') ? 'worked' : 'failed', !done ? 'The story ended first.' : done.went ? 'It happened here too.' : 'It did not happen here.');
+      if (act.status === 'worked') addPoints(world, actorOf(world, act.by), act.cost * .25);
+      continue;
+    }
     if (act.power === 'tide') {
       const war = world.wars.find(item => item.id === act.war);
       if (war && war.status !== 'ended') continue;

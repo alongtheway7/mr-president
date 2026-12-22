@@ -79,6 +79,7 @@ function following() {
   return `<section><header><h2>Following</h2><button type="button" class="text-button" data-cmd="alerts" aria-pressed="${alertsOn()}">${icon('bell')}${alertsOn() ? 'Alerts on' : 'Alert me'}</button></header><ul class="rows">${rows}</ul></section>`;
 }
 
+export { renderTimeline } from './timeline-view.mjs';
 export function renderWorld(extras = '', lead = '', fate = '', era = '') {
   const { world } = app.state;
   if (!world) return `<section><h2>No world yet</h2><p class="quiet-text">It will appear here once the administrator opens one.</p></section>`;

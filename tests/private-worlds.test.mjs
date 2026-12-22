@@ -140,8 +140,8 @@ test('a lost alarm is set again, and what was witnessed is kept', async t => {
   object.world.watcher.god.influence = 10;
   object.world.events.unshift({ ...object.world.events[0], id: ++object.world.eventSequence, level: 'headline' });
   clock += 1000;
-  assert.equal((await call(object)).world.watcher.influence, 13);
-  assert.equal(room(home.db).object.world.watcher.god.influence, 13);
+  assert.equal((await call(object)).world.watcher.influence, 14);
+  assert.equal(room(home.db).object.world.watcher.god.influence, 14);
 });
 
 test('signed-in players reach their own room and visitors the shared one', async () => {

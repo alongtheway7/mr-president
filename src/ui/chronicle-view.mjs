@@ -2,6 +2,7 @@
 import { icon, iconFor, tintFor } from './icons.mjs';
 import { app, html, request, toast } from './store.mjs';
 import { renderAges } from './fate-view.mjs';
+import { renderRecord } from './timeline-view.mjs';
 import { dayOf } from './world-view.mjs';
 
 export const TOPICS = [
@@ -116,7 +117,7 @@ export function renderChronicle() {
       <label><span class="visually-hidden">Subject</span><select name="topic">${TOPICS.map(topic => option(topic.id, topic.name, chronicle.topic)).join('')}</select></label>
       <label><span class="visually-hidden">How much detail</span><select name="level">${LEVEL_NAMES.map(([id, name]) => option(id, name, chronicle.level)).join('')}</select></label>
     </form>
-    ${nation ? '<button type="button" class="text-button" data-cmd="history-of" data-id="">Show the whole world</button>' : `<button type="button" class="button replay-open" data-cmd="replay">${icon('play')}Replay the map</button>${renderAges()}`}
+    ${nation ? '<button type="button" class="text-button" data-cmd="history-of" data-id="">Show the whole world</button>' : `<button type="button" class="button replay-open" data-cmd="replay">${icon('play')}Replay the map</button>${renderRecord()}${renderAges()}`}
     ${days.map(group => `<section class="day"><h3>${html(group.day)}</h3><ol class="events">${group.events.map(row).join('')}</ol></section>`).join('')}
     ${chronicle.loading ? '<div class="waiting" aria-label="Loading"><i></i><i></i><i></i></div>' : ''}
     ${!chronicle.loading && !days.length ? `<p class="quiet-text">${chronicle.failed ? 'The chronicle could not be reached. It will be tried again shortly.' : 'Nothing in the record matches.'}</p>` : ''}

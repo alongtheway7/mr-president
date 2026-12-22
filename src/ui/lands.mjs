@@ -29,6 +29,9 @@ export function applyLands() {
     const coordinates = parts.flatMap(([base, sectors]) => {
       const { type, coordinates: polygons } = app.base.features.get(base).geometry;
       const geo = app.base.geometry.get(base);
+      const drawn = geo.subdivisions && app.subdivisions.get(geo.subdivisions);
+      // Real borders are used where the atlas has them.
+      if (drawn) return sectors.flatMap(sector => { const { type: kind, coordinates: rings } = drawn[sector].geometry; return kind === 'Polygon' ? [rings] : rings; });
       return piecePolygons(type === 'Polygon' ? [polygons] : polygons, geo.home, geo.seeds, sectors);
     });
     app.features.set(id, { type: 'Feature', properties: { ...app.base.features.get(id)?.properties, id, name, historicalName: app.base.features.get(id)?.properties.historicalName ?? name, playable: true, centroid: label }, geometry: { type: 'MultiPolygon', coordinates } });

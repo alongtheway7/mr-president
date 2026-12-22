@@ -6,7 +6,8 @@ import { renderLanding, renderScreens } from './ui/shell.mjs';
 import { chronicle, loadCauses, loadChronicle, renderChronicle } from './ui/chronicle-view.mjs';
 import { loadCountry, renderCountry } from './ui/country-view.mjs';
 import { alertFollowed, digestOf, follows, lastVisit, rememberVisit, switchAlerts, toggleFollow } from './ui/follow.mjs';
-import { companyLine, genesisForm, renderGenesis, renderRise } from './ui/genesis.mjs';
+import { openingOf, renderEnding, worldList } from './ui/timeline-view.mjs';
+import { companyLine, goalChoice, renderGenesis, renderRise } from './ui/genesis.mjs';
 import { icon, mark, tintFor } from './ui/icons.mjs';
 import { loadQuote, renderHand, renderInfluence, renderPowers } from './ui/powers-view.mjs';
 import { castAt, drawSky, pulseAt, pulseNews } from './ui/sky.mjs';
@@ -14,7 +15,7 @@ import { ageSummary, announceFate, eraLine, renderOmens, stakeNow } from './ui/f
 import { closeMoment, forgetMoments, nextMoment, showMoment } from './ui/globe.mjs';
 import { closeReplay, openReplay, toggleReplay } from './ui/replay.mjs';
 import { playSound, soundOn, switchSound, wakeSound } from './ui/sound.mjs';
-import { rankedStories, renderTicker, renderVitals, renderWorld, vitalOf } from './ui/world-view.mjs';
+import { rankedStories, renderTimeline, renderTicker, renderVitals, renderWorld, vitalOf } from './ui/world-view.mjs';
 import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
 import { createLiveChannel } from './ui/live.mjs';
 import { renderAdmin } from './ui/desk-domestic.mjs';
@@ -77,7 +78,7 @@ function renderDesk(force = false) {
   const typed = typing?.matches('[data-chronicle]') ? { name: document.activeElement.name, at: document.activeElement.selectionStart, value: document.activeElement.value } : null;
   const views = {
     battle: () => '',
-    world: () => renderWorld(renderHand(), firstSteps(), renderOmens(), eraLine()),
+    world: () => renderWorld(renderHand(), firstSteps(), renderOmens(), renderTimeline() || eraLine()),
     brief: renderCountry,
     powers: renderPowers,
     chronicle: renderChronicle,
@@ -212,7 +213,7 @@ function followNews() {
   announceFate();
   const loud = fresh.filter(event => ['headline', 'epoch'].includes(event.level) || (event.level === 'story' && event.nations.some(follows)));
   if (loud.length) playSound(loud.some(event => event.level === 'epoch') ? 'epoch' : loud[0].kind);
-  for (const event of fresh.filter(item => item.level === 'epoch').reverse()) showMoment(event, event.type === 'era-ends' && world.ages[0] ? ageSummary(world.ages[0]) : '');
+  for (const event of fresh.filter(item => item.level === 'epoch').reverse()) showMoment(event, event.type === 'era-ends' && world.ages[0] ? ageSummary(world.ages[0]) : event.type === 'timeline-ends' ? renderEnding(world.timeline?.summary) : '');
   renderTicker();
   prepareDigest();
   if (!document.hidden) rememberVisit(world.id, app.lastResponse);
@@ -398,6 +399,14 @@ function renderTime() {
   root.innerHTML = markup;
 }
 
+// Going from one world to another.
+async function travel(action) {
+  document.body.classList.add('hush');
+  const done = await post('/api/action', action);
+  document.body.classList.remove('hush');
+  return done;
+}
+
 // Casting takes a moment of holding still, so that nothing this large happens by a slip of the finger.
 const HOLD = 850;
 let holding = null;
@@ -416,19 +425,19 @@ async function release() {
   const { casting } = app;
   if (!casting?.terms || casting.sending) return;
   casting.sending = true;
-  const { power, target, other, war, option, boost, terms } = casting;
+  const { power, target, other, war, fate, option, boost, terms } = casting;
   document.body.classList.add('hush');
   setTimeout(() => document.body.classList.remove('hush'), 2200);
-  const fields = { power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(option ? { option } : {}), boost, price: terms.cost };
+  const fields = { power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(fate ? { fate } : {}), ...(option ? { option } : {}), boost, price: terms.cost };
   if (await act('cast', fields)) {
     playSound('cast');
     app.casting = null;
     const places = war ? (app.state.world.wars.find(item => item.id === war) ?? {}) : null;
-    const lit = places ? [places[option === 'attackers' ? 'attacker' : 'defender']].filter(Boolean) : [target, other].filter(Boolean);
+    const lit = places ? [places[option === 'attackers' ? 'attacker' : 'defender']].filter(Boolean) : fate ? [terms.target].filter(Boolean) : [target, other].filter(Boolean);
     if (lit[0]) mapController.frameCountry(lit[0]);
     castAt(lit);
     const seen = power === 'sight' && app.state.world.watcher.acts.find(item => item.power === 'sight');
-    toast(seen ? seen.note : terms.days ? `Done. The world will answer in ${terms.days} ${terms.days === 1 ? 'day' : 'days'}.` : 'Done. It is already at work.');
+    toast(seen ? seen.note : fate ? 'History has felt it.' : terms.days ? `Done. The world will answer in ${terms.days} ${terms.days === 1 ? 'day' : 'days'}.` : 'Done. It is already at work.');
     renderDesk(true);
   } else {
     casting.sending = false;
@@ -452,7 +461,8 @@ document.addEventListener('change', event => {
     app.casting.war = event.target.value || null;
     app.casting.option = null;
     renderDesk(true);
-  } else if (event.target.name === 'rivals' && byId('company')) document.querySelectorAll('#company').forEach(node => { node.textContent = companyLine(event.target.value); });
+  } else if (event.target.name === 'timeline' && event.target.form?.id === 'genesis') event.target.form.querySelector('#moment-choice').innerHTML = goalChoice(event.target.value);
+  else if (event.target.name === 'rivals' && byId('company')) document.querySelectorAll('#company').forEach(node => { node.textContent = companyLine(event.target.value); });
   else if (event.target.matches('[data-away]')) act('clock', { whenAway: event.target.checked ? 'pause' : 'run' }, event.target.checked ? 'It will wait for you.' : 'It will go on without you, for three days.');
 });
 
@@ -522,8 +532,8 @@ async function handleCommand(target) {
     }
     case 'power': {
       const power = POWERS[id];
-      app.casting = { power: id, target: fields.target ?? null, other: null, war: fields.war ?? null, option: null, boost: 0 };
-      if (power.target !== 'war' && !app.casting.target) app.casting.picking = 'target';
+      app.casting = { power: id, target: fields.target ?? null, other: null, war: fields.war ?? null, fate: fields.fate ?? null, option: null, boost: 0 };
+      if (!['war', 'fate'].includes(power.target) && !app.casting.target) app.casting.picking = 'target';
       else if (power.target === 'pair') app.casting.picking = 'other';
       if (!app.watchView) app.activeTab = 'powers';
       else mapController.closeBattleWatch(true), app.activeTab = 'powers';
@@ -543,8 +553,8 @@ async function handleCommand(target) {
       document.querySelector(`#desk [data-cmd="${cmd}"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
       break;
     case 'ritual': {
-      const { power, target, other, war, option, boost } = app.casting;
-      if (await act('ritual', { power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(option ? { option } : {}), boost })) {
+      const { power, target, other, war, fate, option, boost } = app.casting;
+      if (await act('ritual', { power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(fate ? { fate } : {}), ...(option ? { option } : {}), boost })) {
         app.casting = null;
         toast('It has begun. Give it more when you can.');
         if (target) castAt([target]);
@@ -627,9 +637,38 @@ async function handleCommand(target) {
     case 'pause':
       await act('clock', { paused: !app.state.clock?.paused });
       break;
+    case 'pressure':
+      app.pressureOpen = app.pressureOpen === id ? null : id;
+      renderDesk(true);
+      document.querySelector(`#desk [data-cmd="pressure"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      break;
+    case 'ending':
+      showMoment({ id: 'ending', at: app.state.world.timeline.summary.at, message: app.state.world.timeline.name, nations: [] }, renderEnding(app.state.world.timeline.summary));
+      break;
+    case 'temple':
+      if (await act('temple', { nation: id }, 'They have begun to build.')) castAt([id]);
+      break;
+    case 'worlds':
+      if (!app.state.worlds?.length) break;
+      openDialog('Your worlds', worldList(), '', null);
+      byId('dialog-actions').innerHTML = '<button type="button" class="button" data-cmd="new-world">Begin another</button>';
+      break;
+    case 'stay':
+      app.beginning = false;
+      renderGenesis();
+      break;
+    case 'switch-world':
+      byId('dialog').close();
+      await travel({ type: 'switchWorld', slot: id });
+      break;
+    case 'forget-world':
+      openDialog('Let this world go', '<p>It ends, with everything that happened in it. What you learned there stays with you.</p>', 'Let it go', () => post('/api/action', { type: 'forgetWorld', slot: id, confirm: true }, 'It is gone.'), true);
+      break;
     case 'new-world':
-      openDialog('A new world', genesisForm(true), '', null);
-      byId('dialog-actions').replaceChildren();
+      if (byId('dialog').open) byId('dialog').close();
+      app.beginning = true;
+      renderGenesis();
+      byId('genesis-root').querySelector('input')?.focus({ preventScroll: true });
       break;
     case 'vital': {
       const vital = vitalOf(id);
@@ -757,15 +796,20 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   if (form.id === 'genesis') {
     event.preventDefault();
-    const { name, sigil, year, rivals } = fieldValues(form);
+    const { name, sigil, year, rivals, timeline, goal } = fieldValues(form);
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     button.textContent = 'The world is turning…';
     const again = form.dataset.again === 'true';
-    if (!await post('/api/action', { type: 'newWorld', name, sigil, year, rivals, ...(again ? { confirm: true } : {}) })) {
+    if (!await post('/api/action', { type: 'newWorld', name, sigil, rivals, ...(timeline ? { timeline, goal } : { year }), ...(!again ? {} : (app.state.worlds?.length ?? 0) < (app.state.worldsMost ?? 3) ? { keep: true } : { confirm: true }) })) {
       button.disabled = false;
       button.textContent = 'Try again';
-    } else byId('dialog').close();
+    } else {
+      app.beginning = false;
+      renderGenesis();
+      const line = openingOf(timeline);
+      if (line) showMoment({ id: `opening-${timeline}`, at: app.lastResponse, message: line.opening, why: line.moment, nations: [] });
+    }
     return;
   }
   if (form !== byId('dialog-form') && !form.dataset.action) return;

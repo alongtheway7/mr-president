@@ -29,7 +29,7 @@
 <body>
   <header class="top">
     <a class="brand" href="/" aria-label="The Watcher home"><span id="brand-mark"></span><span>The Watcher</span></a>
-    <strong id="game-clock" class="date" aria-label="Date in this world"></strong>
+    <button type="button" id="game-clock" class="date" data-cmd="worlds"></button>
     <div id="time" class="time"></div>
     <div id="influence"></div>
     <div class="country-search">
@@ -51,7 +51,6 @@
         <div id="map-status" class="map-status">Lighting the map…</div>
         <div id="notices" class="notices" aria-live="polite"></div>
         <aside id="landing" class="landing" aria-label="Welcome" hidden></aside>
-        <aside id="genesis-root" class="genesis-root" aria-label="Begin a world" hidden></aside>
         <div id="map-tooltip" class="map-tooltip" role="tooltip" hidden></div>
         <aside id="map-force-detail" class="map-force-detail" aria-label="The forces in this war" hidden></aside>
         <aside id="watch-result-card" class="watch-result-card" aria-label="Battle result" hidden></aside>
@@ -145,6 +144,7 @@
       <div id="dialog-actions" class="actions"></div>
     </form>
   </dialog>
+  <aside id="genesis-root" class="genesis-root" aria-label="Begin a world" hidden></aside>
   <div id="rise" class="rise-root" hidden></div>
   <div id="moment" class="moment-root" hidden></div>
   <div id="toast" role="status" aria-live="polite"></div>

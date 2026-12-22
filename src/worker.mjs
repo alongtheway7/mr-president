@@ -10,8 +10,10 @@ import { upgradeFeatures } from './features.mjs';
 import { countryDetails, enableLivingWorld } from './features/living.mjs';
 import { GAME_DAY, LEVELS, levelRank } from './events.mjs';
 import { frameOf } from './replay.mjs';
-import { enterWorld, recordOf, SIGILS, viewQuote, WATCHER_ACTIONS, witness } from './features/watcher.mjs';
-import { domesticTime, gameElapsed } from './clock.mjs';
+import { beginTimeline } from './timelines/engine.mjs';
+import { TIMELINES } from './timelines/index.mjs';
+import { enterWorld, recordOf, returnTo, SIGILS, viewQuote, WATCHER_ACTIONS, witness } from './features/watcher.mjs';
+import { domesticTime, gameElapsed, gameTimeAt } from './clock.mjs';
 import { makeDelta } from './live-protocol.mjs';
 import { fromRows, toRows } from './storage.mjs';
 import { upgradeWarPresence } from './war-presence.mjs';
@@ -43,6 +45,9 @@ const SEEN_EVERY = 30_000;
 const AWAY_LONG = 3 * 86_400_000;
 const AWAY_SHORT = 10 * 60_000;
 const HEAD_START = 10 * 3_600_000;
+// A player may keep this many worlds. Only the one they are in runs; the others wait exactly as they were left.
+const WORLDS_MOST = 3;
+const WORLD_TABLES = ['world', 'world_parts', 'ended_wars', 'intel_archives', 'diplomatic_cables', 'chronicle', 'frames'];
 const PRIVATE_SPEEDS = [48, 96, 192];
 const cleanName = value => {
   const name = String(value).trim().replace(/\s+/gu, ' ');
@@ -194,6 +199,15 @@ export class WorldRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.makeTables();
+    // Facts about this room itself, and the god it belongs to. Neither is cleared when a new world begins.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS room (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    this.meta = Object.fromEntries(this.sql.exec('SELECT key, value FROM room').toArray().map(row => [row.key, JSON.parse(row.value)]));
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    this.open();
+  }
+
+  makeTables() {
     this.sql.exec('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL)');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS mail (
       id TEXT PRIMARY KEY, recipient TEXT NOT NULL, details TEXT NOT NULL, due INTEGER NOT NULL,
@@ -219,18 +233,19 @@ export class WorldRoom extends DurableObject {
     this.sql.exec('CREATE INDEX IF NOT EXISTS chronicle_level ON chronicle (level, id)');
     // How every country was doing, every ten game days, for replaying the map.
     this.sql.exec('CREATE TABLE IF NOT EXISTS frames (step INTEGER PRIMARY KEY, at INTEGER NOT NULL, state TEXT NOT NULL)');
-    // Facts about this room itself, and the god it belongs to. Neither is cleared when a new world begins.
-    this.sql.exec('CREATE TABLE IF NOT EXISTS room (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-    this.meta = Object.fromEntries(this.sql.exec('SELECT key, value FROM room').toArray().map(row => [row.key, JSON.parse(row.value)]));
+  }
+
+  // Loads the world whose tables are in place, and brings it up to the rules of this release.
+  open() {
     const restored = this.load();
+    this.savedFrame = undefined;
     const newest = this.sql.exec('SELECT MAX(id) AS id FROM chronicle').toArray()[0]?.id ?? 0;
     // After a rollback the campaign counts from an earlier event, and those numbers are written again.
     this.savedEventId = Math.min(newest, this.world?.eventSequence ?? 0);
     this.chroniclePrunedAt = 0;
     // What each live connection holds. After hibernation it is rebuilt from what the client reports.
     this.held = new WeakMap();
-    this.revision = 0;
-    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    this.revision ??= 0;
     this.savedEndedWarIds = new Set();
     this.savedIntelIds = new Map();
     this.savedCableIds = new Set();
@@ -330,7 +345,7 @@ export class WorldRoom extends DurableObject {
       for (const key of this.savedRows.keys()) {
         if (!rows.has(key)) this.sql.exec('DELETE FROM world_parts WHERE key = ?', key);
       }
-      if (world.watcher) this.remember('god', recordOf(world.watcher.god));
+      if (world.watcher) this.remember('god', recordOf(world.watcher.god, [...new Set([...(this.meta.god?.finished ?? []), world.watcher.finished].filter(Boolean))]));
       if (snapshot) this.sql.exec('INSERT INTO world (id, state) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state', snapshot);
       if (resetting) {
         this.sql.exec('DELETE FROM mail');
@@ -515,10 +530,111 @@ export class WorldRoom extends DurableObject {
     return next;
   }
 
-  begin({ year, name, sigil, rivals }, real) {
+  // A moment in history, on its first morning.
+  makeTimeline(id, goal, now) {
+    const start = now - 30 * 60_000;
+    const next = makeWorld(TIMELINES[id].year, start, undefined, { timeline: true });
+    next.speed = PRIVATE_SPEEDS.at(-1);
+    next.clockChanges = [{ at: start, elapsed: 0, speed: next.speed }];
+    enableLivingWorld(next);
+    beginTimeline(next, id, goal, start, (kind, message, details) => emit(next, kind, message, start, details));
+    advanceWorld(next, now);
+    return next;
+  }
+
+  // Puts the current world away. Its tables keep their contents under another name.
+  park(real) {
+    const slot = this.meta.slot ?? 'a';
+    this.pause('parked', real);
+    const { world } = this;
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec('DROP INDEX IF EXISTS chronicle_level');
+      for (const table of WORLD_TABLES) this.sql.exec(`ALTER TABLE ${table} RENAME TO ${table}__${slot}`);
+      this.remember('saves', { ...this.meta.saves, [slot]: { ...this.describe(world), clock: this.meta.clock, at: real } });
+      this.makeTables();
+    });
+    this.open();
+  }
+
+  // Brings another world back, as it was.
+  fetchWorld(slot, real) {
+    const { [slot]: held, ...saves } = this.meta.saves ?? {};
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec('DROP INDEX IF EXISTS chronicle_level');
+      for (const table of WORLD_TABLES) {
+        this.sql.exec(`DROP TABLE ${table}`);
+        this.sql.exec(`ALTER TABLE ${table}__${slot} RENAME TO ${table}`);
+      }
+      this.makeTables();
+      this.remember('saves', saves);
+      this.remember('slot', slot);
+      this.remember('clock', held.clock ?? { offset: 0, pausedAt: null });
+    });
+    this.open();
+    if (this.meta.clock?.kind === 'parked') this.resume(real);
+    returnTo(this.world, this.meta.god);
+    this.save(this.world, [], false, null, true);
+  }
+
+  // What the player's list of worlds says about one.
+  describe(world) {
+    const { timeline, watcher } = world;
+    return { id: world.id, year: world.startYear, date: gameTimeAt(world, world.lastTick), timeline: timeline?.id ?? null, over: Boolean(timeline?.summary), favourites: (watcher?.god.favourites ?? []).map(item => world.nations[item.nation]?.name).filter(Boolean) };
+  }
+  worlds() {
+    const parked = Object.entries(this.meta.saves ?? {}).map(([slot, { clock, ...save }]) => ({ slot, current: false, ...save }));
+    return [...(this.world?.watcher ? [{ slot: this.meta.slot ?? 'a', current: true, ...this.describe(this.world) }] : []), ...parked];
+  }
+
+  // Asks for a different world or a new one. Returns false if the action is about something else.
+  travel(action, real) {
+    const saves = this.meta.saves ?? {};
+    if (action.type === 'newWorld') {
+      const id = action.timeline ? String(action.timeline) : null;
+      if (id && !Object.hasOwn(TIMELINES, id)) throw new ActionError('Choose one of the timelines.');
+      cleanName(action.name ?? this.meta.god?.name ?? 'The Watcher');
+      if (!id) makeWorld(action.year, real);
+      if (this.world) {
+        if (action.keep === true) {
+          if (Object.keys(saves).length + 1 >= WORLDS_MOST) throw new ActionError(`You can keep ${WORLDS_MOST} worlds. Let one go first.`, 409);
+          this.settleNow(real);
+          this.park(real);
+          this.remember('slot', ['a', 'b', 'c', 'd'].find(slot => !this.meta.saves[slot]));
+        } else if (action.confirm !== true) throw new ActionError('Confirm that you want to leave this world for a new one.', 409);
+      }
+      this.begin(action, real);
+      return true;
+    }
+    if (action.type !== 'switchWorld' && action.type !== 'forgetWorld') return false;
+    const slot = String(action.slot ?? '');
+    if (!Object.hasOwn(saves, slot)) throw new ActionError('That world is not there any more.', 404);
+    if (action.type === 'forgetWorld') {
+      if (action.confirm !== true) throw new ActionError('Confirm that you want to let this world go.', 409);
+      const { [slot]: _gone, ...rest } = saves;
+      this.ctx.storage.transactionSync(() => {
+        for (const table of WORLD_TABLES) this.sql.exec(`DROP TABLE IF EXISTS ${table}__${slot}`);
+        this.remember('saves', rest);
+      });
+      return true;
+    }
+    if (this.world) {
+      this.settleNow(real);
+      this.park(real);
+    }
+    this.fetchWorld(slot, real);
+    return true;
+  }
+
+  settleNow(real) {
+    const next = structuredClone(this.world);
+    advanceWorld(next, this.now(real));
+    this.save(next, [], false, null, true);
+  }
+
+  begin({ year, name, sigil, rivals, timeline, goal }, real) {
     const held = this.meta.god ?? {};
     const record = { ...held, name: cleanName(name ?? held.name ?? 'The Watcher'), sigil: SIGILS.includes(sigil) ? sigil : held.sigil };
-    const next = this.makeBusy(year, real);
+    const next = timeline ? this.makeTimeline(String(timeline), goal, real) : this.makeBusy(year, real);
     enterWorld(next, record, { temper: rivals });
     this.remember('clock', { offset: 0, pausedAt: null });
     this.save(next, [], true, null, true);
@@ -526,11 +642,7 @@ export class WorldRoom extends DurableObject {
 
   // The owner of a private world acts. Nothing else is possible here.
   async command(user, action, real) {
-    if (action.type === 'newWorld') {
-      if (this.world && action.confirm !== true) throw new ActionError('Confirm that you want to leave this world for a new one.', 409);
-      this.begin(action, real);
-      return;
-    }
+    if (this.travel(action, real)) return;
     if (!this.world?.watcher) throw new ActionError('Begin a world first.', 409);
     if (action.worldId !== this.world.id) throw new ActionError('The world changed. Refresh before trying again.', 409);
     if (action.type === 'clock') {
@@ -604,7 +716,7 @@ export class WorldRoom extends DurableObject {
       user: user ? { name: user.name, admin: user.admin } : null,
       googleClientId: this.env.SESSION_SECRET?.length >= 32 ? this.env.GOOGLE_CLIENT_ID || null : null,
       mode: this.private ? 'private' : 'shared',
-      ...(this.private ? { god: this.meta.god ?? null, clock: { paused: this.meta.clock?.pausedAt != null, whenAway: this.meta.whenAway ?? 'run', speeds: PRIVATE_SPEEDS } } : {}),
+      ...(this.private ? { god: this.meta.god ?? null, worlds: this.worlds(), worldsMost: WORLDS_MOST, clock: { paused: this.meta.clock?.pausedAt != null, whenAway: this.meta.whenAway ?? 'run', speeds: PRIVATE_SPEEDS } } : {}),
       mailReady: mailReady(this.env), development: dev, maxStartYear: new Date(now).getUTCFullYear(),
     };
   }
@@ -750,7 +862,7 @@ export class WorldRoom extends DurableObject {
         if (path === '/quote') {
           if (!this.world?.watcher) throw new ActionError('Begin a world first.', 409);
           const field = key => searchParams.get(key) || undefined;
-          return json(viewQuote(this.world, { power: field('power'), target: field('target'), other: field('other'), war: field('war'), option: field('option'), boost: Number(field('boost')) || 0 }));
+          return json(viewQuote(this.world, { power: field('power'), target: field('target'), other: field('other'), war: field('war'), fate: field('fate'), option: field('option'), boost: Number(field('boost')) || 0 }));
         }
         const id = searchParams.get('id') ?? '';
         if (!this.world?.living || !Object.hasOwn(this.world.nations, id)) throw new ActionError('Choose a country in this world.', 404);

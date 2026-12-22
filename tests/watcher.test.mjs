@@ -35,7 +35,7 @@ test('levels rise as planned and top out', () => {
   for (let level = 1; level < MAX_LEVEL; level += 1) total += pointsFor(level);
   assert.equal(levelAt(total).level, MAX_LEVEL);
   assert.deepEqual(levelAt(total + 1e6).needed, null);
-  assert.deepEqual([influenceCap(1), influenceCap(30)], [100, 600]);
+  assert.deepEqual([influenceCap(1), influenceCap(30)], [160, 800]);
   assert.deepEqual([1, 7, 13, 19, 25].map(level => rankAt(level).id), ['shade', 'presence', 'spirit', 'demigod', 'god']);
 });
 
@@ -137,7 +137,7 @@ test('what follows from an act carries the hand of the god who began it', () => 
 
 test('every power has a story for success and for going wrong', () => {
   for (const [power, definition] of Object.entries(POWERS)) {
-    if (['war', 'election'].includes(definition.target) || CERTAIN.has(power)) continue;
+    if (['war', 'election', 'fate'].includes(definition.target) || CERTAIN.has(power)) continue;
     for (const [odds, backfire, status] of [[1, 0, 'worked'], [0, 1, 'backfired'], [0, 0, 'failed']]) {
       const made = world('off', { ...strong, id: `story-${power}` });
       calm(made, 'france');
@@ -258,13 +258,13 @@ test('watching pays a little, once, and never past the cap', () => {
   const made = world('off', { influence: 10 });
   for (let index = 0; index < 9; index += 1) emit(made, 'war', `Peru declared war on Chile, take ${index}.`, start, { level: 'headline', nations: ['peru'] });
   witness(made);
-  assert.equal(made.watcher.god.influence, 25);
+  assert.equal(made.watcher.god.influence, 30);
   witness(made);
-  assert.equal(made.watcher.god.influence, 25);
-  made.watcher.god.influence = 99;
+  assert.equal(made.watcher.god.influence, 30);
+  made.watcher.god.influence = 159;
   emit(made, 'war', 'Another.', start, { level: 'headline', nations: ['peru'] });
   witness(made);
-  assert.equal(made.watcher.god.influence, 100);
+  assert.equal(made.watcher.god.influence, 160);
   made.watcher.god.influence = 300;
   advanceWorld(made, start + HOUR);
   assert.equal(made.watcher.god.influence, 300, 'what is above the cap is not taken away');

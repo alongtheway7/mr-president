@@ -38,6 +38,8 @@ export const DIRECTOR = Object.freeze({
 const REVIEW_DAYS = 10;
 const ADOPTABLE = new Set(Object.keys(SYSTEMS));
 const ENDED_WARS_KEPT = 12;
+// In a timeline, what befalls the countries it is about is for history or a god to decide.
+const UPSETS = new Set(['resignation', 'uprising', 'coup', 'assassination', 'leader-ill', 'leader-dies', 'power-struggle', 'heirs', 'counter-revolution', 'snap-election', 'pamphlet', 'separatists', 'secession', 'union-talks', 'union', 'liberation', 'border-clash', 'assassins-traced', 'plague-begins', 'general-strike', 'default', 'alliance-frays', 'summit', 'dynasty-wedding', 'exile-plot', 'river-dispute', 'land-returned']);
 const PLACEHOLDER = 'AI administration';
 
 const clamp = (value, low = 0, high = 100) => Math.max(low, Math.min(high, value));
@@ -94,7 +96,7 @@ function review(world, nation, day, now) {
   setBoost(nation, 'life', { income: Math.round((life.prosperity - 50) / 2.5) / 100 }, { until: null, label: 'Living conditions' });
   // Tired or unpopular leaders do not stand again.
   nation.candidate = Boolean(nation.nextElectionAt) && ((nation.approval > 30 && (nation.terms ?? 0) < 2) || Boolean(nation.sways?.some(sway => sway.for === 'incumbent')));
-  if (nation.occupiedBy || nation.pendingReform || (life.reformAt ?? 0) > now) return;
+  if (nation.backed || nation.occupiedBy || nation.pendingReform || (life.reformAt ?? 0) > now) return;
   const leaning = life.lean?.until > now ? life.lean.to : null;
   const eager = leaning === 'reform' ? .06 : hasTrait(nation, 'reformer') ? .02 : hasTrait(nation, 'paranoid') && life.stability < 45 ? .02 : .003;
   if (next() >= eager) return;
@@ -134,7 +136,7 @@ function context(world, nation, now, t, next) {
     // Plots rarely succeed against a leader a god is shielding.
     get guard() { return nation.shield?.until > t ? .05 : 1; },
     // Left to itself, the map changes rarely.
-    settled: () => t - (world.landAt ?? domesticTime(world, world.startedAt) - 360 * GAME_DAY) > 420 * GAME_DAY && Object.keys(world.lands ?? {}).length < 24,
+    settled: () => !world.timeline?.running && t - (world.landAt ?? domesticTime(world, world.startedAt) - 360 * GAME_DAY) > 420 * GAME_DAY && Object.keys(world.lands ?? {}).length < 24,
     canDivide: () => c.settled() && free(world, nation) && divisible(world, nation),
     canUnite(other = neighboursOf(world, nation).find(item => c.relation(item)?.status === 'allied')) {
       return Boolean(other && other !== nation && c.settled() && free(world, nation) && free(world, other) && c.relation(other)?.status === 'allied' && (nation.population ?? 0) + (other.population ?? 0) < 2.5e8);
@@ -164,6 +166,8 @@ function context(world, nation, now, t, next) {
     },
     relate(status) {
       const key = pairKey(nation.id, c.other.id);
+      // The feuds a timeline turns on are not settled by chance.
+      if (world.timeline?.running && world.timeline.feuds?.includes(key)) return;
       const current = world.relations[key];
       if (current?.historical && status !== 'rival') return;
       if (status) {
@@ -204,6 +208,7 @@ function choose(world, level, now, t, slot) {
       if (entry.from && !c.mark(entry.from)) continue;
       let weight = entry.weight(c);
       if (!(weight > 0)) continue;
+      if (UPSETS.has(entry.id) && world.timeline?.cast.includes(nation.id) && !world.watcher?.touched[c.mark(entry.from)?.event]) weight *= .01;
       // A continuing story is worth more than a new one, and is not held back by having been in the news.
       weight *= entry.from ? 5 : rested;
       // What a player set in motion is likelier to go somewhere.

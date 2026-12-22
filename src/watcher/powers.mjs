@@ -14,6 +14,7 @@ import { nearby, neighboursOf } from '../geography.mjs';
 import { inside, QUAKES, STORMS, VOLCANOES } from '../living-events.mjs';
 import { DOMAIN_COST, DOMAIN_ODDS, levelAt, MASTERY } from './levels.mjs';
 import { attackerOdds, contested, SWAY_MOST, swayOf } from './pushes.mjs';
+import { moverOf as pullTarget, pressureById, pullOf } from '../timelines/engine.mjs';
 
 export const LEANS = {
   war: { name: 'Toward war', traits: ['warlike', 'reckless'], against: ['reformer', 'beloved'], events: ['border-clash', 'ultimatum'] },
@@ -26,6 +27,8 @@ const PREACHED = ['newfaith', 'christianity', 'islam', 'hinduism', 'buddhism', '
 
 // target: what must be chosen. `kind` is help, harm or either. `days` is how long the world takes to answer.
 export const POWERS = {
+  fate: { name: 'Bend history', icon: 'history', domain: 'faith', base: 24, level: 1, target: 'fate', kind: 'either', days: 0, options: [['against', 'Against it'], ['with', 'With it']],
+    about: 'Leans on something that history says will happen. Go against it, or make sure of it.', risk: '' },
   whisper: { name: 'Whisper to a leader', icon: 'whisper', domain: 'crowns', base: 8, level: 1, target: 'nation', kind: 'either', days: 1, options: Object.entries(LEANS).map(([id, { name }]) => [id, name]),
     about: 'Puts a thought in a leader’s head. For three months their choices lean the way you want.', risk: 'They hear voices, and grow paranoid.' },
   stir: { name: 'Stir the crowd', icon: 'revolt', domain: 'crowns', base: 10, level: 1, target: 'nation', kind: 'harm', days: 1,
@@ -114,6 +117,15 @@ export function fatigue(world, actor, power, target, now) {
 // Rules out what makes no sense, in words a player can act on.
 function reject(world, request, power, now) {
   const nation = world.nations[request.target];
+  if (power.target === 'fate') {
+    if (!world.timeline?.running) return 'Nobody knows what comes next in this world.';
+    const pressure = pressureById(world, request.fate);
+    if (!pressure || world.timeline.done[pressure.id]) return 'That is already history.';
+    if (!power.options.some(([id]) => id === request.option)) return 'Choose which way to lean.';
+    if (request.option === 'with' && pressure.grave) return 'No god may hasten this.';
+    if (pullOf(world, pressure, now && world.lastTick).pull === 0) return 'It cannot happen any more.';
+    return null;
+  }
   if (power.target === 'war') {
     const war = world.wars.find(item => item.id === request.war && item.status !== 'ended');
     return !war ? 'That war is over.' : !power.options.some(([id]) => id === request.option) ? 'Choose a side.' : null;
@@ -194,7 +206,8 @@ function leapOf(world, request, nation, now) {
 
 const standing = (nation, extra = 0) => {
   const base = electionChance(nation);
-  return clamp((nation.candidate || extra > 0 ? base : 5) + clamp(swayOf(nation) + extra, -SWAY_MOST, SWAY_MOST), 3, 97) / 100;
+  // In a timeline, those who won the vote in our history are hard to unseat.
+  return clamp((nation.candidate || nation.backed || extra > 0 ? base : 5) + (nation.backed ?? 0) + clamp(swayOf(nation) + extra, -SWAY_MOST, SWAY_MOST), 3, 97) / 100;
 };
 const ratioOf = (world, war) => {
   const sum = side => war[side].reduce((total, id) => total + (combatPower(world.nations[id]) || 1), 0);
@@ -202,6 +215,29 @@ const ratioOf = (world, war) => {
 };
 export const warChance = (world, war, extra = 0) => attackerOdds(war, ratioOf(world, war), extra);
 export const electionOdds = nation => standing(nation);
+
+// What it takes to lean on history. The more hangs on an event, the more it costs to move.
+const GRAVITY = { 1: .6, 2: .8, 3: 1, 4: 1.35, 5: 1.7 };
+const BEND = .34;
+function quoteFate(world, actor, request, power, fate, now, level, boost) {
+  const tired = fatigue(world, actor, 'fate', fate.id, now);
+  const points = actor.domains?.[power.domain] ?? 0;
+  const before = pullOf(world, fate).pull;
+  const push = BEND * boost.push * .7 ** tired * (1 + points * DOMAIN_ODDS);
+  const after = clamp(before + (request.option === 'with' ? push : -push), 0, .997);
+  const factors = [];
+  const add = (value, label) => { if (value !== 1) factors.push({ label, value: Math.round(value * 100) / 100 }); return value; };
+  let times = add(GRAVITY[fate.weight], fate.weight >= 4 ? 'Much hangs on it' : fate.weight <= 2 ? 'A small thing' : 'It matters');
+  // Going along with history is cheap.
+  times *= request.option === 'with' ? add(.6, 'It wants to happen') : before > .75 ? add(1.4, 'History pulls hard') : before < .4 ? add(.8, 'It is already in doubt') : 1;
+  if (points) times *= add(1 - points * DOMAIN_COST, 'Your domain');
+  if (boost.price > 1) times *= add(boost.price, 'Extra force');
+  const cost = Math.max(1, Math.round(power.base * times));
+  const nation = world.nations[world.timeline.cast[0]];
+  const target = (fate.who ?? []).length ? pullTarget(world, fate) : nation?.id;
+  return { power: 'fate', target, cost, base: power.base, factors, chance: null, shift: { before, after, strength: push, of: `“${fate.title}” happening here` }, days: 0, tired, backfire: 0,
+    blocked: cost > (actor.influence ?? 0) + 1e-9 ? `You need ${cost} Influence.` : null, locked: false, short: level >= power.level && cost > (actor.influence ?? 0) + 1e-9 };
+}
 
 // The full terms of an act: price with reasons, chance or change in chance, and what could go wrong.
 export function quote(world, actor, request, real = world.lastTick) {
@@ -215,6 +251,8 @@ export function quote(world, actor, request, real = world.lastTick) {
   const war = power.target === 'war' ? world.wars.find(item => item.id === request.war) : null;
   const certain = CERTAIN.has(request.power);
   // A war is as hard to move as the bigger of its two leading countries.
+  const fate = power.target === 'fate' ? pressureById(world, request.fate) : null;
+  if (fate) return quoteFate(world, actor, request, power, fate, now, level, boost);
   const nation = war ? [war.attacker, war.defender].map(id => world.nations[id]).sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0] : world.nations[request.target];
   const key = war?.id ?? nation.id;
   const tired = fatigue(world, actor, request.power, key, now);

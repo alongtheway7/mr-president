@@ -1,4 +1,5 @@
 import { viewEra } from './currents/eras.mjs';
+import { viewTimeline } from './timelines/engine.mjs';
 import mapCatalog from './map-catalog.generated.mjs';
 import { profileFor } from './profiles.mjs';
 import { initDomestic, advanceDomestic, civicModifiers, constitutionOf, crisisDays, domesticAction, incomeBreakdown, moodBaseline, occupiedManpowerBonus, religionPolicyLabel, takeOffice } from './domestic.mjs';
@@ -45,13 +46,13 @@ export function gameNow(world, realNow) {
 }
 
 export function historicalAtlasForYear(year) {
-  return year >= 2020 ? mapCatalog.at(-1) : mapCatalog.findLast(entry => entry.year <= year);
+  return year >= 2020 ? mapCatalog.at(-1) : mapCatalog.findLast(entry => !entry.timeline && entry.year <= year);
 }
 
-export function makeWorld(year, now, maxYear = new Date(now).getUTCFullYear()) {
+export function makeWorld(year, now, maxYear = new Date(now).getUTCFullYear(), { timeline = false } = {}) {
   if (!Number.isInteger(year) || year < 1800 || year > maxYear) throw new ActionError(`Choose a whole starting year from 1800 through ${maxYear}.`);
   // The saved campaign keeps only the atlas description; battle places and geometry stay in the catalog.
-  const { nations: regions, placesByNation, geometry, ...map } = historicalAtlasForYear(year);
+  const { nations: regions, placesByNation, geometry, ...map } = (timeline && mapCatalog.find(entry => entry.timeline && entry.year === year)) || historicalAtlasForYear(year);
   const nations = Object.fromEntries(regions.map(region => {
     const profile = profileFor(region, year);
     return [region.id, {
@@ -580,7 +581,7 @@ export function viewWorld(world, user, options = {}) {
       ])),
       news: world.news.slice(0, 100),
       ...(world.living ? {
-        watcher: viewWatcher(world), era: viewEra(world), ages: world.ages ?? [], lands: world.lands ?? null, landKey: world.landKey ?? null, newFaith: world.newFaith?.name ?? null, gayest: world.gayest?.nation ?? null, vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
+        watcher: viewWatcher(world), timeline: viewTimeline(world, at => realDomesticDeadline(world, at)), era: world.timeline?.running ? null : viewEra(world), ages: world.ages ?? [], lands: world.lands ?? null, landKey: world.landKey ?? null, newFaith: world.newFaith?.name ?? null, gayest: world.gayest?.nation ?? null, vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
         ticker: (world.events ?? []).slice(0, 16).map(({ id, type, kind, level, message, nations, at, why }) => ({ id, type, kind, level, message, nations, at, ...(level === 'epoch' && why ? { why } : {}) })),
       } : {}),
       outreach: nation && Object.fromEntries(Object.entries(world.outreach ?? {}).filter(([key]) => key.startsWith(`${nation.id}|`))),

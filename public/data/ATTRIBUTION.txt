@@ -6,6 +6,7 @@ Changes: rounded coordinates, merged regions with identical names, normalized pr
 The 1991 and 1992 supplements adapt the 1960 map to show independent Bangladesh, join East and West Germany, and show post-Soviet countries from the 1994 reference.
 The 2012 supplement adapts the 2010 map with a South Sudan split based on the Natural Earth boundary.
 The supplements retain the GPL-3.0 license.
+The historical timelines divide some empires along later borders from the same atlas (successors.json, made by scripts/build-successors.py).
 Source and reproducible imports: scripts/history.mjs and scripts/build-atlas-supplement.py in the Mr. President source distribution.
 
 1970 source and 1972 and 1977 supplements: Jeffrey Kropelnicki, Grace Johnson, Len Kne, and Mark Lindberg (2022). Historical National Boundaries. Data Repository for the University of Minnesota.

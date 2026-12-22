@@ -82,6 +82,7 @@ function divine(nation, facts) {
   return `<section class="divine">
     ${favourite ? `<ul class="rows">${favouriteRow(favourite)}</ul>` : `<button type="button" class="button" data-cmd="favour" data-id="${html(nation.id)}">${icon('heart')}Make it your favourite</button>`}
     ${devotion ? `<p class="quiet-text">Devotion to you: ${devotion}%${facts.patron === 'you' ? '. You are its patron.' : ''}</p>` : ''}
+    ${devotion >= own.temples.needs && own.temples.held.length < own.temples.most && !own.temples.held.some(temple => temple.nation === nation.id) ? `<button type="button" class="button" data-cmd="temple" data-id="${html(nation.id)}"${own.influence < own.temples.cost ? ' disabled' : ''}>${icon('temple')}Raise a temple for ${own.temples.cost}</button>` : ''}
     ${facts?.warded ? `<p class="quiet-text">Under your ward.</p>` : ''}${facts?.shielded ? `<p class="quiet-text">You are shielding its leader.</p>` : ''}
     ${election ? `<p>${icon('vote')} <span>Votes in ${election.days} days. ${html(nation.leader)} has a ${election.leader}% chance of staying${election.contested ? ', and more than one god is pushing' : ''}.</span></p>` : ''}
     <details data-panel-key="country:powers"><summary>Act here</summary>${powerList(own, { target: nation.id }, (id, power) => power.target !== 'war' && (power.target !== 'election' || election))}

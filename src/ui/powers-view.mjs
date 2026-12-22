@@ -4,6 +4,7 @@ import { BOOSTS, POWERS } from '../watcher/powers.mjs';
 import { dayOf, nationChip } from './world-view.mjs';
 import { icon } from './icons.mjs';
 import { renderVow } from './fate-view.mjs';
+import { pressureOf, worldList } from './timeline-view.mjs';
 import { sigil } from './sigils.mjs';
 import { app, button, coalitionName, html, request } from './store.mjs';
 
@@ -54,11 +55,25 @@ function character(own) {
       }).join('')}</ul><p class="quiet-text">Each point makes that domain’s powers 3% cheaper and 2% surer.</p></section>` : ''}`;
 }
 
+// Where Influence comes from, and what would bring more of it.
+const SOURCES = { level: ['Your level', 'Every level brings more.'], favourites: ['Favourites', 'They pay for how far they have risen since you chose them.'], believers: ['Believers', 'Help countries, and their devotion pays.'], temples: ['Temples', 'Influence spent once that pays for good.'] };
+function incomeCard(own) {
+  const { speed = 192 } = app.state.world;
+  const { held, most, cost, needs } = own.temples;
+  const ready = Object.entries(own.devotion).filter(([id, devotion]) => devotion >= needs && !held.some(temple => temple.nation === id) && app.nations.get(id)?.life).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return `<section class="income"><header><h3>Your Influence grows by</h3><strong>${own.perDay} a day</strong></header>
+    <p class="quiet-text">That is about ${(own.perDay * speed / 24).toFixed(1)} an hour of your time${speed < 192 ? `. On Fast it would be ${(own.perDay * 8).toFixed(1)}` : ''}.</p>
+    <dl>${Object.entries(SOURCES).map(([key, [name, about]]) => `<div><dt><strong>${name}</strong><span>${about}</span></dt><dd>${own.sources[key] ? `+${own.sources[key]}` : '0'}</dd></div>`).join('')}</dl>
+    ${held.length ? `<ul class="rows">${held.map(temple => `<li><button type="button" class="row" data-cmd="map-select" data-id="${html(temple.nation)}">${icon('temple')}<strong>${html(nameOf(temple.nation))}</strong><span>+${temple.pays} a day</span></button></li>`).join('')}</ul>` : ''}
+    ${held.length < most ? ready.length ? ready.map(([id]) => `<button type="button" class="button" data-cmd="temple" data-id="${html(id)}"${own.influence < cost ? ' disabled' : ''}>${icon('temple')}Raise a temple in ${html(nameOf(id))} for ${cost}</button>`).join('') : `<p class="quiet-text">You may raise ${held.length ? 'another temple' : 'a temple'} for ${cost} Influence, in any country at least ${needs}% devoted to you. Blessings, healing and calm win devotion.</p>` : `<p class="quiet-text">A higher level allows more temples.</p>`}</section>`;
+}
+
 const KINDS = [['help', 'To help'], ['harm', 'To harm'], ['either', 'To steer']];
 export function powerList(own, fields = {}, only = () => true) {
   // What lies far ahead is kept out of the way.
   const ahead = [...new Set(Object.values(POWERS).map(power => power.level).filter(level => level > own.level))].sort((a, b) => a - b)[1] ?? 99;
-  const list = keep => powersOf(own, fields, (id, power) => only(id, power) && keep(power));
+  // History is bent from the list of what it holds.
+  const list = keep => powersOf(own, fields, (id, power) => power.target !== 'fate' && only(id, power) && keep(power));
   const later = list(power => power.level > ahead);
   return `${list(power => power.level <= ahead)}${later ? `<details data-panel-key="powers:later"><summary>What you will be able to do</summary>${later}</details>` : ''}`;
 }
@@ -103,11 +118,11 @@ export function renderPowers() {
   const own = watcher();
   if (!own) {
     return `<section><h2>Powers</h2><p class="quiet-text">This world belongs to nobody. Sign in and you get one of your own, where you can whisper to leaders, turn wars and tip elections.</p></section>
-      <section>${KINDS.map(([kind, title]) => `<h3>${title}</h3><ul class="powers">${Object.values(POWERS).filter(power => power.kind === kind).map(power => `<li class="power">${icon(power.icon)}<span><strong>${power.name}</strong><span>${power.about}</span></span></li>`).join('')}</ul>`).join('')}</section>`;
+      <section>${KINDS.map(([kind, title]) => `<h3>${title}</h3><ul class="powers">${Object.values(POWERS).filter(power => power.kind === kind && power.target !== 'fate').map(power => `<li class="power">${icon(power.icon)}<span><strong>${power.name}</strong><span>${power.about}</span></span></li>`).join('')}</ul>`).join('')}</section>`;
   }
   if (app.casting) return renderSheet(own);
   const free = own.slots - own.favourites.length;
-  return `${character(own)}${ritualCard(own)}
+  return `${character(own)}${incomeCard(own)}${ritualCard(own)}
     <section><h3>Favourites</h3>${own.favourites.length ? `<ul class="rows">${own.favourites.map(favouriteRow).join('')}</ul>` : ''}
       ${free ? `<p class="quiet-text">${own.favourites.length ? 'You may choose one more.' : 'Choose a nation to raise.'} Open a country and make it yours. Powers cost less there, and its rise feeds you.</p>` : ''}</section>
     ${renderVow()}
@@ -115,16 +130,17 @@ export function renderPowers() {
     ${own.acts.length ? `<section><h3>What you have done</h3><ol class="acts">${own.acts.map(actRow).join('')}</ol></section>` : ''}
     ${pantheon(own)}
     <section><h3>This world</h3><label class="switch"><input type="checkbox" data-away${app.state.clock?.whenAway === 'pause' ? ' checked' : ''}><span>Stop time when I leave<small>Otherwise it goes on for three days without you.</small></span></label>
-      <button type="button" class="text-button" data-cmd="new-world">Leave it for a new one</button></section>`;
+    </section>
+    <section><h3>Your worlds</h3>${worldList()}<button type="button" class="button" data-cmd="new-world">Begin another</button></section>`;
 }
 
 // --- The sheet
 
 const ready = casting => {
   const power = POWERS[casting.power];
-  return (power.target === 'war' ? casting.war : casting.target) && (power.target !== 'pair' || casting.other) && (!power.options || casting.option);
+  return (power.target === 'fate' ? casting.fate : power.target === 'war' ? casting.war : casting.target) && (power.target !== 'pair' || casting.other) && (!power.options || casting.option);
 };
-export const quoteKey = casting => new URLSearchParams(Object.entries({ power: casting.power, target: casting.target, other: casting.other, war: casting.war, option: casting.option, boost: casting.boost || '' }).filter(([, value]) => value)).toString();
+export const quoteKey = casting => new URLSearchParams(Object.entries({ power: casting.power, target: casting.target, other: casting.other, war: casting.war, fate: casting.fate, option: casting.option, boost: casting.boost || '' }).filter(([, value]) => value)).toString();
 
 // Prices move with the world, so they are asked for again now and then.
 export async function loadQuote(onReady) {
@@ -150,6 +166,7 @@ const TITLES = { prophet: 'Which faith', regime: 'Toward what', cataclysm: 'What
 const longChoice = (casting, options) => `<label class="field"><span>${TITLES[casting.power] ?? 'Which'}</span><select data-cast="option"><option value="">Choose</option>${options.map(([id, name]) => `<option value="${html(id)}"${id === casting.option ? ' selected' : ''}>${html(id === 'newfaith' && app.state.world.newFaith ? app.state.world.newFaith.replace(/^./, letter => letter.toUpperCase()) : name)}</option>`).join('')}</select></label>`;
 
 function targets(casting, power) {
+  if (power.target === 'fate') { const pressure = pressureOf(casting.fate); return pressure ? `<p class="fate-title"><strong>${html(pressure.title)}</strong><span>${html(pressure.on)}</span></p>` : '<p class="quiet-text">That is already history.</p>'; }
   if (power.target === 'war') {
     const wars = (app.state.world.wars ?? []).filter(war => war.status !== 'ended');
     if (!wars.length) return '<p class="quiet-text">No war is being fought. Give it time.</p>';
@@ -178,7 +195,7 @@ function renderSheet(own) {
   const complete = ready(casting);
   const shown = complete && terms && casting.fresh;
   const war = casting.war && app.state.world.wars.find(item => item.id === casting.war);
-  const options = power.target === 'war' && war ? [['attackers', `For ${coalitionName(war, 'attackers')}`], ['defenders', `For ${coalitionName(war, 'defenders')}`]] : power.options;
+  const options = power.target === 'fate' && pressureOf(casting.fate)?.grave ? power.options.slice(0, 1) : power.target === 'war' && war ? [['attackers', `For ${coalitionName(war, 'attackers')}`], ['defenders', `For ${coalitionName(war, 'defenders')}`]] : power.options;
   return `<section class="sheet"><header><h2>${power.name}</h2><button type="button" class="icon-button" data-cmd="cast-close" aria-label="Put it away">${icon('close')}</button></header>
     <p>${html(power.about)}</p>
     ${targets(casting, power)}
