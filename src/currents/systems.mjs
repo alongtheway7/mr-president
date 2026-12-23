@@ -58,7 +58,7 @@ export function advanceMovement(world, nation, day, now, real, emit, { replace, 
   }
   if (movement.stage === 2) {
     movement.stage = 3;
-    tell('politics', willing ? `${nation.leader} of ${nation.name} agrees to talk about ${SYSTEMS[movement.to]}.` : `${nation.leader} of ${nation.name} refuses to hear another word about ${SYSTEMS[movement.to]}.`, 'story', { why: 'The squares have not emptied.' });
+    tell('politics', willing ? `${nation.leader} of ${nation.name} agrees to talk about ${SYSTEMS[movement.to]}.` : `${nation.life.spared ? 'The government' : nation.leader} of ${nation.name} refuses to hear another word about ${SYSTEMS[movement.to]}.`, 'story', { why: 'The squares have not emptied.' });
     move(nation, { stability: willing ? -2 : -9 });
     return;
   }
@@ -77,7 +77,7 @@ export function advanceMovement(world, nation, day, now, real, emit, { replace, 
   }
   const next = replace(nation);
   adopt(nation, movement.to);
-  const event = tell('revolution', `The old order falls in ${nation.name}. ${next} proclaims ${SYSTEMS[movement.to]}.`, 'headline', { why: `${leader} would not listen.`, tags: ['ousted', 'reaction'] });
+  const event = tell('revolution', `The old order falls in ${nation.name}. ${next} proclaims ${SYSTEMS[movement.to]}.`, 'headline', { why: 'Nobody in the palace would listen.', tags: ['ousted', 'reaction'] });
   move(nation, { stability: 4, happiness: 3 });
   // What was taken by force is not settled yet.
   setMark(nation, 'ousted', 150, now, event);

@@ -1,6 +1,6 @@
 // Omens, vows and ages: what the player foretells, what they promise, and what history made of it.
 import { THEMES } from '../currents/eras.mjs';
-import { natureOf } from '../watcher/rivals.mjs';
+import { natureOf } from '../watcher/gods.mjs';
 import { icon } from './icons.mjs';
 import { app, button, html, toast } from './store.mjs';
 import { dayOf } from './world-view.mjs';

@@ -1,4 +1,4 @@
-// Invented leaders for AI governments: a name that suits the part of the world, and two traits that steer their choices.
+// The traits that steer a leader's choices, and invented leaders for countries where no real person is on record (./people.mjs).
 import { pick, stream } from './seeded.mjs';
 
 export const TRAITS = Object.freeze({
@@ -10,6 +10,9 @@ export const TRAITS = Object.freeze({
   beloved: { name: 'Beloved', mood: 6, standing: 11, stability: 8 },
   reckless: { name: 'Reckless', mood: -1, standing: 0, stability: -4 },
   frail: { name: 'Frail', mood: 0, standing: 0, stability: -1 },
+  shrewd: { name: 'Shrewd', mood: 0, standing: 2, stability: 2 },
+  stubborn: { name: 'Stubborn', mood: -1, standing: 0, stability: 1 },
+  charming: { name: 'Charming', mood: 2, standing: 5, stability: 1 },
 });
 const OPPOSED = [['corrupt', 'beloved'], ['corrupt', 'reformer'], ['paranoid', 'beloved']];
 
@@ -49,6 +52,9 @@ export function regionOf(nation) {
   if (lon < 92 && lat < 37) return 'South Asia';
   return 'East Asia';
 }
+
+// Filled in by ./people.mjs, which only the server loads: the record of real people is too large to send to a browser.
+export const REAL = { seat: () => false, isSpared: () => false, callable: () => [], callUp: () => false };
 
 export const REGIONS = Object.keys(NAMES);
 

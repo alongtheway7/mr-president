@@ -147,11 +147,12 @@ test('the odds of a war of record follow its front and what is done to it', () =
   assert.ok(attackerOdds(war, 1, .2) > plain);
 });
 
-test('timelines name only people who are long dead', () => {
+test('the people who govern in a timeline are the ones who did', () => {
   const world = enter('1991');
-  assert.ok(!Object.values(world.nations).some(nation => nation.life?.recorded));
-  const text = JSON.stringify(TIMELINES[1991].pressures.map(item => [item.title, item.text, item.why, item.lapse]));
-  assert.doesNotMatch(text, /Gorbachev|Yeltsin|Milošević|Mandela|Rabin |Bush|Kohl/);
+  for (const [id, name] of [['ussr', 'Mikhail Gorbachev'], ['united-states', 'George H. W. Bush'], ['south-africa', 'F. W. de Klerk'], ['iraq', 'Saddam Hussein']]) assert.equal(world.nations[id].leader, name);
+  assert.equal(enter('1938').nations.germany.leader, 'Adolf Hitler');
+  // Nobody still alive is called corrupt or paranoid.
+  for (const nation of Object.values(world.nations)) if (nation.life?.spared) assert.ok(!nation.life.traits.some(trait => ['corrupt', 'paranoid'].includes(trait)), nation.leader);
 });
 
 test('Influence grows with levels, believers and temples', () => {

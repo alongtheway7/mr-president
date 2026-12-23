@@ -10,10 +10,10 @@ import { partNames } from '../battle-places.mjs';
 import { beginHistoricWar, endHistoricWar } from '../diplomacy.mjs';
 import { adoptGovernment, isRunnable } from '../domestic.mjs';
 import { markOf, setMark } from '../events.mjs';
-import { shiftNation } from '../features/living.mjs';
+import { shiftNation } from '../fortunes.mjs';
 import { beginPlague } from '../currents/health.mjs';
 import { carve, cede, uniteNations } from '../currents/nations.mjs';
-import { inventLeader, inventTraits } from '../leaders.mjs';
+import { inventLeader, inventTraits, REAL } from '../leaders.mjs';
 import { chance } from '../seeded.mjs';
 import { TIMELINES } from './index.mjs';
 
@@ -58,11 +58,13 @@ export function toolsFor(world, real, emit) {
     leader(name, person, traits) {
       if (!alive(name)) return;
       const nation = n(name);
-      // Someone still living, or not long dead, is given an invented name.
-      const real = Boolean(person);
-      nation.leader = person ?? inventLeader(nation, `${world.id}:${name}:${Math.round(now)}`);
-      nation.life = { ...nation.life, traits: traits ?? inventTraits(`${world.id}:${nation.leader}`), since: now };
-      nation.life.recorded = real;
+      // Where a script names nobody, the record says who took over in the following days.
+      if (person || !REAL.seat(world, nation, now, 25)) {
+        nation.leader = person ?? inventLeader(nation, `${world.id}:${name}:${Math.round(now)}`);
+        nation.life = { ...nation.life, traits: traits ?? inventTraits(`${world.id}:${nation.leader}`), since: now, real: Boolean(person), spared: REAL.isSpared(nation.leader) };
+      }
+      nation.life.recorded = nation.life.real === true;
+      delete nation.line;
       nation.approval = Math.max(nation.approval, 52);
       at(nation);
     },
@@ -124,7 +126,9 @@ export function toolsFor(world, real, emit) {
       const id = made.id ? idOf(made.id) : undefined;
       const born = carve(world, n(from), parts, now, { ...made, id });
       if (made.id) (timeline.names ??= {})[made.id] = born.id;
-      born.life.recorded = Boolean(made.leader);
+      if (made.leader) Object.assign(born.life, { real: true, spared: REAL.isSpared(made.leader) });
+      else REAL.seat(world, born, now, 25);
+      born.life.recorded = born.life.real === true;
       if (made.government) adoptGovernment(born, made.government, world, now);
       if (made.people) born.population = made.people;
       timeline.cast.push(born.id);
@@ -211,7 +215,7 @@ export function beginTimeline(world, id, goal, real, emit) {
     if (extra?.name) nation.name = extra.name;
     timeline.cast.push(nation.id);
     if (leader) h.leader(name, leader, traits);
-    else if (traits) nation.life.traits = traits;
+    else if (traits && !nation.life.spared) nation.life.traits = traits;
     if (extra?.government) h.govern(name, extra.government);
     nation.backed = 45;
     nation.life.stability = extra?.stability ?? Math.max(nation.life.stability, 52);

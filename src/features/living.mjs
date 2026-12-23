@@ -8,8 +8,10 @@ import { setBoost } from '../boosts.mjs';
 import { regionalBattlePlaces } from '../battle-places.mjs';
 import { domesticTime, gameTimeAt, realDomesticDeadline } from '../clock.mjs';
 import { adoptGovernment, isRunnable, replaceLeader } from '../domestic.mjs';
-import { clearMark, GAME_DAY, levelRank, markOf, setMark } from '../events.mjs';
+import { clearMark, GAME_DAY, levelRank, markOf, setMark, recordEvent } from '../events.mjs';
 import { neighboursOf } from '../geography.mjs';
+import { bringPeople, callable, drawLine, fameIn, seatReal, tooOld } from '../people.mjs';
+import { shiftNation } from '../fortunes.mjs';
 import { hasTrait, inventLeader, inventTraits, regionOf, traitSum } from '../leaders.mjs';
 import { DRY, inside, LIVING_EVENTS, QUAKES } from '../living-events.mjs';
 import { chance, pick, seedOf, stream } from '../seeded.mjs';
@@ -60,7 +62,7 @@ function begin(world, nation, now) {
 }
 
 function seat(world, nation, now) {
-  if (nation.leader !== PLACEHOLDER) return;
+  if (nation.leader !== PLACEHOLDER || seatReal(world, nation, now)) return;
   nation.leader = inventLeader(nation, `${world.id}:${nation.id}:${Math.round(now)}`);
 }
 
@@ -75,6 +77,7 @@ export function enableLivingWorld(world) {
     begin(world, nation, now);
     if (!nation.owner) seat(world, nation, now);
   }
+  world.people = 1;
   return true;
 }
 
@@ -94,6 +97,7 @@ function review(world, nation, day, now) {
   if (nation.population > 0) nation.population = Math.round(nation.population * (1 + .0003 * (.4 + life.prosperity / 100) - (fighting ? .0002 : 0)));
   sampleTrend(world, nation, combatPower(nation));
   setBoost(nation, 'life', { income: Math.round((life.prosperity - 50) / 2.5) / 100 }, { until: null, label: 'Living conditions' });
+  drawLine(world, nation);
   // Tired or unpopular leaders do not stand again.
   nation.candidate = Boolean(nation.nextElectionAt) && ((nation.approval > 30 && (nation.terms ?? 0) < 2) || Boolean(nation.sways?.some(sway => sway.for === 'incumbent')));
   if (nation.backed || nation.occupiedBy || nation.pendingReform || (life.reformAt ?? 0) > now) return;
@@ -108,18 +112,6 @@ function review(world, nation, day, now) {
 
 function plan(nation, category, value, now) {
   nation.pendingReform = { category, value, remainingDays: 6, endsAt: now + 6 * GAME_DAY };
-}
-
-// Moves the fortunes of a country, within bounds.
-export function shiftNation(nation, { prosperity = 0, stability = 0, happiness = 0, approval = 0, legislature = 0, population = 0 }) {
-  if (nation.life) {
-    nation.life.prosperity = clamp(nation.life.prosperity + prosperity, 2, 98);
-    nation.life.stability = clamp(nation.life.stability + stability);
-  }
-  nation.happiness = clamp(nation.happiness + happiness);
-  nation.approval = clamp(nation.approval + approval);
-  nation.legislatureSupport = clamp(nation.legislatureSupport + legislature);
-  if (population && nation.population > 0) nation.population = Math.max(1, Math.round(nation.population * (1 + population)));
 }
 
 function context(world, nation, now, t, next) {
@@ -156,7 +148,10 @@ function context(world, nation, now, t, next) {
     shift: (changes, other = nation) => shiftNation(other, changes),
     tags: [],
     tag(tag, days, other = nation) { c.tags.push([tag, days, other]); },
-    replace: options => replaceLeader(nation, world, t, options),
+    // Real people who are alive today are spared invented crimes, illness and death. Blame falls on their government.
+    spared: nation.life.spared === true, who: nation.life.spared ? `The government of ${nation.name}` : nation.leader,
+    famous: () => fameIn(world, nation, c.year, `${world.id}:${nation.id}:${Math.floor(t / (30 * GAME_DAY))}`),
+    replace(options) { drawLine(world, nation); return replaceLeader(nation, world, t, options); },
     restore() { adoptGovernment(nation, ADOPTABLE.has(nation.life.former) ? nation.life.former : nation.democratic ? 'One-party republic' : 'Presidential republic', world, t); },
     regime(odds, preferred) {
       if (next() >= odds) return;
@@ -324,6 +319,7 @@ export function countryDetails(world, nation) {
     marks: (nation.marks ?? []).filter(mark => mark.until > t).map(({ tag, until, event, message }) => ({ tag, days: daysLeft(until, t), event, message })),
     prospects: prospects(world, nation), friends: people('allied').slice(0, 12), foes: people('rival').slice(0, 12),
     divine: divineDetails(world, nation), currents: currentsOf(world, nation),
+    callable: nation.life && !nation.owner ? callable(world, nation).map(({ name, known }) => ({ name, known })) : [], next: nation.line?.for === nation.leader ? (nation.line.called ?? nation.line.rival)?.name ?? null : null,
     since: nation.life?.since ? realDomesticDeadline(world, nation.life.since) : null, terms: nation.terms ?? 0,
   };
 }
@@ -363,6 +359,12 @@ function forgetWars(world) {
 
 export default {
   id: 'living',
+  // Worlds that began before real people were in the game get them now.
+  upgrade(world) {
+    if (!world?.living || world.people >= 1) return false;
+    if (bringPeople(world)) recordEvent(world, 'era', 'Every newspaper prints new faces on the same morning, and everyone swears they were always there.', world.lastTick, { type: 'new-faces', level: 'story', nations: [], why: 'The world remembers who its people were.' });
+    return true;
+  },
   advance(world, ctx) {
     if (!world.living) return;
     const today = Math.floor(ctx.domesticTo / GAME_DAY);
@@ -376,6 +378,8 @@ export default {
       for (const nation of nations) if ((day + seedOf(nation.id)) % REVIEW_DAYS === 0) review(world, nation, day, day * GAME_DAY);
     }
     world.living.day = today;
+    // Nobody governs for ever.
+    for (const nation of nations) if (!nation.backed && !nation.occupiedBy && tooOld(world, nation)) forceEvent(world, 'leader-dies', nation, ctx.to, ctx.emit);
     sampleVitals(world, today, ctx.domesticTo);
     closeStories(world, ctx.domesticTo);
     direct(world, ctx);

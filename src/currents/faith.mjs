@@ -6,8 +6,11 @@
 import { GAME_DAY, setMark } from '../events.mjs';
 import { neighboursOf } from '../geography.mjs';
 import { hasTrait, regionOf } from '../leaders.mjs';
-import { profileFor } from '../profiles.mjs';
 import { chance, pick } from '../seeded.mjs';
+
+// The historical tables are too large for a browser, so ../world.mjs hands them over on the server.
+let profileFor = () => null;
+export const useProfiles = lookup => { profileFor = lookup; };
 
 export const FAITHS = {
   christianity: 'Christianity', islam: 'Islam', hinduism: 'Hinduism', buddhism: 'Buddhism', judaism: 'Judaism', traditional: 'Traditional faiths', none: 'No religion', newfaith: 'A new faith',

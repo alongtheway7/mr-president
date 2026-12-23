@@ -270,7 +270,7 @@ function decideAlone(world, nation, ctx) {
     const option = active.length && chance(`${key}:act`) >= idle ? pick(active, chance(`${key}:option`)) : definition.options.find(entry => entry.fallback);
     applyOption(nation, definition, option, at, at);
     close(nation, option, at, Boolean(option.fallback));
-    const event = ctx.emit('politics', `${definition.title} in ${nation.name}. ${nation.leader}'s answer: ${option.label.charAt(0).toLowerCase()}${option.label.slice(1)}.`,
+    const event = ctx.emit('politics', `${definition.title} in ${nation.name}. ${nation.life?.spared ? 'The government' : nation.leader}'s answer: ${option.label.charAt(0).toLowerCase()}${option.label.slice(1)}.`,
       { type: `dilemma-${definition.id}`, level: 'murmur', nations: [nation.id] });
     if (option.fallback && LEAVES[definition.id]) setMark(nation, LEAVES[definition.id], 60, at, event);
   }

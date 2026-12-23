@@ -52,3 +52,7 @@ python scripts/build-atlas-supplement.py --umn-1970 cleaned-1970.geojson
 ## Not yet established by these sources
 
 These maps do not supply country-specific technology adoption, leaders, religions, parties, economic systems or constitutional powers. Those require independently curated scenario data. A global invention date alone does not establish when a particular country adopted a technology. Do not label generated default statistics or generic country models as verified historical facts.
+
+## Leaders and rivals
+
+`src/leaders-record.json` holds heads of state and government since 1800, election candidates, parties and life dates from [Wikidata](https://www.wikidata.org/), released under CC0. The office that counts in each year follows the V-Dem record already used for institutions, and V-Dem names fill years Wikidata does not date. `scripts/leaders-by-hand.mjs` holds corrections. Present-day leaders were compared with Wikipedia's list of current heads of state and government on 22 December 2026. Famous people in `src/figures.mjs` were chosen by hand.

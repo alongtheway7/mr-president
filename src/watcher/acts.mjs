@@ -9,9 +9,10 @@ import { beginWave, faithName } from '../currents/faith.mjs';
 import { beginPlague, capital, healPlague, illIn, plaguesNow } from '../currents/health.mjs';
 import { beginPride } from '../currents/pride.mjs';
 import { beginMovement, SYSTEMS } from '../currents/systems.mjs';
-import { hasTrait } from '../leaders.mjs';
+import { hasTrait, REAL } from '../leaders.mjs';
 import { chance as rollOf } from '../seeded.mjs';
-import { shiftNation, forceEvent } from '../features/living.mjs';
+import { forceEvent } from '../features/living.mjs';
+import { shiftNation } from '../fortunes.mjs';
 import { levelAt } from './levels.mjs';
 import { LEANS, POWERS, quote, regionAround, relationBetween, SHIELD_DAYS, WARD_DAYS } from './powers.mjs';
 import { divideNation, uniteNations } from '../currents/nations.mjs';
@@ -50,6 +51,7 @@ export function titleOf(world, request) {
   switch (power) {
     case 'whisper': return `Whispered to ${world.nations[target].leader} of ${name(target)}: ${LEANS[option].name.toLowerCase()}`;
     case 'stir': return `Stirred the crowd in ${name(target)}`;
+    case 'call': return `Called ${option} to power in ${name(target)}`;
     case 'soothe': return `Soothed the crowd in ${name(target)}`;
     case 'bless': return `Blessed the harvest in ${name(target)}`;
     case 'blight': return `Blighted the harvest in ${name(target)}`;
@@ -257,7 +259,18 @@ const SUCCESS = {
     changeDevotion(world, other.id, act.by, 4);
     return tell('diplomacy', feud ? `${nation.name} and ${other.name} bury an old quarrel.` : `${nation.name} and ${other.name} sign a pact of friendship.`, { why: why('You mended ties between them.', 'Their envoys dreamt the same dream.') });
   },
-  sicken: ({ world, nation, real, emit, act, why }) => forceEvent(world, 'leader-ill', nation, real, emit, details(act, { why: why(`You struck ${nation.leader} down.`, 'The doctors find no cause.') })),
+  sicken: ({ world, nation, real, emit, act, why }) => forceEvent(world, 'leader-ill', nation, real, emit, details(act, { why: nation.life.spared ? why(`You sent ${nation.leader} to rest.`, 'Nobody gives a reason.') : why(`You struck ${nation.leader} down.`, 'The doctors find no cause.') })),
+  call({ world, nation, act, now, tell, why, shift, force }) {
+    if (!REAL.callUp(world, nation, act.option)) return null;
+    const votes = nation.democratic && nation.nextElectionAt;
+    const event = tell('politics', votes ? `${act.option} announces a run for the highest office in ${nation.name}, and the vote is brought forward.` : `Half of ${nation.name} is suddenly talking about ${act.option}, and what they would do in the palace.`,
+      { why: why('You put the thought in their head.', 'They say it came to them in the bath.'), type: 'called', level: 'headline' });
+    if (votes) {
+      nation.nextElectionAt = Math.min(nation.nextElectionAt, now + 75 * GAME_DAY);
+      (nation.sways ??= []).push({ by: act.by, for: 'challenger', points: Math.round(14 * force), event: event?.id, polls: nation.nextElectionAt, loud: false });
+    } else shift({ approval: -14, stability: -7 });
+    return event;
+  },
   rainbow({ world, nation, act, tell, why, shift, force }) {
     shift({ happiness: 6 });
     const event = tell('culture', `Overnight, every lamp post in ${nation.name} is wearing a feather boa. Nobody takes them down.`, { why: why('You woke something wonderful.', 'Nobody knows who hung them.'), type: 'pride' });
@@ -287,11 +300,12 @@ const SUCCESS = {
     return event;
   },
   death({ world, nation, act, now, real, emit, tell, why }) {
-    if (markOf(nation, 'ill', now)) return forceEvent(world, 'leader-dies', nation, real, emit, details(act, { why: why('You closed their eyes.', 'The doctors had been hopeful.') }));
+    if (markOf(nation, 'ill', now)) return forceEvent(world, 'leader-dies', nation, real, emit, details(act, { why: nation.life.spared ? why('You told them it was enough.', 'Nobody saw it coming.') : why('You closed their eyes.', 'The doctors had been hopeful.') }));
     const { leader } = nation;
-    const loved = hasTrait(nation, 'beloved');
+    const { spared } = nation.life;
+    const loved = !spared && hasTrait(nation, 'beloved');
     const next = replaceLeader(nation, world, now, { keepParty: true });
-    const event = tell('government', `A staircase gives way under ${leader} of ${nation.name}. ${next} is called from bed to take the oath.`, { why: why('You reached for them.', 'The staircase had been inspected that morning.'), type: 'leader-dies', level: 'headline', tags: ['vacant'] });
+    const event = tell('government', spared ? `${leader} of ${nation.name} puts down the pen, hands over the keys and moves to the seaside. ${next} is called from bed to take the oath.` : `A staircase gives way under ${leader} of ${nation.name}. ${next} is called from bed to take the oath.`, { why: spared ? why('You made the sea sound lovely.', 'They had never mentioned the sea before.') : why('You reached for them.', 'The staircase had been inspected that morning.'), type: 'leader-dies', level: 'headline', tags: ['vacant'] });
     setMark(nation, 'vacant', 70, now, event);
     if (loved) setMark(nation, 'martyr', 200, now, event);
     return event;
@@ -347,6 +361,7 @@ const SUCCESS = {
 };
 const BACKFIRE = {
   whisper({ nation, tell, why }) {
+    if (nation.life.spared) return tell('politics', `${nation.leader} of ${nation.name} has a strange dream, and does the opposite of what it said.`, { why: why('You were overheard.') });
     if (!hasTrait(nation, 'paranoid')) nation.life.traits = [nation.life.traits[0], 'paranoid'];
     return tell('politics', `${nation.leader} of ${nation.name} hears voices, and has the palace searched.`, { why: why('You were overheard.') });
   },
@@ -364,7 +379,8 @@ const BACKFIRE = {
     for (const side of [nation, other]) setMark(side, 'clash', 60, now, event);
     return event;
   },
-  sicken: ({ nation, tell, why, shift }) => (shift({ approval: 14, stability: 4 }), tell('government', `${nation.leader} of ${nation.name} collapses at a parade, stands up again and is adored for it.`, { why: why('Your blow did not land.', 'The doctors find no cause.') })),
+  call: ({ nation, act, tell, why }) => tell('culture', `${act.option} is asked about politics in ${nation.name}, laughs, and goes back to work.`, { why: why('They did not hear you.') }),
+  sicken: ({ nation, tell, why, shift }) => (shift({ approval: 14, stability: 4 }), tell('government', nation.life.spared ? `${nation.leader} of ${nation.name} takes one day off, comes back, and is adored for it.` : `${nation.leader} of ${nation.name} collapses at a parade, stands up again and is adored for it.`, { why: why('Your blow did not land.', 'The doctors find no cause.') })),
   rainbow({ world, nation, act, now, tell, why, shift }) {
     shift({ stability: -9, approval: -4 });
     const event = tell('politics', `Half of ${nation.name} hangs out rainbow flags, and the other half writes to the newspapers.`, { why: why('It came too fast for some.', 'Nobody knows who hung the first one.'), tags: ['unrest'], type: 'pushback' });
@@ -402,6 +418,7 @@ const BACKFIRE = {
   death({ nation, tell, why, shift }) {
     if (!hasTrait(nation, 'beloved')) nation.life.traits = ['beloved', nation.life.traits.find(id => !['corrupt', 'paranoid'].includes(id)) ?? 'reckless'];
     shift({ approval: 16, stability: 6 });
+    if (nation.life.spared) return tell('government', `${nation.leader} of ${nation.name} drafts a farewell speech, reads it twice and tears it up. The crowd cheers for an hour.`, { why: why('You reached for them, and missed.', 'Nobody knows who wrote the draft.') });
     return tell('government', `${nation.leader} of ${nation.name} walks out of a burning train without a scratch. People call it a sign.`, { why: why('You reached for them, and missed.', 'Nobody can explain it.') });
   },
   heal({ nation, tell, why }) {
@@ -418,7 +435,7 @@ Object.assign(BACKFIRE, {
     return event;
   },
   topple({ nation, tell, why, shift }) {
-    if (!hasTrait(nation, 'paranoid')) nation.life.traits = [nation.life.traits[0], 'paranoid'];
+    if (!hasTrait(nation, nation.life.spared ? 'stubborn' : 'paranoid')) nation.life.traits = [nation.life.traits[0], nation.life.spared ? 'stubborn' : 'paranoid'];
     shift({ stability: 6, happiness: -9 });
     return tell('politics', `${nation.leader} of ${nation.name} reads out the names of the plotters at dinner. They are all at the table.`, { why: why('Your plot was found out.', 'Nobody knows whose plot it was.') });
   },

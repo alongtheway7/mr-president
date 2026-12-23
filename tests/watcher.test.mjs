@@ -7,6 +7,7 @@ import { cast, changeDevotion, settle } from '../src/watcher/acts.mjs';
 import { influenceCap, levelAt, MAX_LEVEL, pointsFor, rankAt, unspentPoints } from '../src/watcher/levels.mjs';
 import { CERTAIN, BOOSTS, POWERS, quote } from '../src/watcher/powers.mjs';
 import { attackerOdds, FATE_MOST, fateOf, SWAY_MOST, swayOf } from '../src/watcher/pushes.mjs';
+import { callable } from '../src/people.mjs';
 import { answerOffer } from '../src/watcher/rivals.mjs';
 import { beginPlague } from '../src/currents/health.mjs';
 import { domesticTime } from '../src/clock.mjs';
@@ -78,7 +79,7 @@ test('no power is ever certain, and none can be aimed at nonsense', () => {
       if (power === 'cure') made.nations.france.life.sick = { p1: { now: .05, was: 0 } };
       else delete made.nations.france.life.sick;
       changeDevotion(made, 'france', 'you', 100);
-      const terms = quote(made, made.watcher.god, { power, target: 'france', option: POWERS[power].options?.[0][0], boost: BOOSTS.length - 1 });
+      const terms = quote(made, made.watcher.god, { power, target: 'france', option: POWERS[power].people ? callable(made, made.nations.france)[0].name : POWERS[power].options?.[0][0], boost: BOOSTS.length - 1 });
       assert.ok(terms.chance >= .1 && terms.chance <= .95, `${power} (${kind}) has a chance of ${terms.chance}`);
       made.nations.france.marks = [];
     }
@@ -147,7 +148,7 @@ test('every power has a story for success and for going wrong', () => {
       if (['divide', 'unite'].includes(power)) made.wars = [];
       if (power === 'heal') setMark(made.nations.france, 'ill', 40, domesticTime(made, start), { id: 1, message: 'Ill.' });
       if (power === 'cure') beginPlague(made, made.nations.france, domesticTime(made, start));
-      const act = cast(made, made.watcher.god, { power, target: 'france', ...(definition.target === 'pair' ? { other: 'spain' } : {}), option: definition.options?.[0][0] }, start, say(made));
+      const act = cast(made, made.watcher.god, { power, target: 'france', ...(definition.target === 'pair' ? { other: 'spain' } : {}), option: definition.people ? callable(made, made.nations.france)[0].name : definition.options?.[0][0] }, start, say(made));
       Object.assign(act, { odds, backfire });
       const before = made.eventSequence ?? 0;
       settle(made, made.watcher.god, act, start, say(made));

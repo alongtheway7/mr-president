@@ -1,5 +1,5 @@
 // The first screen of a new god: a name, a sign, a moment in history, and how much company to expect.
-import { TEMPERS } from '../watcher/rivals.mjs';
+import { TEMPERS } from '../watcher/gods.mjs';
 import { POWERS } from '../watcher/powers.mjs';
 import { RANKS } from '../watcher/levels.mjs';
 import { TIMELINES } from '../timelines/index.mjs';

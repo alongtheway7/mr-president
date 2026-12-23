@@ -18,9 +18,11 @@ import { advanceFeatures, featureAction, featureClaim, featurePresence, featureR
 import { recordEvent } from './events.mjs';
 import { conditionOf, fightingNations, viewVitals } from './pulse.mjs';
 import { trackStory, viewStories } from './stories.mjs';
-import { topFaith } from './currents/faith.mjs';
+import { topFaith, useProfiles } from './currents/faith.mjs';
 import { illIn } from './currents/health.mjs';
 import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
+
+useProfiles(profileFor);
 
 export const DAY = 86_400_000;
 export const PRESENCE = 7 * 24 * 60 * 60 * 1000;

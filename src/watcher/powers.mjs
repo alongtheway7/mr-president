@@ -4,7 +4,7 @@ import { combatPower } from '../battle-units.mjs';
 import { domesticTime } from '../clock.mjs';
 import { challengerOf, electionChance, isRunnable } from '../domestic.mjs';
 import { GAME_DAY, markOf } from '../events.mjs';
-import { hasTrait } from '../leaders.mjs';
+import { hasTrait, REAL } from '../leaders.mjs';
 import { FAITHS } from '../currents/faith.mjs';
 import { illIn, PLAGUES_MOST, plaguesNow } from '../currents/health.mjs';
 import { resistsPride } from '../currents/pride.mjs';
@@ -46,11 +46,13 @@ export const POWERS = {
   sway: { name: 'Sway an election', icon: 'vote', domain: 'crowns', base: 25, level: 2, target: 'election', kind: 'either', days: 0, options: [['incumbent', 'For the leader'], ['challenger', 'For the challenger']],
     about: 'Moves votes until polling day. A big push in a lopsided race looks like fraud.', risk: 'A disputed result and protests.' },
   sicken: { name: 'Strike a leader ill', icon: 'sickness', domain: 'life', base: 30, level: 3, target: 'nation', kind: 'harm', days: 2,
-    about: 'The leader falls ill. They may recover, or they may not. Plots thrive in the meantime.', risk: 'Sympathy makes them more popular than ever.' },
+    about: 'The leader falls ill. They may recover, or they may not. Plots thrive in the meantime. Real people alive today only take a long rest.', risk: 'Sympathy makes them more popular than ever.' },
   heal: { name: 'Heal a leader', icon: 'heart', domain: 'life', base: 30, level: 3, target: 'nation', kind: 'help', days: 1,
     about: 'A leader who is ill gets out of bed.', risk: 'The cure changes them.' },
   ward: { name: 'Ward a nation', icon: 'ward', domain: 'faith', base: 30, level: 3, target: 'nation', kind: 'help', days: 0,
     about: 'For two months, hostile powers from other gods are far more likely to fail here.', risk: '' },
+  call: { name: 'Call someone to power', icon: 'person', domain: 'crowns', base: 40, level: 4, target: 'nation', kind: 'either', days: 2, people: true,
+    about: 'Somebody famous wakes up wanting to govern. They stand at an early election, or wait for the chair to empty.', risk: 'They laugh, and go back to work.' },
   rainbow: { name: 'Rainbow Awakening', icon: 'pride', domain: 'heart', base: 45, level: 4, target: 'nation', kind: 'help', days: 2,
     about: 'A country becomes spectacularly gay. Parades, weddings, a boom in tourism and song, and neighbours who catch the mood.', risk: 'A loud culture war before the dancing starts.' },
   cure: { name: 'Cure a plague', icon: 'heart', domain: 'life', base: 45, level: 5, target: 'nation', kind: 'help', days: 1,
@@ -62,7 +64,7 @@ export const POWERS = {
   regime: { name: 'Remake a government', icon: 'law', domain: 'crowns', base: 80, level: 10, target: 'nation', kind: 'either', days: 3, options: Object.keys(SYSTEMS).map(id => [id, id]),
     about: 'An idea takes root and grows into a movement. Over months it wins, or it is crushed. A peaceful change lasts longer than a forced one.', risk: 'The wrong idea catches on.' },
   death: { name: 'Death’s touch', icon: 'death', domain: 'life', base: 90, level: 10, target: 'nation', kind: 'harm', days: 2,
-    about: 'A leader’s illness turns, or a staircase gives way. Then comes the fight over who follows.', risk: 'They walk away without a scratch, and people call it a sign.' },
+    about: 'A leader’s illness turns, or a staircase gives way. Then comes the fight over who follows. Real people alive today leave office instead.', risk: 'They walk away without a scratch, and people call it a sign.' },
   tide: { name: 'Turn the tide of war', icon: 'war', domain: 'war', base: 40, level: 5, target: 'war', kind: 'either', days: 0, options: [['attackers', 'For the attackers'], ['defenders', 'For the defenders']],
     about: 'Leans on one side of a war for as long as it lasts, a little less each day.', risk: 'The doomed side finds a hero.' },
   muse: { name: 'Send a muse', icon: 'art', domain: 'heart', base: 35, level: 5, target: 'nation', kind: 'help', days: 2,
@@ -133,6 +135,7 @@ function reject(world, request, power, now) {
   if (!nation) return 'Choose a country.';
   if (!isRunnable(nation) || !nation.life) return 'Nobody lives there.';
   if (power.options && !power.options.some(([id]) => id === request.option)) return 'Choose which way to lean.';
+  if (power.people && !REAL.callable(world, nation).some(person => person.name === request.option)) return 'Choose who to call.';
   if (request.power === 'heal' && !markOf(nation, 'ill', now)) return `${nation.leader} is not ill.`;
   if (request.power === 'sicken' && markOf(nation, 'ill', now)) return `${nation.leader} is already ill.`;
   if (request.power === 'cure' && illIn(nation) < .002) return `No plague has reached ${nation.name}.`;
@@ -149,7 +152,7 @@ function reject(world, request, power, now) {
   if (request.power === 'hatred' && regionAround(world, nation).length < 3) return `${nation.name} has too few neighbours to hate.`;
   if (request.power === 'divide' && !divisible(world, nation)) return `${nation.name} is too small to split.`;
   if (['divide', 'unite'].includes(request.power) && !free(world, nation)) return `${nation.name} is at war or occupied. Its borders are not its own.`;
-  if (nation.occupiedBy && ['shield', 'topple', 'whisper', 'sicken', 'sway', 'death', 'regime'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
+  if (nation.occupiedBy && ['shield', 'topple', 'whisper', 'sicken', 'sway', 'death', 'regime', 'call'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
   if (power.target === 'election' && !(nation.democratic && nation.nextElectionAt)) return `${nation.name} holds no elections.`;
   if (power.target === 'pair') {
     const other = world.nations[request.other];

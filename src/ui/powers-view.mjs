@@ -138,14 +138,30 @@ export function renderPowers() {
 
 const ready = casting => {
   const power = POWERS[casting.power];
-  return (power.target === 'fate' ? casting.fate : power.target === 'war' ? casting.war : casting.target) && (power.target !== 'pair' || casting.other) && (!power.options || casting.option);
+  return (power.target === 'fate' ? casting.fate : power.target === 'war' ? casting.war : casting.target) && (power.target !== 'pair' || casting.other) && (!(power.options || power.people) || casting.option);
 };
 export const quoteKey = casting => new URLSearchParams(Object.entries({ power: casting.power, target: casting.target, other: casting.other, war: casting.war, fate: casting.fate, option: casting.option, boost: casting.boost || '' }).filter(([, value]) => value)).toString();
+
+// Who could be called to power in the chosen country.
+async function loadPeople(casting, onReady) {
+  const { target } = casting;
+  if (!target || casting.peopleOf === target) return;
+  Object.assign(casting, { peopleOf: target, people: null, option: null });
+  try {
+    const { callable } = await request(`/api/country?id=${encodeURIComponent(target)}`);
+    if (app.casting !== casting || casting.peopleOf !== target) return;
+    casting.people = callable;
+  } catch (error) {
+    if (app.casting === casting) casting.error = error.message;
+  }
+  onReady();
+}
 
 // Prices move with the world, so they are asked for again now and then.
 export async function loadQuote(onReady) {
   const { casting } = app;
-  if (!casting || !ready(casting)) return;
+  if (casting && POWERS[casting.power].people) await loadPeople(casting, onReady);
+  if (!casting || app.casting !== casting || !ready(casting)) return;
   const key = quoteKey(casting);
   if (casting.key === key && (casting.loading || Date.now() - casting.asked < 12_000)) return;
   Object.assign(casting, { key, loading: true, asked: Date.now(), ...(casting.key === key ? {} : { fresh: false }) });
@@ -162,7 +178,7 @@ export async function loadQuote(onReady) {
 
 const choice = (cmd, items, chosen) => `<div class="choice" role="radiogroup">${items.map(([id, name]) => `<button type="button" role="radio" aria-checked="${String(id) === String(chosen)}" data-cmd="${cmd}" data-id="${html(id)}">${html(name)}</button>`).join('')}</div>`;
 
-const TITLES = { prophet: 'Which faith', regime: 'Toward what', cataclysm: 'What kind' };
+const TITLES = { call: 'Who', prophet: 'Which faith', regime: 'Toward what', cataclysm: 'What kind' };
 const longChoice = (casting, options) => `<label class="field"><span>${TITLES[casting.power] ?? 'Which'}</span><select data-cast="option"><option value="">Choose</option>${options.map(([id, name]) => `<option value="${html(id)}"${id === casting.option ? ' selected' : ''}>${html(id === 'newfaith' && app.state.world.newFaith ? app.state.world.newFaith.replace(/^./, letter => letter.toUpperCase()) : name)}</option>`).join('')}</select></label>`;
 
 function targets(casting, power) {
@@ -195,11 +211,11 @@ function renderSheet(own) {
   const complete = ready(casting);
   const shown = complete && terms && casting.fresh;
   const war = casting.war && app.state.world.wars.find(item => item.id === casting.war);
-  const options = power.target === 'fate' && pressureOf(casting.fate)?.grave ? power.options.slice(0, 1) : power.target === 'war' && war ? [['attackers', `For ${coalitionName(war, 'attackers')}`], ['defenders', `For ${coalitionName(war, 'defenders')}`]] : power.options;
+  const options = power.people ? casting.people?.map(person => [person.name, `${person.name} (${person.known})`]) : power.target === 'fate' && pressureOf(casting.fate)?.grave ? power.options.slice(0, 1) : power.target === 'war' && war ? [['attackers', `For ${coalitionName(war, 'attackers')}`], ['defenders', `For ${coalitionName(war, 'defenders')}`]] : power.options;
   return `<section class="sheet"><header><h2>${power.name}</h2><button type="button" class="icon-button" data-cmd="cast-close" aria-label="Put it away">${icon('close')}</button></header>
     <p>${html(power.about)}</p>
     ${targets(casting, power)}
-    ${options && (power.target !== 'war' || war) ? options.length > 4 ? longChoice(casting, options) : choice('cast-option', options, casting.option) : ''}
+    ${power.people && casting.target && options && !options.length ? '<p class="quiet-text">Nobody there is known well enough. Try a bigger country, or a later year.</p>' : options && (power.target !== 'war' || war) ? power.people || options.length > 4 ? longChoice(casting, options) : choice('cast-option', options, casting.option) : ''}
     ${complete ? choice('cast-boost', BOOSTS.map((_, index) => [index, ['A touch', 'A push', 'All you have'][index]]), casting.boost ?? 0) : ''}
     ${shown && terms.cost ? `<div class="verdict">${verdict(terms)}</div>
       <dl class="price">${terms.factors.map(factor => `<div><dt>${html(factor.label)}</dt><dd>×${factor.value}</dd></div>`).join('')}<div class="total"><dt>Price</dt><dd>${terms.cost} Influence</dd></div></dl>

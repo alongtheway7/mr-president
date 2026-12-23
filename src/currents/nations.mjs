@@ -75,7 +75,7 @@ export function carve(world, parent, leaving, now, { returning = null, seam = fa
   const city = leaving.flatMap(index => places[index] ?? []).sort((a, b) => (b[3] || 0) - (a[3] || 0))[0]?.[0];
   const seeds = leaving.map(index => geometry.seeds[index]);
   const child = structuredClone(parent);
-  for (const key of ['boosts', 'marks', 'sways', 'ward', 'dilemma', 'dilemmaNextAt', 'dilemmaLog', 'territoryHoldings', 'puppetOf', 'termLog', 'lastElection', 'religionPolicy']) delete child[key];
+  for (const key of ['boosts', 'marks', 'sways', 'ward', 'dilemma', 'dilemmaNextAt', 'dilemmaLog', 'territoryHoldings', 'puppetOf', 'termLog', 'lastElection', 'religionPolicy', 'line', 'past']) delete child[key];
   const name = made.name ?? returning?.formerName ?? nameOf(world, parent, leaving.map(index => geometry.names[index]), city, chance(`${world.id}:name:${id}:${world.landVersion ?? 0}`));
   Object.assign(child, initDomestic({ ...child, income: Math.round(parent.income * share) }, now), {
     id, name, historicalName: name, startingName: null, isoA3: returning?.isoA3 ?? null, historicalLeader: null, historicalEvidence: returning?.historicalEvidence ?? { religion: null, civicBeliefs: null },
@@ -86,7 +86,7 @@ export function carve(world, parent, leaving, now, { returning = null, seam = fa
   child.party = child.parties?.find(party => party !== parent.party) ?? child.party;
   child.leader = made.leader ?? inventLeader(child, `${world.id}:${id}:${world.landVersion ?? 0}`);
   child.life = { ...structuredClone(parent.life), traits: made.traits ?? inventTraits(`${world.id}:${id}:${world.landVersion ?? 0}`), since: now, stability: 46, prosperity: Math.max(20, parent.life.prosperity - 6), base: Math.max(26, Math.min(76, parent.life.base + Math.round((roll - .5) * 24))), bornAt: now };
-  for (const key of ['lean', 'movement', 'former', 'occupiedAt']) delete child.life[key];
+  for (const key of ['lean', 'movement', 'former', 'occupiedAt', 'real', 'spared']) delete child.life[key];
   scale(child.militaryPool, share);
   scale(parent.militaryPool, 1 - share * .8);
   parent.population = Math.round((parent.population ?? 0) * (1 - share));

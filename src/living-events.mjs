@@ -47,8 +47,9 @@ export const LIVING_EVENTS = [
     weight: c => free(c) ? .5 + (c.trait('corrupt') ? 3 : 0) + (c.mark('resource') ? 2 : 0) : 0,
     run(c) {
       c.shift({ approval: -14, stability: -6, legislature: -8 });
-      if (c.trait('corrupt') || c.next() < .3) c.n.misconduct = true;
+      if (!c.spared && (c.trait('corrupt') || c.next() < .3)) c.n.misconduct = true;
       if (c.mark('resource')) c.because('resource');
+      if (c.spared) return pick([`A minister in ${c.n.name} is caught taking bribes.`, `Leaked letters embarrass the government of ${c.n.name}.`], c.next());
       return pick([`Missing public money is traced to the office of ${c.n.leader} in ${c.n.name}.`,
         `Leaked letters embarrass ${c.n.leader} of ${c.n.name}.`, `${c.n.leader}'s closest adviser in ${c.n.name} is caught taking bribes.`], c.next());
     } },
@@ -59,7 +60,7 @@ export const LIVING_EVENTS = [
       return `${leader} resigns in ${c.n.name}. ${next} takes over.`;
     } },
   { id: 'cleared', kind: 'politics', level: 'story', from: 'scandal', weight: c => high(c.n.approval, 48) + .4,
-    run(c) { c.shift({ approval: 8 }); c.n.misconduct = false; return `An inquiry clears ${c.n.leader} of ${c.n.name}.`; } },
+    run(c) { c.shift({ approval: 8 }); c.n.misconduct = false; return `An inquiry clears ${c.spared ? 'the government' : c.n.leader} of ${c.n.name}.`; } },
   { id: 'protest', kind: 'politics', level: 'story', marks: [['unrest', 60]], weight: c => free(c) ? low(c.h, 52) * 1.6 + low(c.s, 45) : 0,
     run(c) {
       c.shift({ stability: -6, approval: -4 });
@@ -71,7 +72,7 @@ export const LIVING_EVENTS = [
     run(c) {
       c.shift({ stability: 7, happiness: -7, approval: -6 });
       if (c.n.beliefs) c.n.beliefs.liberty = Math.max(0, c.n.beliefs.liberty - 5);
-      return `${c.n.leader} sends troops to clear the protests in ${c.city}.`;
+      return `${c.who} sends troops to clear the protests in ${c.city}.`;
     } },
   { id: 'concession', kind: 'politics', level: 'story', from: 'unrest', weight: c => .8 + (c.trait('reformer') ? 2 : 0) + (c.trait('beloved') ? 1 : 0),
     run(c) {
@@ -85,7 +86,7 @@ export const LIVING_EVENTS = [
       const next = c.replace({ revolution: true });
       c.shift({ stability: 14, happiness: 10 });
       c.regime(.55);
-      return `The uprising in ${c.n.name} wins. ${leader} flees and ${next} takes power.`;
+      return `The uprising in ${c.n.name} wins. ${leader} ${c.spared ? 'gives up the office' : 'flees'} and ${next} takes power.`;
     } },
   { id: 'coup', kind: 'revolution', level: 'headline', marks: [['ousted', 120], ['unrest', 40], ['reaction', 260]],
     weight: c => free(c) ? (low(c.s, 30) * 1.4 + (c.trait('paranoid') ? low(c.s, 40) : 0)) * c.guard : 0,
@@ -104,11 +105,11 @@ export const LIVING_EVENTS = [
     run(c) {
       c.shift({ stability: -5, happiness: -5, legislature: 10 });
       timed(c, 'purge', 'Purged officer corps', { combat: -.08 }, 120);
-      c.why ??= `${c.n.leader} trusts no one.`;
-      return `${c.n.leader} purges the generals of ${c.n.name}.`;
+      c.why ??= `${c.who} trusts no one.`;
+      return `${c.who} purges the generals of ${c.n.name}.`;
     } },
   { id: 'assassination', kind: 'government', level: 'headline', marks: [['unrest', 60], ['clash', 60], ['vacant', 70]],
-    weight: c => free(c) ? (.05 + low(c.s, 40) * .35 + (c.mark('ousted') ? .5 : 0)) * c.guard : 0,
+    weight: c => free(c) && !c.spared ? (.05 + low(c.s, 40) * .35 + (c.mark('ousted') ? .5 : 0)) * c.guard : 0,
     run(c) {
       const { leader } = c.n;
       if (c.mark('ousted')) c.because('ousted');
@@ -119,6 +120,7 @@ export const LIVING_EVENTS = [
   { id: 'leader-ill', kind: 'government', level: 'story', marks: [['ill', 60]], weight: c => free(c) && !c.mark('ill') ? .12 + (c.trait('frail') ? 2.4 : 0) : 0,
     run(c) {
       c.shift({ stability: -4 });
+      if (c.spared) return `${c.n.leader} of ${c.n.name} takes a long rest, and nobody says when it ends.`;
       return pick([`${c.n.leader} of ${c.n.name} has not been seen in public for days.`, `Doctors are called to ${c.n.leader} in ${c.city}.`], c.next());
     } },
   { id: 'leader-dies', kind: 'government', level: 'headline', from: 'ill', marks: [['vacant', 70]], weight: c => c.trait('frail') ? 1.6 : .7,
@@ -127,18 +129,22 @@ export const LIVING_EVENTS = [
       const loved = c.trait('beloved');
       const next = c.replace({ keepParty: true });
       c.shift({ stability: loved ? -4 : -8, happiness: loved ? -6 : 0 });
+      if (c.spared) return `${leader} hands over the keys in ${c.n.name} and goes home to rest. ${next} inherits ${c.s < 40 ? 'a troubled country' : 'the office'}.`;
       if (loved) c.tag('martyr', 200);
       return `${leader} of ${c.n.name} has died. ${next} inherits ${c.s < 40 ? 'a troubled country' : 'the office'}.`;
     } },
   { id: 'leader-recovers', kind: 'government', level: 'story', from: 'ill', weight: () => 1.1,
     run(c) { c.shift({ approval: 9, stability: 4 }); return `${c.n.leader} returns to work in ${c.n.name}, to general relief.`; } },
+  // The famous
+  { id: 'famous', kind: 'culture', level: 'story', weight: c => c.famous() ? 6 : 0,
+    run(c) { const fame = c.famous(); c.shift(fame.change); return fame.text(fame.name, c.city, c.n.name); } },
   // Succession
   { id: 'calm-succession', kind: 'government', level: 'story', from: 'vacant', weight: c => c.s > 50 ? 1.6 : .3,
     run(c) { c.shift({ stability: 6, approval: 8 }); return `${c.n.leader} takes the oath in ${c.n.name}, and the trains run on time.`; } },
   { id: 'snap-election', kind: 'government', level: 'story', from: 'vacant', weight: c => c.n.democratic && c.n.nextElectionAt ? 1.5 : 0,
     run(c) { c.n.nextElectionAt = c.t + 45 * GAME_DAY; c.n.candidate = true; c.shift({ stability: -3 }); return `${c.n.name} will vote within weeks. ${c.n.leader} wants a mandate of their own.`; } },
   { id: 'power-struggle', kind: 'government', level: 'story', from: 'vacant', marks: [['unrest', 60], ['ousted', 90]], weight: c => low(c.s, 55) * 1.1 + (c.n.democratic ? 0 : .5),
-    run(c) { const { leader } = c.n; const next = c.replace({ keepParty: true }); c.shift({ stability: -11, approval: -5 }); return `${next} pushes ${leader} aside in ${c.n.name} before the funeral flowers have wilted.`; } },
+    run(c) { const { leader } = c.n; const next = c.replace({ keepParty: true }); c.shift({ stability: -11, approval: -5 }); return `${next} pushes ${leader} aside in ${c.n.name} before the chair is warm.`; } },
   { id: 'heirs', kind: 'revolution', level: 'headline', from: 'vacant', marks: [['unrest', 90], ['ousted', 150]], weight: c => /monarch|sultan|empire|emirate|kingdom/i.test(c.n.government) && !c.n.democratic ? 1 + low(c.s, 65) : 0,
     run(c) { c.shift({ stability: -20, prosperity: -9, happiness: -8 }); return `Two heirs claim the throne of ${c.n.name}, and both have an army.`; } },
   { id: 'martyr-rises', kind: 'politics', level: 'story', from: 'martyr', weight: () => .9,
@@ -291,9 +297,9 @@ export const LIVING_EVENTS = [
   { id: 'revival', kind: 'faith', level: 'story', from: 'faith', weight: () => 1,
     run(c) { if (c.n.beliefs) c.n.beliefs.tradition = Math.min(100, c.n.beliefs.tradition + 6); c.shift({ happiness: 5, stability: 4 }); return `Temples and churches overflow as a revival sweeps ${c.n.name}.`; } },
   { id: 'faith-adopted', kind: 'reform', level: 'story', from: 'newfaith', weight: c => .9 + (c.trait('pious') ? .8 : 0),
-    run(c) { const { top } = c.n.life.faith; c.n.religionPolicy = STATE_NAMES[top]; c.shift({ stability: 6, approval: 6 }); return top === 'none' ? `${c.n.name} takes religion out of its laws.` : `${c.n.leader} makes ${faithName(c.world, top)} the faith of the state in ${c.n.name}.`; } },
+    run(c) { const { top } = c.n.life.faith; c.n.religionPolicy = STATE_NAMES[top]; c.shift({ stability: 6, approval: 6 }); return top === 'none' ? `${c.n.name} takes religion out of its laws.` : `${c.who} makes ${faithName(c.world, top)} the faith of the state in ${c.n.name}.`; } },
   { id: 'faith-suppressed', kind: 'politics', level: 'story', from: 'newfaith', marks: [['unrest', 90], ['faith', 90]], weight: c => .3 + (c.trait('paranoid') ? 1 : 0) + (c.n.democratic ? 0 : .5),
-    run(c) { const { top } = c.n.life.faith; c.shift({ stability: -9, happiness: -6 }); return `${c.n.leader} outlaws ${top === 'none' ? 'unbelief' : faithName(c.world, top)} in ${c.n.name}. The prisons fill, and so do the secret meetings.`; } },
+    run(c) { const { top } = c.n.life.faith; c.shift({ stability: -9, happiness: -6 }); return `${c.who} outlaws ${top === 'none' ? 'unbelief' : faithName(c.world, top)} in ${c.n.name}. The prisons fill, and so do the secret meetings.`; } },
   { id: 'faith-tolerated', kind: 'faith', level: 'story', from: 'newfaith', weight: c => .7 + (c.trait('reformer') ? .8 : 0),
     run(c) { c.n.religionPolicy = null; c.shift({ happiness: 5, stability: 4 }); return `Old and new believers in ${c.city} agree to share the square on feast days.`; } },
   { id: 'faith-clash', kind: 'faith', level: 'story', from: 'faith', marks: [['unrest', 60]], weight: c => .5 + (c.trait('pious') ? .7 : 0),
@@ -345,6 +351,7 @@ export const LIVING_EVENTS = [
   // Small things
   murmur('weather', 'murmur', () => 1, lines(c => `Fog keeps the boats of ${c.city} in harbour.`, c => `Rain falls on ${c.city} from morning to night.`, c => `A warm wind blows through ${c.city}.`)),
   murmur('market', 'murmur', () => 1.2, lines(c => `The price of onions is all anyone talks about in ${c.city}.`, c => `A new market opens in ${c.city}.`, c => `Traders in ${c.city} report a quiet week.`)),
+  murmur('famous-seen', 'culture', c => c.famous() ? 3 : 0, c => { const { name } = c.famous(); return pick([`${name} is spotted buying bread in ${c.city}. The baker has framed the coin.`, `Two people in ${c.city} name their baby after ${name}.`, `A café in ${c.city} renames a sandwich after ${name}.`, `Somebody in ${c.city} swears that ${name} waved at them.`], c.next()); }),
   murmur('gossip', 'murmur', c => free(c) ? 1.2 : 0, lines(c => `${c.n.leader} of ${c.n.name} is seen dining alone.`, c => `A song mocking ${c.n.leader} is popular in ${c.city}.`, c => `${c.n.leader} opens a library in ${c.city}.`)),
   murmur('crime', 'murmur', () => .8, lines(c => `A jewel thief outwits the police of ${c.city} again.`, c => `Smugglers are caught near ${c.city} with four hundred clocks.`)),
   murmur('wedding', 'murmur', () => .7, lines(c => `Two rival families of ${c.city} are joined by a wedding.`, c => `Twins are born on the night train to ${c.city}.`)),

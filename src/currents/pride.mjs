@@ -50,6 +50,7 @@ const STEPS = [
   { at: 90, run: nation => {
     if (!hasTrait(nation, 'beloved')) nation.life.traits = ['beloved', nation.life.traits.find(id => !['corrupt', 'paranoid'].includes(id)) ?? 'reformer'];
     shift(nation, { approval: 14, happiness: 4 });
+    if (nation.life.real) return [`${nation.leader} of ${nation.name} leads the parade in a white suit, and is adored.`, 'headline'];
     return [`${nation.leader} of ${nation.name} comes out in a white suit, on live radio, and is adored.`, 'headline'];
   } },
 ];
@@ -69,8 +70,8 @@ function crown(world, nation, wave, now, real, emit) {
 
 function pushback(world, nation, wave, now, real, emit) {
   shift(nation, { stability: -7, happiness: -3, approval: -5 });
-  const event = emit('politics', `${nation.leader} bans the parade in ${nation.name}. It happens anyway, twice as long.`, { type: 'pushback', level: 'story', nations: [nation.id], at: real,
-    why: `${nation.leader} is not in the mood.`, causes: wave.event ? [wave.event] : [], tags: ['unrest'] });
+  const event = emit('politics', `${nation.life.spared ? 'The government' : nation.leader} bans the parade in ${nation.name}. It happens anyway, twice as long.`, { type: 'pushback', level: 'story', nations: [nation.id], at: real,
+    why: nation.life.spared ? 'Somebody in an office is not in the mood.' : `${nation.leader} is not in the mood.`, causes: wave.event ? [wave.event] : [], tags: ['unrest'] });
   setMark(nation, 'unrest', 60, now, event);
   wave.strength *= .8;
   wave.fought = true;

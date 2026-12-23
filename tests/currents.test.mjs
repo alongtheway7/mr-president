@@ -167,7 +167,9 @@ test('movements win peacefully, win by force or fail, and every system can be ad
 test('a leader never simply vanishes: somebody has to follow', () => {
   const world = living(2026, { points: 99_999, influence: 9999 });
   const { peru } = world.nations;
-  peru.life.traits = ['beloved', 'reformer'];
+  assert.ok(peru.life.real && peru.life.spared, 'the real president of Peru governs, and is alive');
+  Object.assign(peru, { leader: 'Paloma Quiroga', line: undefined });
+  Object.assign(peru.life, { traits: ['beloved', 'reformer'], real: false, spared: false });
   const { leader } = peru;
   const healthy = quote(world, world.watcher.god, { power: 'death', target: 'peru' });
   setMark(peru, 'ill', 40, domesticTime(world, start), { id: 1, message: 'Ill.' });

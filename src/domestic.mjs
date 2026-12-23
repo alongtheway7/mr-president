@@ -1,9 +1,10 @@
-import { TECHNOLOGIES } from './profiles.mjs';
+import { TECHNOLOGIES } from './technologies.mjs';
 import { INTELLIGENCE, spyPoints, spyRate } from './intelligence.mjs';
 import { expandMilitaryPool, hasPort, restoreMilitary } from './battle-units.mjs';
 import { boost, setBoost } from './boosts.mjs';
 import { DOCTRINE_RULES, doctrineFor, PROGRAM_RULES, programDays, programFor, programLevel, programName } from './programs.mjs';
 import { inventLeader, inventTraits, traitSum } from './leaders.mjs';
+import { gameTimeAt } from './clock.mjs';
 import { chance } from './seeded.mjs';
 import { setMark } from './events.mjs';
 import { majorityOf, STATE_NAMES } from './currents/faith.mjs';
@@ -578,12 +579,15 @@ function hash(text) {
 
 function opponent(n, revolution = false, keepParty = false) {
   const seed = hash(`${n.id}:${n.leader}:${n.nextElectionAt}`);
-  const living = n.life && !n.owner ? inventLeader(n, seed) : null;
+  // Somebody a god has called comes first, then whoever ./people.mjs expects, then somebody invented.
+  const named = [n.line?.called, keepParty ? n.line?.deputy : n.line?.rival].find(person => person && person.name !== n.leader);
+  const living = n.life && !n.owner ? named?.name ?? inventLeader(n, seed) : null;
   const alternate = n.parties.find(party => party !== n.party);
   const direction = seed % 2 === 0 ? 1 : -1;
   return {
     name: living ?? `${firstNames[seed % firstNames.length]} ${surnames[Math.floor(seed / firstNames.length) % surnames.length]}`,
-    party: keepParty ? n.party : alternate ?? (revolution ? 'Provisional Coalition' : 'Civic Opposition'),
+    ...(living && named ? { real: true, spared: named.spared, traits: named.traits } : {}),
+    party: keepParty ? n.party : (living && named?.party && (n.parties.find(party => party.toLowerCase().includes(named.party.toLowerCase()) || named.party.toLowerCase().includes(party.toLowerCase())) ?? named.party)) || (alternate ?? (revolution ? 'Provisional Coalition' : 'Civic Opposition')),
     beliefs: {
       ...n.beliefs,
       liberty: clamp(n.beliefs.liberty + 9 * direction),
@@ -603,8 +607,10 @@ function recordTermEnd(n, now, outcome) {
 
 function succeed(n, world, now, next, outcome = 'removed') {
   recordTermEnd(n, now, outcome);
+  if (n.life) n.past = [...(n.past ?? []), [n.leader, new Date(gameTimeAt(world, world.lastTick)).getUTCFullYear()]].slice(-5);
   takeOffice(n, now, next.name, world);
-  if (n.life) n.life = { ...n.life, traits: inventTraits(`${n.id}:${next.name}:${Math.round(now)}`), since: now };
+  if (n.life) n.life = { ...n.life, traits: next.traits ?? inventTraits(`${n.id}:${next.name}:${Math.round(now)}`), since: now, real: next.real === true, spared: next.spared === true };
+  if (n.line?.called?.name === next.name) delete n.line.called;
   n.party = next.party;
   n.beliefs = next.beliefs;
   if (!n.parties.includes(next.party)) n.parties.push(next.party);
