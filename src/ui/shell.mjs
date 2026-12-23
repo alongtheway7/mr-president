@@ -8,7 +8,7 @@ const SCREENS = [['world', 'World', 'world'], ['brief', 'Country', 'country'], [
 // The main screens. A dot marks something waiting for a decision.
 export function renderScreens() {
   const own = app.state.world?.watcher;
-  const waiting = own && (own.unspent || own.offer);
+  const waiting = own && (own.unspent || own.offer || own.plea);
   const items = [...(app.watchView ? [['battle', 'Battle', 'war']] : []), ...SCREENS];
   return items.map(([id, title, sign]) => `<button type="button" class="screen" data-cmd="tab" data-id="${id}"${app.activeTab === id ? ' aria-current="page"' : ''}>${icon(sign)}<span>${title}</span>${id === 'powers' && waiting ? '<i class="dot"><span class="visually-hidden">needs a decision</span></i>' : ''}</button>`).join('');
 }

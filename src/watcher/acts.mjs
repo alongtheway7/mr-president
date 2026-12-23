@@ -10,6 +10,7 @@ import { beginPlague, capital, healPlague, illIn, plaguesNow } from '../currents
 import { beginPride } from '../currents/pride.mjs';
 import { beginMovement, SYSTEMS } from '../currents/systems.mjs';
 import { hasTrait, REAL } from '../leaders.mjs';
+import { answerPlea } from './pleas.mjs';
 import { chance as rollOf } from '../seeded.mjs';
 import { forceEvent } from '../features/living.mjs';
 import { shiftNation } from '../fortunes.mjs';
@@ -111,7 +112,10 @@ export function cast(world, actor, request, real, emit) {
   if (you) watcher.acts = [act, ...watcher.acts].slice(0, ACTS_KEPT);
   else actor.acts = [act, ...(actor.acts ?? [])].slice(0, 12);
   if (!you && power.kind === 'harm' && watcher.god.favourites.some(item => item.nation === terms.target)) actor.crossed = now;
-  if (you) rememberSlight(world, act, power, now);
+  if (you) {
+    rememberSlight(world, act, power, now);
+    answerPlea(world, act, now);
+  }
   if (!terms.days) settle(world, actor, act, real, emit);
   return act;
 }

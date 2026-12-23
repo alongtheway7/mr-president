@@ -14,7 +14,8 @@ import { electionOdds, quote, warChance } from '../watcher/powers.mjs';
 import { contested, swayOf } from '../watcher/pushes.mjs';
 import { stakeOmen, tendOmens, viewOmens } from '../watcher/omens.mjs';
 import { breakVow, takeVow, tendVow, viewVows } from '../watcher/vows.mjs';
-import { advanceEra, beginEra } from '../currents/eras.mjs';
+import { advanceEra, beginEra, nameEra } from '../currents/eras.mjs';
+import { refusePlea, viewPlea } from '../watcher/pleas.mjs';
 
 export const SIGILS = ['eclipse', 'thorn', 'wave', 'flame', 'key', 'feather'];
 export const FAVOURITE_CHANGE = 1460 * GAME_DAY; // about four game years
@@ -154,6 +155,8 @@ export const WATCHER_ACTIONS = {
   },
   omen(world, action, now) { requireGod(world); stakeOmen(world, action.id, action.stake, now); },
   vow(world, action, now) { requireGod(world); if (action.id) takeVow(world, action.id, now); else breakVow(world); },
+  refuse(world, action, now) { requireGod(world); refusePlea(world, now); },
+  nameAge(world, action, now, emit) { requireGod(world); nameEra(world, action.name, now, emit); },
   truce(world, action, now) { requireGod(world); answerOffer(world, action.accept === true, now); },
 };
 
@@ -194,7 +197,7 @@ export function viewWatcher(world) {
     }),
     ritual: watcher.ritual ? { power: watcher.ritual.power, title: watcher.ritual.title, cost: watcher.ritual.cost, paid: Math.floor(watcher.ritual.paid), target: watcher.ritual.request.target ?? null, until: realDomesticDeadline(world, watcher.ritual.until), torn: watcher.ritual.torn } : null,
     offer: watcher.offer ? { from: watcher.offer.from, until: realDomesticDeadline(world, watcher.offer.until) } : null,
-    ...viewOmens(world, at => realDomesticDeadline(world, at)), ...viewVows(world, at => realDomesticDeadline(world, at)),
+    ...viewPlea(world, at => realDomesticDeadline(world, at)), ...viewOmens(world, at => realDomesticDeadline(world, at)), ...viewVows(world, at => realDomesticDeadline(world, at)),
     wards: Object.values(world.nations).filter(nation => nation.ward?.by === 'you' && nation.ward.until > now).map(nation => nation.id),
   };
 }

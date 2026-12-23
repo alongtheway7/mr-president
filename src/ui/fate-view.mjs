@@ -50,7 +50,8 @@ export function renderVow() {
 export function eraLine() {
   const era = app.state.world?.era;
   if (!era) return '';
-  return era.name ? `<p class="era"><strong>${html(capital(era.name))}</strong><span>An age of ${html(THEMES[era.theme].toLowerCase())}</span></p>` : `<p class="era"><strong>A new age</strong><span>It has no name yet</span></p>`;
+  const rename = era.nameable && app.state.world.watcher ? '<button type="button" class="text-button" data-cmd="name-age">Name it</button>' : '';
+  return era.name ? `<p class="era"><strong>${html(capital(era.name))}</strong><span>${era.yours ? 'You named it. An' : 'An'} age of ${html(THEMES[era.theme].toLowerCase())}</span>${rename}</p>` : `<p class="era"><strong>A new age</strong><span>It has no name yet</span>${rename}</p>`;
 }
 
 const godName = id => id === 'you' ? 'You' : natureOf(id)?.name ?? id;

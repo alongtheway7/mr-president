@@ -98,10 +98,21 @@ function ritualCard(own) {
     <div class="actions">${button(`Give ${Math.min(own.influence, Math.ceil(ritual.cost - ritual.paid))}`, 'ritual-give', {}, '', own.influence < 1)}<button type="button" class="text-button" data-cmd="ritual-abandon">Let it go</button></div></section>`;
 }
 
+// Another god is asking for something. Shown first thing, because it does not wait for ever.
+export function pleaCard() {
+  const own = watcher();
+  const from = own?.plea && own.rivals.find(rival => rival.id === own.plea.from);
+  if (!from) return '';
+  const { power, target, other, war, option, text, pays, until } = own.plea;
+  return `<section class="offer plea">${sigil(from.id, { rank: from.rank, size: 44, hue: from.hue })}<div><p><strong>${from.name} ${from.title} asks for your help.</strong></p><p>${html(text)}</p>
+    <p class="quiet-text">${pays} Influence in thanks, and a friend. Asked until ${html(dayOf(until))}.</p>
+    <div class="actions">${button(POWERS[power].name, 'power', { id: power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(option ? { option } : {}) })}<button type="button" class="text-button" data-cmd="plea-refuse">Refuse</button></div></div></section>`;
+}
+
 function pantheon(own) {
   if (!own.rivals.length) return '';
   const offer = own.offer && own.rivals.find(rival => rival.id === own.offer.from);
-  return `<section><h3>Other gods</h3>
+  return `${pleaCard()}<section><h3>Other gods</h3>
     ${offer ? `<div class="offer"><p><strong>${offer.name} offers a truce.</strong> Leave each other’s favourites alone for a year.</p><div class="actions">${button('Accept', 'truce', { accept: 'true' })}<button type="button" class="text-button" data-cmd="truce" data-accept="false">Refuse</button></div></div>` : ''}
     <ul class="gods">${own.rivals.map(rival => `<li>${sigil(rival.id, { rank: rival.rank, size: 44, hue: rival.hue })}<div><p><strong>${rival.name} ${rival.title}</strong>, level ${rival.level}</p>
       <p class="quiet-text">${rival.nature} ${rival.mood === 'at truce' ? 'At truce with you.' : `${rival.mood[0].toUpperCase()}${rival.mood.slice(1)}.`}</p>

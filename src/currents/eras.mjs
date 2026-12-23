@@ -1,14 +1,19 @@
 // Ages of the world. Each gathers a character from what happens in it, is named once that character is plain, and ends
 // after a few years. In a private world it closes with a summary of what the player made of it.
 //
-// world.era = { number, since, seen, tally: { theme: points }, counts, name, theme, namedAt, length, start }
+// A god may name an age once, in place of whatever people were going to call it.
+//
+// world.era = { number, since, seen, tally: { theme: points }, counts, name, theme, yours, namedAt, length, start }
 // world.ages = [{ number, name, theme, from, to, counts, ...what the player did }]   newest first
+import { domesticTime } from '../clock.mjs';
 import { GAME_DAY } from '../events.mjs';
 import { pick, stream } from '../seeded.mjs';
 
 const KEPT = 12;
 const EARLIEST = 240; // days before an age can be named
 const LATEST = 520;
+const YOURS_FROM = 60; // days before a god can name it
+const LONGEST = 40;
 
 // How often each theme comes up in an ordinary year, from scripts/omens.mjs, so that only the unusual names an age.
 const USUAL = { fire: 76, sickness: 21, crowns: 82, ash: 20, faith: 9, rainbow: 6, plenty: 38, hunger: 16, borders: 5 };
@@ -95,17 +100,33 @@ export function advanceEra(world, now, real, emit, reward) {
     }
   }
   if (days < era.length || !era.name) return;
+  if (era.yours) [era.theme] = characterOf(era, days);
   const age = summary(world, now, real);
   world.ages = [age, ...(world.ages ?? [])].slice(0, KEPT);
   const name = era.name.replace(/^the /, 'The ');
-  emit('era', `${name} are over. Something else is beginning.`.replace(/(Age[^.]*|Map|Decade|Sickness|Awakening|Parade|Quiet|Pause|Earth|Crowns) are over/, '$1 is over'), { type: 'era-ends', level: 'epoch', nations: [], at: real,
+  emit('era', era.yours ? `So ended ${era.name}. Something else is beginning.` : `${name} are over. Something else is beginning.`.replace(/(Age[^.]*|Map|Decade|Sickness|Awakening|Parade|Quiet|Pause|Earth|Crowns) are over/, '$1 is over'), { type: 'era-ends', level: 'epoch', nations: [], at: real,
     why: `${age.counts.wars} wars were declared and ${age.counts.leaders} leaders fell${age.nations ? `, and the world has ${Math.abs(age.nations)} ${Math.abs(age.nations) === 1 ? 'country' : 'countries'} ${age.nations > 0 ? 'more' : 'fewer'}` : ''}.` });
   reward?.(age);
   beginEra(world, now, real);
 }
 
+const daysOf = world => (domesticTime(world, world.lastTick) - world.era.since) / GAME_DAY;
+
+// The player gives the age a name of its own, once.
+export function nameEra(world, text, real, emit) {
+  const { era } = world;
+  if (!era || world.timeline?.running) throw new Error('This time has a name already, in every schoolbook.');
+  if (era.yours) throw new Error('You have named this age. The next one will need a name too.');
+  if (daysOf(world) < YOURS_FROM) throw new Error('It is too soon to say what kind of age this is.');
+  const name = String(text ?? '').trim().replace(/\s+/gu, ' ').replace(/^The /, 'the ');
+  if (!name || name.length > LONGEST || !/^[\p{L}\p{M}\p{N} .,!?'’-]+$/u.test(name)) throw new Error(`Choose a name of up to ${LONGEST} letters.`);
+  const before = era.name;
+  Object.assign(era, { name, yours: true, theme: characterOf(era, daysOf(world))[0], namedAt: domesticTime(world, real) });
+  emit('era', before ? `One morning nobody says “${before.replace(/^the /, '')}” any more. They say “${name}”.` : `Everyone has started to call this time “${name}”.`, { type: 'era-named', level: 'headline', nations: [], at: real, god: 'you', why: 'You said it once, very quietly.' });
+}
+
 export function viewEra(world) {
   const { era } = world;
   if (!era) return null;
-  return { number: era.number, name: era.name, theme: era.theme, from: era.sinceReal, share: Math.min(1, Math.round((world.currents?.day * GAME_DAY - era.since) / GAME_DAY / era.length * 50) / 50) };
+  return { number: era.number, name: era.name, theme: era.theme, from: era.sinceReal, yours: era.yours === true, nameable: !era.yours && daysOf(world) >= YOURS_FROM, ideas: NAMES[characterOf(era, daysOf(world))[0]].filter(name => name !== era.name).slice(0, 3), share: Math.min(1, Math.round((world.currents?.day * GAME_DAY - era.since) / GAME_DAY / era.length * 50) / 50) };
 }

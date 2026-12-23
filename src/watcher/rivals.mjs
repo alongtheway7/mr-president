@@ -9,6 +9,7 @@ import { pick, stream } from '../seeded.mjs';
 import { cast } from './acts.mjs';
 import { natureOf, PANTHEON, TEMPERS } from './gods.mjs';
 import { levelAt } from './levels.mjs';
+import { tendPlea, WARM } from './pleas.mjs';
 import { quote, relationBetween } from './powers.mjs';
 
 export { natureOf, TEMPERS };
@@ -33,7 +34,8 @@ function wishes(world, rival, nature, next, now, gentle) {
   const list = [];
   const own = new Set(rival.favourites.map(item => item.nation));
   const yours = new Set(world.watcher.god.favourites.map(item => item.nation));
-  const spared = gentle || rival.truceUntil > now;
+  const warm = rival.mood >= WARM;
+  const spared = gentle || warm || rival.truceUntil > now;
   const want = (power, weight, fields) => { if (nature.likes[power] && weight > 0) list.push([nature.likes[power] * weight, { power, ...fields }]); };
   for (const war of world.wars) {
     // The wars of a timeline are between history and the player.
@@ -49,9 +51,9 @@ function wishes(world, rival, nature, next, now, gentle) {
   }
   const alive = Object.values(world.nations).filter(nation => nation.life && isRunnable(nation));
   const sample = new Set([...rival.favourites.map(item => world.nations[item.nation]).filter(Boolean), ...Array.from({ length: 6 }, () => pick(alive, next()))]);
-  if (!spared && rival.mood < -30) for (const id of yours) sample.add(world.nations[id]);
+  if (warm || (!spared && rival.mood < -30)) for (const id of yours) sample.add(world.nations[id]);
   for (const nation of sample) {
-    const mine = own.has(nation.id) ? 3 : 1;
+    const mine = own.has(nation.id) ? 3 : warm && yours.has(nation.id) ? 2 : 1;
     const target = nation.id;
     const { stability, prosperity } = nation.life;
     const harm = own.has(target) ? 0 : yours.has(target) ? (spared ? 0 : rival.mood < -30 ? 3 : .6) : 1;
@@ -96,6 +98,7 @@ export function rivalTurn(world, rival, day, real, emit) {
   const now = domesticTime(world, real);
   rival.mood = Math.round(rival.mood * .994 * 100) / 100;
   offerTruce(world, rival, next, now);
+  tendPlea(world, rival, stream(`${world.id}:plea:${rival.id}:${day}`), real);
   // Gods grow as they learn, and lean on what they love.
   const { level } = levelAt(rival.points);
   const nature = natureOf(rival.id);

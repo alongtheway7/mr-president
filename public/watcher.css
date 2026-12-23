@@ -807,3 +807,8 @@ dialog::backdrop { background: color-mix(in srgb, var(--void) 78%, transparent);
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* A god who asks for help. */
+.plea { grid-template-columns: auto 1fr; gap: 14px; border: 1px solid var(--edge); }
+.plea p + p { margin-top: 4px; }
+.era .text-button { justify-self: start; margin-top: 6px; }

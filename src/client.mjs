@@ -9,7 +9,7 @@ import { alertFollowed, digestOf, follows, lastVisit, rememberVisit, switchAlert
 import { openingOf, renderEnding, worldList } from './ui/timeline-view.mjs';
 import { companyLine, goalChoice, renderGenesis, renderRise } from './ui/genesis.mjs';
 import { icon, mark, tintFor } from './ui/icons.mjs';
-import { loadQuote, renderHand, renderInfluence, renderPowers } from './ui/powers-view.mjs';
+import { loadQuote, pleaCard, renderHand, renderInfluence, renderPowers } from './ui/powers-view.mjs';
 import { castAt, drawSky, pulseAt, pulseNews } from './ui/sky.mjs';
 import { ageSummary, announceFate, eraLine, renderOmens, stakeNow } from './ui/fate-view.mjs';
 import { closeMoment, forgetMoments, nextMoment, showMoment } from './ui/globe.mjs';
@@ -78,7 +78,7 @@ function renderDesk(force = false) {
   const typed = typing?.matches('[data-chronicle]') ? { name: document.activeElement.name, at: document.activeElement.selectionStart, value: document.activeElement.value } : null;
   const views = {
     battle: () => '',
-    world: () => renderWorld(renderHand(), firstSteps(), renderOmens(), renderTimeline() || eraLine()),
+    world: () => renderWorld(renderHand(), `${pleaCard()}${firstSteps()}`, renderOmens(), renderTimeline() || eraLine()),
     brief: renderCountry,
     powers: renderPowers,
     chronicle: renderChronicle,
@@ -418,7 +418,10 @@ async function release() {
   document.body.classList.add('hush');
   setTimeout(() => document.body.classList.remove('hush'), 2200);
   const fields = { power, ...(target ? { target } : {}), ...(other ? { other } : {}), ...(war ? { war } : {}), ...(fate ? { fate } : {}), ...(option ? { option } : {}), boost, price: terms.cost };
+  const asked = app.state.world.watcher?.thanked?.act;
   if (await act('cast', fields)) {
+    const { thanked, rivals } = app.state.world.watcher;
+    const friend = thanked?.act !== asked && rivals.find(rival => rival.id === thanked?.from)?.name;
     playSound('cast');
     app.casting = null;
     const places = war ? (app.state.world.wars.find(item => item.id === war) ?? {}) : null;
@@ -426,7 +429,7 @@ async function release() {
     if (lit[0]) mapController.frameCountry(lit[0]);
     castAt(lit);
     const seen = power === 'sight' && app.state.world.watcher.acts.find(item => item.power === 'sight');
-    toast(seen ? seen.note : fate ? 'History has felt it.' : terms.days ? `Done. The world will answer in ${terms.days} ${terms.days === 1 ? 'day' : 'days'}.` : 'Done. It is already at work.');
+    toast(friend ? `${friend} will not forget this. ${thanked.pays} Influence.` : seen ? seen.note : fate ? 'History has felt it.' : terms.days ? `Done. The world will answer in ${terms.days} ${terms.days === 1 ? 'day' : 'days'}.` : 'Done. It is already at work.');
     renderDesk(true);
   } else {
     casting.sending = false;
@@ -517,9 +520,9 @@ async function handleCommand(target) {
     }
     case 'power': {
       const power = POWERS[id];
-      app.casting = { power: id, target: fields.target ?? null, other: null, war: fields.war ?? null, fate: fields.fate ?? null, option: null, boost: 0 };
+      app.casting = { power: id, target: fields.target ?? null, other: fields.other ?? null, war: fields.war ?? null, fate: fields.fate ?? null, option: fields.option ?? null, boost: 0 };
       if (!['war', 'fate'].includes(power.target) && !app.casting.target) app.casting.picking = 'target';
-      else if (power.target === 'pair') app.casting.picking = 'other';
+      else if (power.target === 'pair' && !app.casting.other) app.casting.picking = 'other';
       if (!app.watchView) app.activeTab = 'powers';
       else mapController.closeBattleWatch(true), app.activeTab = 'powers';
       renderDesk(true);
@@ -606,6 +609,15 @@ async function handleCommand(target) {
       switchSound();
       renderSound();
       break;
+    case 'plea-refuse':
+      await act('refuse', {}, 'They turn away.');
+      break;
+    case 'name-age': {
+      const { era } = app.state.world;
+      openDialog('Name this age', `<p>Whatever you say, people will believe they thought of it. You can do this once in each age.</p><div class="form"><label>What it will be called<input name="name" maxlength="40" required autocomplete="off" list="age-ideas" placeholder="${html(era.ideas[0] ?? 'the Age of …')}"></label><datalist id="age-ideas">${era.ideas.map(name => `<option value="${html(name)}"></option>`).join('')}</datalist></div>`,
+        'Name it', values => act('nameAge', { name: values.name }, 'So it will be written.'));
+      break;
+    }
     case 'truce':
       await act('truce', { accept: fields.accept === 'true' }, fields.accept === 'true' ? 'A truce, for a year.' : 'They will remember that.');
       break;
