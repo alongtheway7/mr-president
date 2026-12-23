@@ -14,9 +14,9 @@ const belief = (c, key, amount, nation = c.n) => { if (nation.beliefs && Number.
 const story = (id, kind, weight, run, extra = {}) => ({ id, kind, level: 'story', weight, run, ...extra });
 const headline = (id, kind, weight, run, extra = {}) => ({ id, kind, level: 'headline', weight, run, ...extra });
 const oneOf = (c, ...options) => pick(options, c.next());
-const rival = c => c.neighbour(n => !n.owner && c.relation(n)?.status === 'rival');
-const friend = c => c.neighbour(n => !n.owner && !n.occupiedBy && c.relation(n)?.status === 'allied');
-const stranger = c => c.neighbour(n => !n.owner && !n.occupiedBy && !c.atWar(n) && !c.relation(n));
+const rival = c => c.neighbour(n => c.relation(n)?.status === 'rival');
+const friend = c => c.neighbour(n => !n.occupiedBy && c.relation(n)?.status === 'allied');
+const stranger = c => c.neighbour(n => !n.occupiedBy && !c.atWar(n) && !c.relation(n));
 
 export const MORE_EVENTS = [
   // Borders
@@ -66,7 +66,7 @@ export const MORE_EVENTS = [
   // Between countries
   story('summit', 'diplomacy', c => free(c) && !c.atWar() ? .3 + (c.trait('reformer') ? .5 : 0) : 0, c => { c.relate('allied'); c.shift({ approval: 4 }); return `${c.n.leader} and ${c.other.leader} walk alone by the river in ${c.city}, and return as allies.`; }, { other: stranger }),
   story('spy-ring', 'diplomacy', c => free(c) ? .5 + (c.trait('paranoid') ? .6 : 0) : 0, c => { c.shift({ stability: -2 }); return oneOf(c, `A ring of spies from ${c.other.name} is broken in ${c.city}. The piano teacher was their chief.`, `${c.n.name} trades a captured spy to ${c.other.name} on a bridge at dawn.`); }, { other: rival, marks: [['clash', 60]] }),
-  story('assassins-traced', 'diplomacy', c => .9, c => { c.because('vacant'); c.relate('rival'); return `Investigators in ${c.n.name} trace the plot to ${c.other.name}, which denies everything twice.`; }, { from: 'vacant', keep: true, marks: [['clash', 140]], other: c => c.neighbour(n => !n.owner && !n.occupiedBy && c.relation(n)?.status !== 'allied') }),
+  story('assassins-traced', 'diplomacy', c => .9, c => { c.because('vacant'); c.relate('rival'); return `Investigators in ${c.n.name} trace the plot to ${c.other.name}, which denies everything twice.`; }, { from: 'vacant', keep: true, marks: [['clash', 140]], other: c => c.neighbour(n => !n.occupiedBy && c.relation(n)?.status !== 'allied') }),
   story('alliance-frays', 'diplomacy', c => free(c) ? .35 + (c.trait('reckless') ? .5 : 0) : 0, c => { c.relate(null); return `${c.n.name} walks out of its alliance with ${c.other.name} over an unpaid bill.`; }, { other: c => { const other = friend(c); return other && !c.relation(other).historical ? other : null; } }),
   story('river-dispute', 'diplomacy', c => free(c) && (c.mark('drought') || c.next() < .2) ? .6 : 0, c => { if (c.mark('drought')) c.because('drought'); c.relate('rival'); c.shift({ prosperity: -3 }, c.other); return `${c.n.name} dams a river that ${c.other.name} drinks from.`; }, { other: stranger, marks: [['clash', 100]] }),
   story('football-war', 'strange', c => c.year > 1900 && free(c) ? .14 : 0, c => { c.relate('rival'); return `A disputed goal between ${c.n.name} and ${c.other.name} brings both ambassadors home.`; }, { years: [1900, 2200], other: stranger, marks: [['clash', 50]] }),
@@ -115,7 +115,7 @@ export const MORE_EVENTS = [
   headline('default', 'economy', c => free(c) ? low(c.p, 28) * .7 : 0, c => { c.shift({ prosperity: -8, stability: -8, approval: -9 }); return `${c.n.name} cannot pay its debts, and sends its creditors a polite letter.`; }, { marks: [['slump', 150], ['unrest', 60]] }),
   story('heist', 'economy', () => .1, c => { c.shift({ prosperity: -1, happiness: 2 }); return `The vault of the national bank in ${c.city} is found empty except for a thank-you note.`; }),
   story('fashion', 'culture', c => high(c.p, 50) * .4, c => { c.shift({ happiness: 3, prosperity: 2 }); return `The enormous hats of ${c.city} are copied from one ocean to the other.`; }),
-  story('jealous', 'diplomacy', c => 1.1, c => { c.relate('rival'); return `${c.n.name} is tired of hearing how wonderful ${c.other.name} is.`; }, { from: 'jealous', marks: [['clash', 60]], other: c => c.neighbour(n => !n.owner && c.relation(n)?.status !== 'allied' && n.life?.prosperity > c.p) }),
+  story('jealous', 'diplomacy', c => 1.1, c => { c.relate('rival'); return `${c.n.name} is tired of hearing how wonderful ${c.other.name} is.`; }, { from: 'jealous', marks: [['clash', 60]], other: c => c.neighbour(n => c.relation(n)?.status !== 'allied' && n.life?.prosperity > c.p) }),
   story('masterpiece', 'culture', c => c.mark('unrest') || c.atWar() ? .5 : .15, c => { c.shift({ happiness: 5 }); return `A painting of the troubles in ${c.n.name} makes hardened generals cry.`; }),
   story('duel', 'strange', c => c.year < 1920 && free(c) ? .3 : 0, c => { c.shift({ approval: 3 }); return `Two ministers of ${c.n.name} duel at dawn in ${c.city}. Both miss, and go to breakfast.`; }, { years: [1000, 1920] }),
   story('double-moon', 'strange', () => .012, c => `Two moons are seen over ${c.city}. The second one is gone by morning.`, { marks: [['faith', 60]] }),

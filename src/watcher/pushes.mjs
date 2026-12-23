@@ -2,7 +2,7 @@
 export const FATE_MOST = .3; // the most that all gods together can add to the balance of a war
 export const SWAY_MOST = 35; // and the most points they can move an election
 export const LONG_PUSH = .045; // how fast a push moves the front of a war of record
-export const FATE_FADES = .97; // kept each day of battle
+const FATE_FADES = .97; // kept each day of battle
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 

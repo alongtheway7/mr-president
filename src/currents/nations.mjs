@@ -6,7 +6,7 @@ import { inventLeader, inventTraits } from '../leaders.mjs';
 import { chance, pick, seedOf } from '../seeded.mjs';
 
 const pairKey = (a, b) => [a, b].sort().join('|');
-export const free = (world, nation) => nation?.life && isRunnable(nation) && !nation.owner && !nation.occupiedBy &&
+export const free = (world, nation) => nation?.life && isRunnable(nation) && !nation.occupiedBy &&
   !world.wars.some(war => war.status !== 'ended' && [...war.attackers, ...war.defenders].includes(nation.id));
 const pieces = parts => parts.flatMap(([base, sectors]) => sectors.map(sector => [base, sector]));
 const gather = list => {
@@ -79,7 +79,7 @@ export function carve(world, parent, leaving, now, { returning = null, seam = fa
   const name = made.name ?? returning?.formerName ?? nameOf(world, parent, leaving.map(index => geometry.names[index]), city, chance(`${world.id}:name:${id}:${world.landVersion ?? 0}`));
   Object.assign(child, initDomestic({ ...child, income: Math.round(parent.income * share) }, now), {
     id, name, historicalName: name, startingName: null, isoA3: returning?.isoA3 ?? null, historicalLeader: null, historicalEvidence: returning?.historicalEvidence ?? { religion: null, civicBeliefs: null },
-    historicalNotes: `Broke away from ${parent.name}.`, partySource: null, owner: null, lastSeen: 0,
+    historicalNotes: `Broke away from ${parent.name}.`, partySource: null, 
     centroid: [seeds.reduce((sum, seed) => sum + seed[0], 0) / seeds.length, seeds.reduce((sum, seed) => sum + seed[1], 0) / seeds.length].map(value => Math.round(value * 100) / 100),
     neighbors: [...new Set([parent.id, ...(parent.neighbors ?? [])])], population: Math.round((parent.population ?? 0) * share), income: Math.round(parent.income * share), treasury: Math.round((parent.treasury ?? 0) * share), religionPolicy: null,
   });
@@ -146,7 +146,6 @@ export function uniteNations(world, one, two, name) {
   // What pointed at the second country now points at the first.
   for (const nation of Object.values(world.nations)) {
     if (nation.occupiedBy === two.id) nation.occupiedBy = one.id;
-    if (nation.puppetOf === two.id) nation.puppetOf = one.id;
     if (nation.territoryHoldings) nation.territoryHoldings = nation.territoryHoldings.map(id => id === two.id ? one.id : id);
   }
   for (const [key, entry] of Object.entries(world.relations)) {
@@ -156,7 +155,6 @@ export function uniteNations(world, one, two, name) {
     const next = pairKey(one.id, other);
     if (other !== one.id && !world.relations[next] && !entry.historical) world.relations[next] = { ...entry, countries: [one.id, other].sort(), ...(entry.rivalBy ? { rivalBy: entry.rivalBy.map(id => id === two.id ? one.id : id) } : {}) };
   }
-  for (const list of ['economicPacts', 'sanctions', 'reparations', 'dmzs', 'treaties', 'coalitions']) for (const key of Object.keys(world[list] ?? {})) if (key === two.id || key.split('|').includes(two.id)) delete world[list][key];
   const { watcher } = world;
   if (watcher) {
     for (const god of [watcher.god, ...watcher.rivals]) {

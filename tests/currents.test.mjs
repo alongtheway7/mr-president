@@ -93,7 +93,7 @@ test('plagues spread, kill, are treated and always end', () => {
     const plague = beginPlague(world, world.nations.india, domesticTime(world, start), { event: { id: 1 } });
     run(world, 10);
     assert.ok(illIn(world.nations.india) > 0);
-    assert.ok(viewWorld(world, null).world.nations.find(nation => nation.id === 'india').ill >= 1);
+    assert.ok(viewWorld(world).world.nations.find(nation => nation.id === 'india').ill >= 1);
     run(world, 85);
     assert.equal(plague.over, true, `${plague.name} after ${plague.reached} countries`);
     assert.ok(plague.dead > 0 && plague.dead < people * .03, `${plague.dead} dead`);
@@ -219,7 +219,7 @@ test('the browser is told what spreads, and has a key for every layer', () => {
   const world = living();
   world.newFaith = { name: 'the Salt Path' };
   run(world, 1);
-  const view = viewWorld(world, null).world;
+  const view = viewWorld(world).world;
   const france = view.nations.find(nation => nation.id === 'france');
   assert.ok(FAITHS[france.faith.top] && france.faith.share > 0 && Number.isFinite(france.pride));
   assert.equal(view.newFaith, 'the Salt Path');
@@ -235,7 +235,7 @@ test('a world already being played takes these up where it stands', () => {
   delete world.currents;
   for (const nation of Object.values(world.nations)) if (nation.life) { delete nation.life.faith; delete nation.life.pride; }
   const { id } = world;
-  assert.ok(viewWorld(world, null).world.nations.length > 200);
+  assert.ok(viewWorld(world).world.nations.length > 200);
   assert.ok(countryDetails(world, world.nations.france).currents);
   for (const [power, option] of [['prophet', 'islam'], ['rainbow'], ['plague'], ['regime', 'Theocracy'], ['death']]) assert.ok(quote(world, world.watcher.god, { power, target: 'france', option }).cost > 0, power);
   run(world, 1);

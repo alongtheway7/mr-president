@@ -4,7 +4,8 @@ import test from 'node:test';
 import { berthRoute, waterGrid } from '../src/atlas-water.mjs';
 import { battlePlace, frontOrder, sectorName } from '../src/battle-places.mjs';
 import { sectorOrder } from '../src/sectors.mjs';
-import { makeWorld, mutate, viewWorld, advanceWorld } from '../src/world.mjs';
+import { makeWorld, viewWorld, advanceWorld } from '../src/world.mjs';
+import { warBetween } from './war-between.mjs';
 
 const start = Date.UTC(2026, 0, 1);
 const atlas = async file => JSON.parse(await readFile(new URL(`../public/data/geometry/${file}`, import.meta.url), 'utf8'));
@@ -44,11 +45,8 @@ test('an advance starts at the sector nearest the advancing side', () => {
 
 test('a counter-attack takes the near sector first and the view lists the same order', () => {
   const world = makeWorld(1938, start);
-  const user = { id: 'president', email: 'president@example.test' };
-  const act = (type, fields) => mutate(world, user, { worldId: world.id, type, ...fields }, start);
-  act('claim', { country: 'france', leader: 'President' });
-  world.nations.france.influence = 500;
-  act('declareWar', { target: 'italy' });
+  world.activeUntil = Infinity;
+  warBetween(world, 'france', 'italy', start);
   advanceWorld(world, start + 60_000);
   const war = world.wars[0];
   war.progress = 0;
@@ -60,7 +58,7 @@ test('a counter-attack takes the near sector first and the view lists the same o
   assert.deepEqual(war.engagement.coordinates, battlePlace(world, 'france', order[1], war.engagement.number).coordinates);
   assert.equal(war.engagement.controlEnd.france[order[0]], 'italy');
   assert.equal(war.engagement.controlEnd.france.filter(holder => holder === 'italy').length, 1);
-  assert.deepEqual(viewWorld(world, user).world.wars[0].sectorOrder.france, order);
+  assert.deepEqual(viewWorld(world).world.wars[0].sectorOrder.france, order);
   assert.equal(world.map.geometry, undefined);
 });
 

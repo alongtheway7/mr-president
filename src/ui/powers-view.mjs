@@ -11,12 +11,11 @@ import { app, button, coalitionName, html, request } from './store.mjs';
 export const watcher = () => app.state.world?.watcher ?? null;
 const nameOf = id => app.nations.get(id)?.name ?? id;
 const rankName = id => RANKS.find(rank => rank.id === id)?.name ?? '';
-const years = at => Math.max(0, (at - app.lastResponse) * (app.state.world.speed ?? 192) / 31_556_952_000);
 const percent = value => `${Math.round(value * 100)}%`;
 
 const STATUS = { waiting: 'The world has not answered yet', working: 'At work', worked: 'It worked', failed: 'Nothing came of it', backfired: 'It backfired', faded: 'It came to nothing', missed: 'Too late' };
 
-export function actRow(act) {
+function actRow(act) {
   const tone = { worked: 'good', backfired: 'bad', failed: 'dull', faded: 'dull', missed: 'dull' }[act.status] ?? 'live';
   const more = act.count > act.echoes.length ? `<li class="quiet-text">and ${act.count - act.echoes.length} smaller things</li>` : '';
   return `<li class="act ${tone}">${icon(POWERS[act.power].icon)}<div><p><strong>${html(act.title)}</strong></p>
@@ -140,7 +139,7 @@ const ready = casting => {
   const power = POWERS[casting.power];
   return (power.target === 'fate' ? casting.fate : power.target === 'war' ? casting.war : casting.target) && (power.target !== 'pair' || casting.other) && (!(power.options || power.people) || casting.option);
 };
-export const quoteKey = casting => new URLSearchParams(Object.entries({ power: casting.power, target: casting.target, other: casting.other, war: casting.war, fate: casting.fate, option: casting.option, boost: casting.boost || '' }).filter(([, value]) => value)).toString();
+const quoteKey = casting => new URLSearchParams(Object.entries({ power: casting.power, target: casting.target, other: casting.other, war: casting.war, fate: casting.fate, option: casting.option, boost: casting.boost || '' }).filter(([, value]) => value)).toString();
 
 // Who could be called to power in the chosen country.
 async function loadPeople(casting, onReady) {

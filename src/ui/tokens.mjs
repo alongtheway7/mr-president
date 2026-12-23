@@ -40,7 +40,7 @@ export const prideScale = Object.freeze(['#222a2f', '#33344a', '#56447a', '#8a55
 // The colours of the other gods, used only on their signs.
 export const hues = Object.freeze({ ember: '#ff8a6b', leaf: '#9ad4a0', violet: '#c3a6ff', frost: '#a9d6e8', gold: '#ecd08a' });
 
-export const type = Object.freeze({ tiny: '12px', small: '14px', body: '16px', title: '20px', large: '28px', huge: '44px' });
+const type = Object.freeze({ tiny: '12px', small: '14px', body: '16px', title: '20px', large: '28px', huge: '44px' });
 export const time = Object.freeze({ quick: 150, panel: 400, headline: 2000 });
 
 export function tokensCss() {

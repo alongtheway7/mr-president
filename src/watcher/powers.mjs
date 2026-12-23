@@ -89,7 +89,7 @@ export const POWERS = {
 // These always do what they say.
 export const CERTAIN = new Set(['ward', 'shield', 'sight']);
 export const SHIELD_DAYS = 120;
-export const regionAround = (world, nation) => [nation, ...neighboursOf(world, nation).filter(other => other.life && isRunnable(other) && !other.owner)].slice(0, 9);
+export const regionAround = (world, nation) => [nation, ...neighboursOf(world, nation).filter(other => other.life && isRunnable(other))].slice(0, 9);
 export const BOOSTS = [{ price: 1, odds: 0, push: 1 }, { price: 1.5, odds: .1, push: 1.4 }, { price: 2, odds: .16, push: 1.7 }];
 export const WARD_DAYS = 60;
 const SWAY_POINTS = 18;

@@ -15,7 +15,7 @@ export const TOPICS = [
   { id: 'life', name: 'Faith, art and trade', kinds: ['faith', 'culture', 'economy', 'research', 'construction'] },
   { id: 'strange', name: 'Strange', kinds: ['strange'] },
 ];
-export const LEVEL_NAMES = [['headline', 'Headlines only'], ['story', 'Stories'], ['murmur', 'Every murmur']];
+const LEVEL_NAMES = [['headline', 'Headlines only'], ['story', 'Stories'], ['murmur', 'Every murmur']];
 
 export const chronicle = { topic: 'all', level: 'story', nation: '', search: '', events: [], next: null, loading: false, key: '', causes: new Map(), failed: false };
 

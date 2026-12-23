@@ -22,7 +22,7 @@ const alive = (person, lastSeen = 0) => person.died === 0 && (person.born ? pers
 
 const keyOf = text => String(text ?? '').normalize('NFKD').replace(/[^\x00-\x7f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 // A country in the record, by the name it has now or the name it began with.
-export function codeOf(nation, year) {
+function codeOf(nation, year) {
   for (const name of [nation.name, nation.historicalName, nation.startingName]) {
     const entry = record.keys[keyOf(name)];
     if (entry && year >= (entry[1] ?? 0) && year <= (entry[2] ?? 9999) && record.terms[entry[0]]) return entry[0];
@@ -57,7 +57,7 @@ const KNOWN = {
 const KIND = ['shrewd', 'stubborn', 'charming', 'reformer', 'beloved'];
 const MILD = [...KIND, 'pious', 'warlike', 'reckless'];
 const HARSH = ['warlike', 'pious', 'paranoid', 'reckless', 'shrewd', 'stubborn', 'reformer'];
-export function traitsOf(person, { spared, democratic, year = 0 }) {
+function traitsOf(person, { spared, democratic, year = 0 }) {
   if (KNOWN[person.name]) return KNOWN[person.name];
   const next = stream(`traits:${person.name}`);
   const pool = spared ? KIND : democratic ? MILD : HARSH;
@@ -112,7 +112,7 @@ const HEIRS = /monarchy|emirate|sultanate/i;
 
 // Decides who would follow the present leader. Kept on the nation, so that polls, prices and results all name the same person.
 export function drawLine(world, nation) {
-  if (nation.owner || !nation.life || nation.line?.for === nation.leader) return;
+  if (!nation.life || nation.line?.for === nation.leader) return;
   const year = yearIn(world);
   const next = stream(`${world.id}:line:${nation.id}:${nation.leader}:${year}`);
   const list = hopefuls(world, nation, year);
@@ -138,7 +138,7 @@ export function callable(world, nation) {
     .map(item => ({ name: item.person.name, known: item.person.party ?? 'In politics', spared: item.spared }))];
 }
 
-export function callUp(world, nation, name) {
+function callUp(world, nation, name) {
   const item = callable(world, nation).find(other => other.name === name);
   if (!item) return false;
   drawLine(world, nation);
@@ -169,7 +169,7 @@ export function bringPeople(world) {
   world.people = 1;
   let changed = 0;
   for (const nation of Object.values(world.nations)) {
-    if (nation.owner || !nation.life || nation.life.real) continue;
+    if (!nation.life || nation.life.real) continue;
     const base = world.timeline?.base[nation.id];
     const { leader } = nation;
     const known = lifeOf(leader);

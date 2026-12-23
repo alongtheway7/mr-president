@@ -1,6 +1,6 @@
 // Lasting or timed modifiers that features attach to a nation. The core rules read them through boost().
 // Stored as nation.boosts[source] = { label, until, income, happiness, ... }. `until` is domestic time or null.
-export const BOOST_LIMITS = {
+const BOOST_LIMITS = {
   income: [-0.5, 0.5],        // share added to effective daily income
   happiness: [-20, 20],       // points added to the happiness baseline
   approval: [-20, 20],        // points added to the approval baseline

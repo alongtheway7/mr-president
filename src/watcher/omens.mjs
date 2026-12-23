@@ -27,7 +27,7 @@ const curve = value => 1 / (1 + Math.exp(-value));
 export const paysFor = chance => Math.round(clamp(1.06 / chance, 1.2, 4) * 10) / 10;
 
 const fighting = (world, id) => world.wars.some(war => war.status !== 'ended' && [...war.attackers, ...war.defenders].includes(id));
-const lives = nation => nation.life && isRunnable(nation) && !nation.owner && !nation.occupiedBy;
+const lives = nation => nation.life && isRunnable(nation) && !nation.occupiedBy;
 const nameOf = (world, id) => world.nations[id].name;
 const daysAfter = (omen, now) => (now - omen.from) / GAME_DAY;
 

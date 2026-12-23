@@ -84,7 +84,7 @@ test('left alone, 1914 becomes the Great War, and four empires become many count
   const { summary } = viewTimeline(world, at => at);
   assert.ok(summary.kept > 30 && summary.score > 50);
   advanceWorld(world, world.lastTick + 20 * HOUR);
-  assert.ok(viewWorld(world, null).world, 'and the world goes on');
+  assert.ok(viewWorld(world).world, 'and the world goes on');
 });
 
 test('a god can stop the Great War, and each way of doing so counts', () => {

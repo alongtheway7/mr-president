@@ -1,5 +1,4 @@
 import { boost } from './boosts.mjs';
-import { programLevel } from './programs.mjs';
 // Counts represent formations committed to the game campaign, not national inventories.
 import materialHistory from '../public/data/military-material.json' with { type: 'json' };
 import partyHistory from '../public/data/ruling-parties.json' with { type: 'json' };
@@ -50,27 +49,12 @@ export function recordMilitaryLosses(nation, losses) {
   for (const kind of kinds) pool.available[kind] = Math.max(0, pool.available[kind] - (losses[kind] ?? 0));
 }
 
-export function expandMilitaryPool(nation, year, troopGrowth = 1.04) {
-  const pool = nation.militaryPool;
-  if (!pool) return;
-  const estimates = estimatedFormations(nation, year);
-  for (const kind of kinds) {
-    if (kind === 'troops') {
-      const scaled = Math.round(pool.baseline.troops * troopGrowth);
-      const grown = Math.min(Math.max(estimates.troops, scaled), troopLimit(nation));
-      pool.baseline.troops = Math.max(pool.baseline.troops, grown);
-    } else if (estimates[kind] > pool.baseline[kind]) {
-      pool.baseline[kind] = estimates[kind];
-    }
-  }
-}
-
 // Population bounds how large a fighting force can usefully be.
 const troopShare = 0.03;
 const equipmentPopulation = 5_000_000;
 const troopLimit = nation => nation.population > 0 ? Math.max(300, Math.round(nation.population * troopShare)) : Infinity;
 
-export function effectiveForceSize(nation) {
+function effectiveForceSize(nation) {
   const pool = nation.militaryPool;
   if (!pool) return 0;
   const equipmentShare = nation.population > 0 ? Math.min(1, nation.population / equipmentPopulation) : 1;
@@ -86,7 +70,7 @@ export function combatPower(nation) {
     ? Math.max(5, 5 + 35 * Math.log10(Math.max(1, effectiveForceSize(nation) / 200))) * (0.5 + 0.5 * militaryAvailability(nation))
     : (15 + (nation.military ?? 0)) * militaryAvailability(nation);
   return base * (0.8 + (nation.techLevel ?? 0) / 250) * (1 + 0.04 * (nation.defenseLevel ?? 0))
-    * (1 + 0.02 * programLevel(nation, 'military')) * defense * (1 + boost(nation, 'combat'));
+    * defense * (1 + boost(nation, 'combat'));
 }
 
 export function restoreMilitary(nation, share) {
@@ -113,7 +97,7 @@ export function replenishMilitary(nation, year, days, speedMultiplier = 1) {
   }
 }
 
-export function militaryAvailability(nation) {
+function militaryAvailability(nation) {
   const pool = nation.militaryPool;
   if (!pool) return 1;
   const capacity = sum(pool.baseline, (kind, count) => count * weights[kind]);
@@ -126,7 +110,7 @@ export function capDeployedUnits(nation, remaining) {
   for (const kind of kinds) remaining[kind] = Math.min(remaining[kind], Math.floor(pool.available[kind]));
 }
 
-export function seedForce(nation, objective, year, battleDay, troops) {
+function seedForce(nation, objective, year, battleDay, troops) {
   const initial = estimatedFormations(nation, year);
   if (troops !== undefined) initial.troops = troops;
   if (!hasPort(objective)) initial.ships = 0;
@@ -178,11 +162,11 @@ export function readiness(force, day) {
   return committed > 0 ? available / committed : 0;
 }
 
-export function computeCombinedArms(world, war, day, stances = {}) {
+export function computeCombinedArms(world, war, day) {
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const summary = {
-    attackers: { troops: 0, tanks: 0, jets: 0, ships: 0, sailingShips: 0, techSum: 0, count: 0, bombardWeight: 0 },
-    defenders: { troops: 0, tanks: 0, jets: 0, ships: 0, sailingShips: 0, techSum: 0, count: 0, bombardWeight: 0 },
+    attackers: { troops: 0, tanks: 0, jets: 0, ships: 0, sailingShips: 0, techSum: 0, count: 0 },
+    defenders: { troops: 0, tanks: 0, jets: 0, ships: 0, sailingShips: 0, techSum: 0, count: 0 },
   };
   for (const side of ['attackers', 'defenders']) {
     for (const id of war[side]) {
@@ -190,18 +174,16 @@ export function computeCombinedArms(world, war, day, stances = {}) {
       const nation = world.nations[id];
       if (!force || !nation) continue;
       const bucket = summary[side];
-      const bombardBoost = stances[id] === 'bombard' ? 1.25 : 1;
       bucket.troops += Math.max(0, force.remaining.troops ?? 0);
-      bucket.tanks += Math.max(0, force.remaining.tanks ?? 0) * bombardBoost;
-      bucket.jets += Math.max(0, force.remaining.jets ?? 0) * bombardBoost;
+      bucket.tanks += Math.max(0, force.remaining.tanks ?? 0);
+      bucket.jets += Math.max(0, force.remaining.jets ?? 0);
       const ships = Math.max(0, force.remaining.ships ?? 0);
       if (ships >= 1) {
-        if (day >= (force.shipsArrive ?? 0)) bucket.ships += ships * bombardBoost;
+        if (day >= (force.shipsArrive ?? 0)) bucket.ships += ships;
         else bucket.sailingShips += ships;
       }
       bucket.techSum += nation.techLevel ?? 40;
       bucket.count += 1;
-      if (stances[id] === 'bombard') bucket.bombardWeight += 1;
     }
   }
   const avgTech = side => summary[side].count ? summary[side].techSum / summary[side].count : 40;

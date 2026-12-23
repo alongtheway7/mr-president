@@ -8,8 +8,6 @@ import { economicSystemFor, historicalContextFor } from './historical-context.mj
 import { civicBeliefsFor } from './civic-beliefs.mjs';
 import { TECHNOLOGIES } from './technologies.mjs';
 
-export { TECHNOLOGIES };
-
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value));
 const B = (liberty, equality, tradition, nationalism) => ({ liberty, equality, tradition, nationalism });
 const DEM = B(72, 60, 45, 50);

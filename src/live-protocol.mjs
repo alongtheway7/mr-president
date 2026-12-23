@@ -6,9 +6,6 @@ const map = (keys = {}) => ({ kind: 'map', keys });
 
 // Containers that are cut into smaller parts. Everything else travels whole.
 const SHAPE = map({
-  intelligence: map(),
-  features: map(),
-  publicOutreach: map({ targets: list() }),
   world: map({
     nations: list(),
     news: list(),
@@ -40,7 +37,7 @@ function split(value, shape, path, out) {
 }
 
 // Two independent 32-bit FNV-style passes. This only detects change; it is not a security measure.
-export function hashText(text) {
+function hashText(text) {
   let a = 0x811c9dc5;
   let b = 0x01000193;
   for (let index = 0; index < text.length; index++) {
@@ -51,11 +48,8 @@ export function hashText(text) {
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
 
-const within = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
-
-// `base` maps path to the hash the receiver holds. Parts under a `keep` key that the payload leaves out stay with the
-// receiver, so a view that is only requested on some screens is not downloaded again each time.
-export function makeDelta(payload, base = new Map(), keep = []) {
+// `base` maps path to the hash the receiver holds.
+export function makeDelta(payload, base = new Map()) {
   const parts = new Map();
   split(payload, SHAPE, '', parts);
   const hashes = new Map();
@@ -65,13 +59,7 @@ export function makeDelta(payload, base = new Map(), keep = []) {
     hashes.set(path, hash);
     if (base.get(path) !== hash) set[path] = [hash, part];
   }
-  const held = keep.filter(key => !parts.has(`/${key}`)).map(key => `/${key}`);
-  const drop = [];
-  for (const [path, hash] of base) {
-    if (hashes.has(path)) continue;
-    if (held.some(prefix => within(path, prefix))) hashes.set(path, hash);
-    else drop.push(path);
-  }
+  const drop = [...base.keys()].filter(path => !hashes.has(path));
   return { set, drop, hashes };
 }
 

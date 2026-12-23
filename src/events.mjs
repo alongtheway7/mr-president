@@ -6,7 +6,7 @@ import { domesticTime, gameTimeAt } from './clock.mjs';
 import { traceHand } from './watcher/hand.mjs';
 
 export const LEVELS = ['murmur', 'story', 'headline', 'epoch'];
-export const EVENTS_KEPT = 200;
+const EVENTS_KEPT = 200;
 const MARKS_KEPT = 8;
 const MAJOR_POPULATION = 60_000_000;
 // Domestic time runs at 12× the real clock, so one game day is two hours of it.

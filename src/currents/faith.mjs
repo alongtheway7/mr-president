@@ -137,7 +137,7 @@ export function reviewFaith(world, nation, day, now, real, emit, welcome = () =>
     // Word travels. Each border takes something out of it.
     for (const other of neighboursOf(world, nation)) {
       const theirs = other.life?.faith;
-      if (!theirs || theirs.wave || theirs.top === wave.faith || (theirs.rest ?? 0) > now || other.owner || wave.strength < .8) continue;
+      if (!theirs || theirs.wave || theirs.top === wave.faith || (theirs.rest ?? 0) > now || wave.strength < .8) continue;
       if (chance(`${world.id}:word:${nation.id}:${other.id}:${day}`) >= wave.strength * .035 * welcome(wave.faith)) continue;
       const event = emit('faith', `${wave.faith === 'none' ? 'Doubt' : `Word of ${faithName(world, wave.faith)}`} crosses from ${nation.name} into ${other.name}.`,
         { type: 'faith-spreads', level: wave.strength > 2 ? 'story' : 'murmur', nations: [other.id, nation.id], at: real, causes: wave.event ? [wave.event] : [], why: `Many in ${nation.name} already believe.` });

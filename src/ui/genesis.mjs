@@ -17,7 +17,7 @@ export function goalChoice(id) {
   return `<fieldset class="field"><legend>What do you want from it?</legend><div class="goals">${Object.entries(line.goals).map(([key, goal], index) => `<label><input type="radio" name="goal" value="${key}"${index ? '' : ' checked'}><span><strong>${goal.name}</strong>${goal.about}</span></label>`).join('')}</div></fieldset>`;
 }
 
-export function genesisForm(again = false) {
+function genesisForm(again = false) {
   const god = app.state.god ?? {};
   const room = (app.state.worlds?.length ?? 0) < (app.state.worldsMost ?? 3);
   return `<form id="genesis" class="genesis-form" data-again="${again}">

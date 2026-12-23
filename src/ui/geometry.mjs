@@ -2,7 +2,6 @@
 // Everything is in the atlas projection's coordinates, before pan and zoom.
 import { app } from './store.mjs';
 
-const SECTORS = 4;
 let cache = new Map();
 
 export function clearGeometry() {
@@ -13,7 +12,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 // Keeps the part of each ring where dot(point, normal) <= limit.
-export function clipRings(rings, normal, limit) {
+function clipRings(rings, normal, limit) {
   return rings.flatMap(ring => {
     const kept = [];
     for (let i = 0; i < ring.length; i++) {
@@ -30,7 +29,7 @@ export function clipRings(rings, normal, limit) {
 
 export const ringPath = rings => rings.map(ring => `M${ring.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join('L')}Z`).join('');
 
-export function ringBounds(rings) {
+function ringBounds(rings) {
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;

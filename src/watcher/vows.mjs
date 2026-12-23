@@ -17,7 +17,7 @@ import { relationBetween } from './powers.mjs';
 const YEAR = 365 * GAME_DAY;
 const OFFER_LASTS = 120 * GAME_DAY;
 const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
-const lives = nation => nation?.life && isRunnable(nation) && !nation.owner;
+const lives = nation => nation?.life && isRunnable(nation);
 const alive = world => Object.values(world.nations).filter(nation => lives(nation) && nation.population > 2e6 && !nation.occupiedBy);
 
 // `done` returns how much of the vow is kept, 1 when it is, or null when it cannot be kept any more.

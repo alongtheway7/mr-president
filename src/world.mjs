@@ -2,31 +2,25 @@ import { viewEra } from './currents/eras.mjs';
 import { viewTimeline } from './timelines/engine.mjs';
 import mapCatalog from './map-catalog.generated.mjs';
 import { profileFor } from './profiles.mjs';
-import { initDomestic, advanceDomestic, civicModifiers, constitutionOf, crisisDays, domesticAction, incomeBreakdown, moodBaseline, occupiedManpowerBonus, religionPolicyLabel, takeOffice } from './domestic.mjs';
-import { DIPLOMACY_ACTIONS, advanceDiplomacy, allianceCloseness, coalitionAidView, declarationBlocker, diplomacyAction,
-  viewCables, viewPublicOutreach, viewStatecraft, warFrontCapacity } from './diplomacy.mjs';
+import { advanceDomestic, crisisDays, initDomestic, occupiedManpowerBonus, religionPolicyLabel } from './domestic.mjs';
+import { advanceDiplomacy, warFrontCapacity } from './diplomacy.mjs';
 import { updateHistoricalDiplomacy } from './historical-diplomacy.mjs';
 import { DEFAULT_SPEED, GAME_SPEEDS, domesticTime, gameElapsed, gameTimeAt, realDomesticDeadline } from './clock.mjs';
-import { canReadWarIntel, counterIntelligence, finishIntelMission, hasIntelAdvisor, hasWarRecon, intelDisruption, intelEstimateMargin, intelligenceLevel, publishWeeklyIntelligence,
-  seedNationalIntelligence, setIntelAgencyFocus, startIntelMission } from './intelligence.mjs';
-import { archiveWarIntelligence, intelligenceAction, viewIntelligence } from './intel-reports.mjs';
-import { recordWarPresence, viewWarSince } from './war-presence.mjs';
 import { frontOrder, locateLegacyBattle, regionalBattlePlaces, sectorCountOf } from './battle-places.mjs';
-import { viewWarAdvice } from './features/war-advisor.mjs';
 import { viewWarOdds, viewWatcher } from './features/watcher.mjs';
-import { advanceFeatures, featureAction, featureClaim, featurePresence, featureRelease, featureViews, isFeatureAction, upgradeFeatures } from './features.mjs';
+import { activeCrisis } from './features/crises.mjs';
+import { advanceFeatures, upgradeFeatures } from './features.mjs';
 import { recordEvent } from './events.mjs';
 import { conditionOf, fightingNations, viewVitals } from './pulse.mjs';
 import { trackStory, viewStories } from './stories.mjs';
 import { topFaith, useProfiles } from './currents/faith.mjs';
 import { illIn } from './currents/health.mjs';
-import { combatPower, initMilitaryPool, militaryAvailability, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
+import { combatPower, initMilitaryPool, recordMilitaryLosses, replenishMilitary } from './battle-units.mjs';
 
 useProfiles(profileFor);
 
 export const DAY = 86_400_000;
 export const PRESENCE = 7 * 24 * 60 * 60 * 1000;
-const OFFLINE_LIMIT = 7 * DAY;
 const LIVING_STEP = 60 * 60 * 1000;
 const US_PARTY_SEED_VERSION = 1;
 const HISTORICAL_PROFILE_VERSION = 1;
@@ -59,7 +53,7 @@ export function makeWorld(year, now, maxYear = new Date(now).getUTCFullYear(), {
     const profile = profileFor(region, year);
     return [region.id, {
       ...region, ...profile, ...initDomestic(profile, now), name: profile.startingName ?? region.historicalName,
-      leader: 'AI administration', owner: null, lastSeen: 0,
+      leader: 'AI administration',
     }];
   }));
   const world = {
@@ -70,7 +64,6 @@ export function makeWorld(year, now, maxYear = new Date(now).getUTCFullYear(), {
     balanceVersion: BALANCE_VERSION,
   };
   upgradeMilitaryPools(world);
-  seedNationalIntelligence(world);
   updateHistoricalDiplomacy(world, now);
   upgradeFeatures(world);
   emit(world, 'world', `The world enters ${year}. National offices are open to new leaders.`, now);
@@ -81,7 +74,7 @@ export function upgradeInitialUsParty(world) {
   if (!world || world.usPartySeedVersion >= US_PARTY_SEED_VERSION) return false;
   const us = world.nations['united-states'] || world.nations['united-states-of-america'];
   const legacyParty = world.startYear < 1828 ? 'Democratic-Republican Party' : 'Democratic Party';
-  if (us && !us.owner && us.leader === 'AI administration' && us.officeSince === world.startedAt && us.party === legacyParty) {
+  if (us && us.leader === 'AI administration' && us.officeSince === world.startedAt && us.party === legacyParty) {
     const { party, parties, historicalNotes } = profileFor(us.historicalName, world.startYear);
     if (us.chamberParty === legacyParty) us.chamberParty = party;
     Object.assign(us, { party, parties, historicalNotes });
@@ -93,7 +86,7 @@ export function upgradeInitialUsParty(world) {
 export function upgradeInitialHistoricalParties(world) {
   if (!world || world.historicalPartiesSeeded) return false;
   for (const nation of Object.values(world.nations)) {
-    if (nation.owner || nation.officeSince !== world.startedAt || nation.leader !== 'AI administration') continue;
+    if (nation.officeSince !== world.startedAt || nation.leader !== 'AI administration') continue;
     const priorParty = nation.party;
     const { party, parties, partySource, historicalNotes } = profileFor(nation, world.startYear);
     nation.historicalNotes = historicalNotes;
@@ -112,7 +105,7 @@ export function upgradeHistoricalProfiles(world) {
     const profile = profileFor(nation, world.startYear);
     const { historicalNotes, historicalEvidence, historicalLeader, startingName, startingAuthority, verified } = profile;
     Object.assign(nation, { historicalNotes, historicalEvidence, historicalLeader, startingName, startingAuthority, verified });
-    if (nation.owner || nation.officeSince !== world.startedAt || nation.leader !== 'AI administration') continue;
+    if (nation.officeSince !== world.startedAt || nation.leader !== 'AI administration') continue;
     if (startingName && nation.name === nation.historicalName) nation.name = startingName;
 
     const { government, democratic, legislature, court, leaderTitle, termYears, population, religion, economy,
@@ -198,25 +191,6 @@ export function emit(world, kind, message, now, details = {}) {
   return event;
 }
 
-export function nationOf(world, userId) {
-  return userId && Object.values(world.nations).find(n => n.owner === userId);
-}
-
-function relinquish(world, nation, now) {
-  featureRelease(world, nation, now, (kind, message) => emit(world, kind, message, now));
-  nation.owner = null;
-  nation.lastSeen = 0;
-  nation.leader = 'AI administration';
-}
-
-export function markPresent(world, user, now) {
-  world.activeUntil = now + PRESENCE;
-  const nation = nationOf(world, user.id);
-  recordWarPresence(world, user, nation, now);
-  featurePresence(world, user, nation ?? null, now);
-  if (nation) nation.lastSeen = now;
-}
-
 export function upgradeContinuousCombat(world, rolloutAt) {
   if (!world || Number.isFinite(world.continuousCombatAt)) return false;
   world.continuousCombatAt = Math.max(world.lastTick, rolloutAt);
@@ -224,8 +198,7 @@ export function upgradeContinuousCombat(world, rolloutAt) {
   return true;
 }
 
-// `queueMail` lets AI governments send a player the war warning. Without it they declare war on no player.
-export function advanceWorld(world, now, queueMail) {
+export function advanceWorld(world, now) {
   const from = world.lastTick;
   if (now <= from) return;
   if (world.living) {
@@ -235,51 +208,32 @@ export function advanceWorld(world, now, queueMail) {
     if (now - from > LIVING_STEP) {
       const step = Math.max(LIVING_STEP, (now - from) / 400);
       for (let at = from + step; at < now; at += step) advanceWorld(world, Math.round(at));
-      advanceWorld(world, now, queueMail);
+      advanceWorld(world, now);
       return;
     }
   }
   const send = (kind, message, details) => emit(world, kind, message, now, details);
   const nations = Object.values(world.nations);
-  // Separate any period after a claimant's lease expires from their tenure.
-  const expiryTimes = [world.activeUntil, world.continuousCombatAt];
-  for (const n of nations) {
-    if (n.owner) expiryTimes.push(n.lastSeen + PRESENCE, Math.max(from, n.lastSeen + OFFLINE_LIMIT));
-  }
-  const edges = expiryTimes.filter(at => at >= from && at < now);
+  // Without the living world, governments rest once nobody has looked in for a week.
+  const edges = [world.activeUntil, world.continuousCombatAt].filter(at => at >= from && at < now);
   for (const end of [...new Set([...edges, now])].sort((a, b) => a - b)) {
     const start = world.lastTick;
     if (end > start) {
-      const active = n => n.owner ? end <= n.lastSeen + PRESENCE : end <= world.activeUntil;
+      const active = end <= world.activeUntil;
       const domesticStart = domesticTime(world, start);
       const domesticEnd = domesticTime(world, end);
       const year = new Date(gameTimeAt(world, start)).getUTCFullYear();
       const days = (domesticEnd - domesticStart) * DEFAULT_SPEED / DAY;
-      const elapsedStart = gameElapsed(world, start);
       for (const n of nations) {
-        if (active(n)) {
-          const speed = ((n.lendLeaseUntil ?? 0) > elapsedStart ? 1.5 : 1) * (1 + occupiedManpowerBonus(n, world));
-          replenishMilitary(n, year, days, speed);
+        if (active) {
+          replenishMilitary(n, year, days, 1 + occupiedManpowerBonus(n, world));
         }
       }
       updateHistoricalDiplomacy(world, end);
-      const openWars = new Set(world.wars.filter(war => war.status !== 'ended').map(war => war.id));
-      // Only the final step may declare on a player, so that the warning runs from the present.
-      advanceDiplomacy(world, start, end, send, end === now ? queueMail : undefined);
-      for (const n of nations) {
-        advanceDomestic(n, world, domesticStart, domesticEnd, active(n), send);
-        if (n.owner) finishIntelMission(n, world, domesticEnd);
-      }
-      publishWeeklyIntelligence(world, domesticEnd, end);
-      archiveWarIntelligence(world, domesticEnd, end,
-        new Set(world.wars.filter(war => war.status === 'ended' && openWars.has(war.id)).map(war => war.id)));
-      advanceFeatures(world, { from: start, to: end, domesticFrom: domesticStart, domesticTo: domesticEnd, days, emit: send, active });
+      advanceDiplomacy(world, start, end, send);
+      for (const n of nations) advanceDomestic(n, world, domesticStart, domesticEnd, active, send);
+      advanceFeatures(world, { from: start, to: end, domesticFrom: domesticStart, domesticTo: domesticEnd, days, emit: send });
       world.lastTick = end;
-    }
-    for (const n of nations) {
-      if (!n.owner || n.lastSeen + OFFLINE_LIMIT > end) continue;
-      relinquish(world, n, end);
-      send('government', `${n.name} returned to AI administration after seven days of player inactivity.`);
     }
   }
 }
@@ -290,199 +244,56 @@ function cleanText(value, label, max) {
   return clean;
 }
 
-function officeDecisions(world, nation, now) {
-  if (!nation?.owner) return [];
-  const read = new Set(world.players[nation.owner]?.officeRead ?? []);
-  const warAlerts = world.wars.flatMap(war => {
-    if (war.status === 'ended') return [];
-    const opponents = war.attackers.includes(nation.id) ? war.defenders.slice(1)
-      : war.defenders.includes(nation.id) ? war.attackers.slice(1) : [];
-    return opponents.map(country => ({
-      id: `coalition:${war.id}:${nation.id}:${country}`,
-      kind: 'coalition', country, warId: war.id, at: war.joinedAt?.[country] ?? null,
-    }));
-  });
-  const skirmishes = (world.skirmishNotices?.[nation.id] ?? []).flatMap(notice => {
-    const other = world.nations[notice.attacker];
-    if (!other || notice.owner !== nation.owner) return [];
-    return [{
-      id: `skirmish:${notice.id}`, kind: 'skirmish', country: other.id, at: notice.at,
-      declarationBlock: declarationBlocker(world, nation, other, now),
-    }];
-  });
-  return [...warAlerts, ...skirmishes]
-    .filter(alert => !read.has(alert.id))
-    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-}
-
-export function mutate(world, user, action, now, queueMail) {
+// What an administrator can do to the visitors' world.
+export function mutate(world, user, action, now) {
   if (!world) throw new ActionError('The administrator has not opened the world yet.', 409);
   if (action.worldId !== world.id) throw new ActionError('The world changed. Refresh before trying again.', 409);
-  const nation = nationOf(world, user.id);
-  if (nation && now - nation.lastSeen > PRESENCE) recordWarPresence(world, user, nation, now);
-  const send = (kind, message) => emit(world, kind, message, now);
+  if (!user.admin) throw new ActionError('Administrator access required.', 403);
   if (action.type === 'setSpeed') {
-    if (!user.admin) throw new ActionError('Administrator access required.', 403);
     if (!GAME_SPEEDS.includes(action.speed)) throw new ActionError(`Choose one of the available speeds: ${GAME_SPEEDS.map(speed => `${speed}×`).join(', ')}.`);
-    if ((world.speed ?? DEFAULT_SPEED) !== action.speed) {
-      advanceWorld(world, now);
-      const elapsed = gameElapsed(world, now);
-      world.speed = action.speed;
-      (world.clockChanges ??= []).push({ at: now, elapsed, speed: action.speed });
-      send('world', `The world clock now runs at ${action.speed}× real time.`);
-    }
+    if ((world.speed ?? DEFAULT_SPEED) === action.speed) return;
+    advanceWorld(world, now);
+    const elapsed = gameElapsed(world, now);
+    world.speed = action.speed;
+    (world.clockChanges ??= []).push({ at: now, elapsed, speed: action.speed });
+    emit(world, 'world', `The world clock now runs at ${action.speed}× real time.`, now);
   } else if (action.type === 'announce') {
-    if (!user.admin) throw new ActionError('Administrator access required.', 403);
     const message = cleanText(action.message, 'Announcement', 700);
     world.announcements.unshift({ id: ++world.sequence, message, at: now });
     if (world.announcements.length > 50) world.announcements.length = 50;
-    send('announcement', message);
-  } else if (action.type === 'dismiss') {
-    const id = Number(action.id);
-    if (!world.announcements.some(entry => entry.id === id)) throw new ActionError('Announcement not found.', 404);
-    const player = world.players[user.id] ||= {};
-    player.read = [...new Set([...(player.read || []), id])].filter(read => world.announcements.some(entry => entry.id === read));
-  } else if (action.type === 'dismissOfficeDecision') {
-    if (!officeDecisions(world, nation, now).some(alert => alert.id === action.alertId)) throw new ActionError('Office decision not found.', 404);
-    const player = world.players[user.id] ||= {};
-    player.officeRead = [...(player.officeRead ?? []), action.alertId].slice(-200);
-  } else if (action.type === 'claim') {
-    const next = Object.hasOwn(world.nations, action.country) && world.nations[action.country];
-    if (!next) throw new ActionError('Select a country on the map.');
-    if (next.owner) throw new ActionError('Another player already manages this country.', 409);
-    if (nation && action.confirm !== true) throw new ActionError('Confirm that you want to leave your country first.', 409);
-    if (world.wars.some(war => war.status !== 'ended' && (war.attacker === next.id || war.defender === next.id))) {
-      throw new ActionError('This country has an active conflict or pending declaration.', 409);
-    }
-    const name = cleanText(action.leader, 'Leader name', 48);
-    if (nation) relinquish(world, nation, now);
-    next.owner = user.id;
-    takeOffice(next, domesticTime(world, now), name, world);
-    next.lastSeen = now;
-    featureClaim(world, next, now, send);
-    send('government', `${name} took office in ${next.name}${nation ? ` after leaving ${nation.name}` : ''}.`);
-  } else if (action.type === 'release') {
-    if (!nation || action.confirm !== true) throw new ActionError('Confirm that you want to leave your country.');
-    relinquish(world, nation, now);
-    send('government', `${nation.name} returned to AI administration.`);
-  } else {
-    if (!nation) throw new ActionError('Claim a country before taking this action.', 403);
-    const virtualNow = domesticTime(world, now);
-    if (isFeatureAction(action.type)) featureAction(world, nation, action, now, { user, emit: send, queueMail });
-    else if (action.type === 'intelMission') startIntelMission(nation, world, action, virtualNow);
-    else if (action.type === 'setIntelAgencyFocus') setIntelAgencyFocus(nation, action.focus, virtualNow);
-    else if (action.type === 'counterIntel') {
-      counterIntelligence(nation, world, action, virtualNow);
-    } else if (['intelSharing', 'shareIntelReport', 'readIntelReport'].includes(action.type)) {
-      intelligenceAction(world, nation, action, now);
-    } else if (DIPLOMACY_ACTIONS.has(action.type)) {
-      const openWars = action.type === 'offerPeace' || action.type === 'acceptPeace'
-        ? world.wars.filter(war => war.status !== 'ended') : [];
-      diplomacyAction(world, nation, action, now, send, queueMail);
-      const ended = new Set(openWars.filter(war => war.status === 'ended').map(war => war.id));
-      if (ended.size) archiveWarIntelligence(world, virtualNow, now, ended);
-    }
-    else domesticAction(nation, world, action, domesticTime(world, now), send);
-  }
-  markPresent(world, user, now);
-  const player = world.players[user.id] ||= {};
-  player.email = user.email;
+    emit(world, 'announcement', message, now);
+  } else throw new ActionError('That is not something an administrator does.');
 }
 
-function viewWar(world, war, nation) {
-  const { power, ratings, forces, casualties, dailyCost, spent, unitLosses, reportedUnitLosses,
-    reportedCasualties, recon, weekly, supportActions, supportResults, supportPrecise, engagement, engagements, battles, allyCalls, pendingArrivals,
-    homeDefenseReviewed, joinedAt, intelDisruptions, initialSectorControl, finalSectorControl, supportAtEntry, coalitionJoined, fates,
-    stances, theater, advice, ...visible } = war;
-  const own = nation?.id;
-  const virtualNow = domesticTime(world, world.lastTick);
-  const detail = id => id === own || hasWarRecon(war, nation, id, virtualNow);
-  const readable = (id, category) => canReadWarIntel(war, nation, id, category, virtualNow);
-  const filter = (value, category) => Object.fromEntries(Object.entries(value ?? {}).filter(([id]) =>
-    category ? readable(id, category) : detail(id)));
-  const battleView = ({ losses, committedTroops, reinforcements, startFront, startDay, ...battle }) => ({
-    ...battle, ...locateLegacyBattle(world, war, battle), losses: filter(losses, 'losses'),
-    ...(committedTroops ? { committedTroops: filter(committedTroops, 'troops') } : {}),
-    ...(reinforcements ? { reinforcements: filter(reinforcements, 'reinforcements') } : {}),
-  });
-  const report = weekly?.[own];
+// What anyone can see of a war. The strength of the armies stays with their generals.
+function viewWar(world, war) {
+  const { power, ratings, forces, casualties, dailyCost, spent, unitLosses, reportedUnitLosses, reportedCasualties, engagement, engagements, battles,
+    allyCalls, pendingArrivals, homeDefenseReviewed, joinedAt, initialSectorControl, finalSectorControl, supportAtEntry, fates, theater, weekly, ...visible } = war;
+  const battleView = ({ losses, committedTroops, reinforcements, startFront, startDay, ...battle }) => ({ ...battle, ...locateLegacyBattle(world, war, battle) });
   const advantage = !power ? null : Math.abs(power.attackers - power.defenders) < .5 ? 'even' : power.attackers > power.defenders ? 'attackers' : 'defenders';
   const balance = power ? (power.attackers - power.defenders) / (power.attackers + power.defenders || 1) : 0;
-  const frontMovement = Math.abs(balance) < .04 ? 'holding' : balance > 0 ? 'attackers' : 'defenders';
-  const visibleTheater = theater ? {
-    phase: theater.phase,
-    domains: Object.fromEntries(Object.entries(theater.domains ?? {}).map(([key, domain]) => {
-      const { ratio, ...clean } = domain;
-      return [key, clean];
-    })),
-    momentum: Math.round((theater.momentum ?? 0) * 100) / 100,
-    speed: Math.round((theater.speed ?? 0) * 10000) / 10000,
-    stances: theater.stances,
-    summary: theater.summary,
-  } : null;
-  const inWar = Boolean(own && (war.attackers.includes(own) || war.defenders.includes(own)));
-  const ownIntelLevel = nation ? intelligenceLevel(nation) : 0;
-  const fieldMargin = nation && ownIntelLevel >= 5 ? intelEstimateMargin(nation) : null;
-  const stableEstimate = (seed, actual, margin) => {
-    let h = 2166136261;
-    for (const ch of seed) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
-    const unit = ((h >>> 0) / 0xffffffff) * 2 - 1;
-    const raw = Math.max(1, actual * (1 + unit * margin));
-    const step = raw >= 10_000 ? 500 : raw >= 1_000 ? 100 : raw >= 100 ? 10 : 1;
-    return Math.max(1, Math.round(raw / step) * step);
-  };
+  const over = war.status === 'ended';
   return {
-    ...visible, ...coalitionAidView(world, war, own), advantage, frontMovement,
-    advice: viewWarAdvice(world, war, nation),
-    warSince: viewWarSince(world, war, nation),
-    ...(world.watcher && war.status !== 'ended' ? { odds: viewWarOdds(world, war) } : {}),
-    sectorCounts: {
-      [war.attacker]: sectorCountOf(world, war.attacker),
-      [war.defender]: sectorCountOf(world, war.defender),
-    },
+    ...visible, advantage, frontMovement: Math.abs(balance) < .04 ? 'holding' : balance > 0 ? 'attackers' : 'defenders',
+    ...(world.watcher && !over ? { odds: viewWarOdds(world, war) } : {}),
+    sectorCounts: { [war.attacker]: sectorCountOf(world, war.attacker), [war.defender]: sectorCountOf(world, war.defender) },
     frontCapacity: warFrontCapacity(world, war),
     // For each of the two leaders' countries, the order in which the other side takes its sectors.
-    sectorOrder: war.status === 'ended' ? undefined : {
-      [war.defender]: frontOrder(world, war.defender, war.attacker),
-      [war.attacker]: frontOrder(world, war.attacker, war.defender),
-    },
-    theater: visibleTheater,
-    ownStance: inWar ? (stances?.[own] ?? 'balanced') : null,
-    ratings: Object.fromEntries(Object.entries(filter(ratings, 'readiness')).map(([id, rating]) =>
-      [id, detail(id) ? rating : { power: rating.power, readiness: rating.readiness }])),
-    casualties: filter(casualties, 'losses'), dailyCost: filter(dailyCost), spent: filter(spent),
-    unitLosses: filter(unitLosses, 'losses'),
+    sectorOrder: over ? undefined : { [war.defender]: frontOrder(world, war.defender, war.attacker), [war.attacker]: frontOrder(world, war.attacker, war.defender) },
+    theater: theater ? {
+      phase: theater.phase, domains: Object.fromEntries(Object.entries(theater.domains ?? {}).map(([key, { ratio, ...domain }]) => [key, domain])),
+      momentum: Math.round((theater.momentum ?? 0) * 100) / 100, speed: Math.round((theater.speed ?? 0) * 10000) / 10000, summary: theater.summary,
+    } : null,
     engagement: engagement ? battleView(engagement) : null,
     engagements: (engagements ?? (engagement ? [engagement] : [])).map(battleView),
     battles: (battles ?? []).map(battleView),
-    battlePlaces: war.status === 'ended' ? [] : regionalBattlePlaces(world, [...new Set([
-      war.attacker, war.defender,
-      ...(world.nations[war.defender]?.neighbors ?? []),
-      ...(world.nations[war.attacker]?.neighbors ?? []),
-    ])]),
-    unitMarkers: Object.fromEntries(Object.entries(forces ?? {}).map(([id, force]) => {
-      const keys = Object.keys(force.remaining).filter(type => readable(id, type === 'troops' ? 'troops' : 'equipment'));
-      const counts = units => keys.length ? Object.fromEntries(keys.map(type => [type, Math.floor(units[type] ?? 0)])) : undefined;
-      const canEstimate = inWar && fieldMargin !== null && id !== own && !intelDisruption(war, nation, id, virtualNow);
-      const estDay = Math.floor(war.battleDays ?? 0);
-      const estEntries = canEstimate ? Object.entries(force.remaining)
-        .filter(([type, count]) => count >= 1 && !keys.includes(type))
-        .map(([type, count]) => [type, stableEstimate(`${war.id}|${id}|${type}|${estDay}`, count, fieldMargin)]) : [];
-      return [id, {
-        types: Object.keys(force.remaining).filter(type => force.remaining[type] >= 1),
-        deployed: counts(force.remaining), committed: counts(force.initial ?? force.remaining),
-        ...(estEntries.length ? { estimated: Object.fromEntries(estEntries), estimateMargin: Math.round(fieldMargin * 100) } : {}),
-        sailing: force.remaining.ships >= 1 && war.battleDays < force.shipsArrive,
-        seaProgress: Math.max(0, Math.min(1, 1 - (force.shipsArrive - war.battleDays) / 2)),
-      }];
-    })),
-    reports: (war.reports ?? []).map(({ losses, unitLosses: lossesByType, committedTroops, reinforcements, ...entry }) =>
-      ({ ...entry, losses: filter(losses, 'losses'), unitLosses: filter(lossesByType, 'losses'),
-        ...(committedTroops ? { committedTroops: filter(committedTroops, 'troops') } : {}),
-        ...(reinforcements ? { reinforcements: filter(reinforcements, 'reinforcements') } : {}) })),
-    intel: report?.estimates ? { at: report.at, estimates: report.estimates, margin: hasIntelAdvisor(nation) ? report.margin : undefined } : undefined,
-    supportAction: supportActions?.[own] ? { ...supportActions[own], dueAt: realDomesticDeadline(world, world.startedAt + (supportActions[own].dueAt - Date.UTC(world.startYear, 0, 1)) / DEFAULT_SPEED) } : null,
-    supportResult: supportResults?.[own],
+    battlePlaces: over ? [] : regionalBattlePlaces(world, [...new Set([war.attacker, war.defender, ...(world.nations[war.defender]?.neighbors ?? []), ...(world.nations[war.attacker]?.neighbors ?? [])])]),
+    unitMarkers: Object.fromEntries(Object.entries(forces ?? {}).map(([id, force]) => [id, {
+      types: Object.keys(force.remaining).filter(type => force.remaining[type] >= 1),
+      sailing: force.remaining.ships >= 1 && war.battleDays < force.shipsArrive,
+      seaProgress: Math.max(0, Math.min(1, 1 - (force.shipsArrive - war.battleDays) / 2)),
+    }])),
+    reports: (war.reports ?? []).map(({ losses, unitLosses: _lost, committedTroops, reinforcements, ...entry }) => entry),
   };
 }
 
@@ -504,90 +315,44 @@ export function viewReference(world) {
 
 const tenth = value => Math.round(value * 10) / 10;
 
-export function viewWorld(world, user, options = {}) {
-  if (!world) return { world: null, nationId: null };
-  const { compact = false, includeOutreach = true } = options;
-  const nation = nationOf(world, user?.id);
-  const read = user ? world.players[user.id]?.read || [] : [];
+export function viewWorld(world, { compact = false } = {}) {
+  if (!world) return { world: null };
   const fields = compact ? livePublicFields : publicFields;
   const fighting = fightingNations(world);
   const domesticNow = domesticTime(world, world.lastTick);
-  const features = featureViews(world, nation, world.lastTick);
   return {
-    nationId: nation?.id || null,
     referenceVersion: referenceVersion(world),
     compact: Boolean(compact),
-    officeDecisions: officeDecisions(world, nation, world.lastTick),
-    intelligence: viewIntelligence(world, nation, domesticTime(world, world.lastTick)),
-    cables: viewCables(world, nation),
-    features,
-    statecraft: viewStatecraft(world, nation, world.lastTick),
-    ...(includeOutreach ? { publicOutreach: nation ? viewPublicOutreach(world, nation, world.lastTick) : null } : {}),
     world: {
       id: world.id, map: world.map, startYear: world.startYear, startedAt: world.startedAt,
       speed: world.speed ?? DEFAULT_SPEED, clockChanges: world.clockChanges, historicalDiplomacyYear: world.historicalDiplomacyYear,
       nations: Object.values(world.nations).map(n => {
-        const publicNation = n === nation ? { ...n } : Object.fromEntries(fields.map(key => [key, n[key]]));
-        if (compact && n === nation) {
-          for (const key of referenceFields) delete publicNation[key];
-        }
-        delete publicNation.lastSeen;
-        if (n === nation) {
-          const real = time => realDomesticDeadline(world, time);
-          for (const key of ['nextElectionAt', 'nextLegislativeAt', 'nextBillAt']) publicNation[key] = real(n[key]);
-          publicNation.projects = n.projects.map(project => ({ ...project, endsAt: real(project.endsAt) }));
-          if (n.research) publicNation.research = { ...n.research, endsAt: real(n.research.endsAt) };
-          if (n.pendingReform) publicNation.pendingReform = { ...n.pendingReform, endsAt: real(n.pendingReform.endsAt) };
-          if (n.intelMission) publicNation.intelMission = { ...n.intelMission, endsAt: real(n.intelMission.endsAt) };
-          if (n.intelAgencyFocusReadyAt) publicNation.intelAgencyFocusReadyAt = real(n.intelAgencyFocusReadyAt);
-          const breakdown = incomeBreakdown(n, world);
-          publicNation.effectiveIncome = breakdown.effective;
-          publicNation.incomeBreakdown = breakdown;
-          publicNation.moodBaseline = moodBaseline(n, world);
-          for (const key of ['bill', 'impeachment', 'confidenceMotion']) {
-            if (n[key]) publicNation[key] = { ...n[key], endsAt: real(domesticTime(world, world.lastTick) + n[key].remainingDays * DAY / DEFAULT_SPEED) };
-          }
-          publicNation.civicModifiers = civicModifiers(n);
-          publicNation.constitution = constitutionOf(n);
-        }
+        const shown = Object.fromEntries(fields.map(key => [key, n[key]]));
+        // Slowly drifting figures are shown to one decimal, so live updates only carry visible changes.
+        for (const key of ['happiness', 'approval']) if (Number.isFinite(shown[key])) shown[key] = tenth(shown[key]);
         // A rounded public estimate that leaves out cabinet bonuses and does not expose force pools.
-        const combatStrength = Math.round(combatPower({ ...n, cabinet: [] }) / 5) * 5;
-        const militaryStrength = n.military * militaryAvailability(n);
-        // Other countries' slowly drifting figures are shown to one decimal, so live updates only carry visible changes.
-        if (n !== nation) {
-          for (const key of ['happiness', 'approval']) {
-            if (Number.isFinite(publicNation[key])) publicNation[key] = tenth(publicNation[key]);
-          }
-        }
-        // Traits and condition are public; the exact figures behind them are rounded.
-        delete publicNation.marks;
+        shown.combatStrength = Math.round(combatPower({ ...n, cabinet: [] }) / 5) * 5;
         const condition = conditionOf(n, fighting, domesticNow);
-        if (condition) publicNation.condition = condition;
-        if (n.gone) publicNation.gone = n.gone;
+        if (condition) shown.condition = condition;
+        if (n.gone) shown.gone = n.gone;
+        if (n.life) shown.life = { traits: n.life.traits, prosperity: Math.round(n.life.prosperity / 5) * 5, stability: Math.round(n.life.stability / 5) * 5 };
         if (n.life?.faith) {
           const [top, share] = topFaith(n.life.faith.shares);
-          publicNation.faith = { top, share: Math.round(share), rising: n.life.faith.wave?.faith };
+          shown.faith = { top, share: Math.round(share), rising: n.life.faith.wave?.faith };
         }
-        if (n.life?.pride) publicNation.pride = Math.round(n.life.pride.level / 2) * 2;
+        if (n.life?.pride) shown.pride = Math.round(n.life.pride.level / 2) * 2;
         const ill = illIn(n);
-        if (ill > .002) publicNation.ill = Math.max(1, Math.round(ill * 100));
-        if (n.life) publicNation.life = { traits: n.life.traits, prosperity: Math.round(n.life.prosperity / 5) * 5, stability: Math.round(n.life.stability / 5) * 5 };
-        return { ...publicNation, combatStrength, militaryStrength: n === nation ? militaryStrength : tenth(militaryStrength), owner: Boolean(n.owner),
-          startingOffice: !n.owner && n.officeSince === world.startedAt && n.leader === 'AI administration',
-        };
+        if (ill > .002) shown.ill = Math.max(1, Math.round(ill * 100));
+        return shown;
       }),
-      wars: world.wars.map(war => viewWar(world, war, nation)),
-      relations: Object.fromEntries(Object.entries(world.relations).map(([key, pact]) => [
-        key, pact.status === 'allied' && pact.countries.includes(nation?.id)
-          ? { ...pact, closeness: allianceCloseness(world, pact, world.lastTick) } : pact,
-      ])),
+      wars: world.wars.map(war => viewWar(world, war)),
+      relations: world.relations,
       news: world.news.slice(0, 100),
       ...(world.living ? {
-        watcher: viewWatcher(world), timeline: viewTimeline(world, at => realDomesticDeadline(world, at)), era: world.timeline?.running ? null : viewEra(world), ages: world.ages ?? [], lands: world.lands ?? null, landKey: world.landKey ?? null, newFaith: world.newFaith?.name ?? null, gayest: world.gayest?.nation ?? null, vitals: viewVitals(world), stories: viewStories(world, features.crises?.active),
+        watcher: viewWatcher(world), timeline: viewTimeline(world, at => realDomesticDeadline(world, at)), era: world.timeline?.running ? null : viewEra(world), ages: world.ages ?? [], lands: world.lands ?? null, landKey: world.landKey ?? null, newFaith: world.newFaith?.name ?? null, gayest: world.gayest?.nation ?? null, vitals: viewVitals(world), stories: viewStories(world, activeCrisis(world)),
         ticker: (world.events ?? []).slice(0, 16).map(({ id, type, kind, level, message, nations, at, why }) => ({ id, type, kind, level, message, nations, at, ...(level === 'epoch' && why ? { why } : {}) })),
       } : {}),
-      outreach: nation && Object.fromEntries(Object.entries(world.outreach ?? {}).filter(([key]) => key.startsWith(`${nation.id}|`))),
-      announcements: user ? world.announcements.filter(item => !read.includes(item.id)) : [],
+      announcements: world.announcements,
     },
   };
 }

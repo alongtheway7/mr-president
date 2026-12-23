@@ -60,7 +60,7 @@ test('events that follow from one another become one story', () => {
 test('the view carries conditions, vitals, stories and the ticker, and nothing private', () => {
   const world = living(2026);
   for (let at = start + HOUR / 2; at <= start + 12 * HOUR; at += HOUR / 2) advanceWorld(world, at);
-  const view = viewWorld(world, null).world;
+  const view = viewWorld(world).world;
   assert.ok(view.nations.filter(nation => nation.condition).every(nation => CONDITIONS[nation.condition]));
   assert.ok(view.nations.filter(nation => nation.condition).length > 200);
   assert.deepEqual(Object.keys(view.vitals), ['wars', 'plagues', 'revolts', 'tension', 'economy', 'thriving']);
@@ -78,7 +78,7 @@ test('the view carries conditions, vitals, stories and the ticker, and nothing p
 });
 
 test('worlds under the earlier rules still have a view', () => {
-  const view = viewWorld(makeWorld(1914, start), null).world;
+  const view = viewWorld(makeWorld(1914, start)).world;
   assert.equal(view.vitals, undefined);
   assert.equal(view.stories, undefined);
 });

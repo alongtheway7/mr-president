@@ -1,7 +1,7 @@
 // The saved campaign is spread over several rows so that a save rewrites only what changed.
 
 // Country reference data that changes only when a world is made or upgraded.
-export const STATIC_NATION_FIELDS = ['historicalName', 'historicalAuthority', 'startingName', 'startingAuthority', 'isoA3', 'centroid',
+const STATIC_NATION_FIELDS = ['historicalName', 'historicalAuthority', 'startingName', 'startingAuthority', 'isoA3', 'centroid',
   'verified', 'historicalNotes', 'historicalLeader', 'historicalEvidence', 'partySource', 'neighbors'];
 // Top-level collections with a row of their own. All other top-level values share the `core` row.
 const OWN_ROW = ['players', 'wars', 'relations', 'news', 'events', 'trends'];

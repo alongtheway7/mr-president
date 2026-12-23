@@ -23,8 +23,7 @@ test('each modern atlas entry carries dated institutional, party and population 
   const uninhabited = world.nations['french-southern-and-antarctic-lands'];
   assert.equal(uninhabited.historicalEvidence.population.value, 0);
   assert.equal(uninhabited.religion, 'No permanent residents');
-  const visible = viewWorld(world, null).world.nations.find(nation => nation.id === kenya.id);
-  assert.ok(visible.startingOffice);
+  const visible = viewWorld(world).world.nations.find(nation => nation.id === kenya.id);
   assert.equal(visible.historicalLeader, kenya.historicalLeader);
 });
 
@@ -80,7 +79,7 @@ test('saved campaigns enrich unplayed governments and preserve player-establishe
   const kenya = world.nations.kenya;
   Object.assign(kenya, { government: 'Modeled republic', party: 'Civic coalition', chamberParty: 'Civic coalition', treasury: 400 });
   const france = world.nations.france;
-  Object.assign(france, { owner: 'player', leader: 'The player', name: 'Player nation', government: 'Player government',
+  Object.assign(france, { leader: 'The player', name: 'Player nation', government: 'Player government',
     party: 'Player party', religion: 'Player policy', treasury: 733 });
   world.wars.push({ id: 'saved-war', status: 'ended' });
   assert.ok(upgradeHistoricalProfiles(world));
@@ -107,7 +106,7 @@ test('upgrading beliefs recovers old religion reforms and preserves game civic p
   delete player.religionPolicy;
   delete saudi.religionPolicy;
   Object.assign(player, {
-    owner: 'player', leader: 'Player leader', government: 'Player government', religion: 'Hinduism',
+    leader: 'Player leader', government: 'Player government', religion: 'Hinduism',
     pendingReform: { category: 'faith', value: 1 }, beliefs: { ...player.beliefs, liberty: 31, faith: 72 },
   });
   saudi.historicalEvidence.religion = { communities: ['Islam'] };
@@ -122,7 +121,7 @@ test('upgrading beliefs recovers old religion reforms and preserves game civic p
   assert.equal(player.pendingReform.category, 'faith');
   assert.equal(saudi.religionPolicy, null);
   assert.ok(player.historicalEvidence.civicBeliefs.metrics.length);
-  const published = viewWorld(world, null).world.nations.find(nation => nation.id === player.id);
+  const published = viewWorld(world).world.nations.find(nation => nation.id === player.id);
   assert.equal(published.religionPolicy, 'Hinduism');
   assert.deepEqual(published.historicalEvidence.religion, player.historicalEvidence.religion);
   assert.equal(upgradeBeliefProfiles(world), false);

@@ -3,7 +3,7 @@ import { addPoints } from '../watcher/acts.mjs';
 import { advanceTimeline } from '../timelines/engine.mjs';
 
 // What a god learns from seeing a timeline through, on top of what they earned on the way.
-export const lessonOf = summary => 150 + (summary.score ?? 0) * 3;
+const lessonOf = summary => 150 + (summary.score ?? 0) * 3;
 
 export default {
   id: 'history',

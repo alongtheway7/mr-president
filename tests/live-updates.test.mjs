@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceWorld, makeWorld, markPresent, mutate, viewWorld } from '../src/world.mjs';
+import { advanceWorld, makeWorld, viewWorld } from '../src/world.mjs';
 import { applyDelta, assemble, heldHashes, makeDelta } from '../src/live-protocol.mjs';
 import { createLiveChannel } from '../src/ui/live.mjs';
+import { warBetween } from './war-between.mjs';
 
 const start = Date.UTC(2026, 10, 22);
-const player = { id: 'p1', email: 'p1@example.test', name: 'One' };
 const wire = value => JSON.parse(JSON.stringify(value));
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 
 function campaign() {
   const world = makeWorld(2026, start);
-  mutate(world, player, { type: 'claim', country: 'united-states-of-america', leader: 'Alice', worldId: world.id }, start);
-  mutate(world, player, { type: 'declareWar', target: 'russia', worldId: world.id }, start);
+  world.activeUntil = Infinity;
+  warBetween(world, 'united-states-of-america', 'russia', start);
   return world;
 }
 
@@ -23,14 +23,13 @@ test('deltas rebuild the exact view and stay small between ticks', () => {
   let now = start;
   const sizes = [];
   for (let step = 0; step < 60; step++) {
-    const view = wire(viewWorld(world, player, { compact: true }));
-    const { set, drop, hashes } = makeDelta(view, base, ['publicOutreach']);
+    const view = wire(viewWorld(world, { compact: true }));
+    const { set, drop, hashes } = makeDelta(view, base);
     applyDelta(client, wire({ set, drop }));
     base = hashes;
     assert.deepEqual(assemble(client), view);
     sizes.push(bytes({ set, drop }));
     now += step % 10 === 9 ? 3_600_000 : 15_000;
-    markPresent(world, player, now);
     advanceWorld(world, now);
   }
   const full = sizes[0];
@@ -41,7 +40,7 @@ test('deltas rebuild the exact view and stay small between ticks', () => {
 
 test('a receiver that reports its hashes gets only what it is missing', () => {
   const world = campaign();
-  const view = wire(viewWorld(world, player, { compact: true }));
+  const view = wire(viewWorld(world, { compact: true }));
   const client = applyDelta(new Map(), makeDelta(view));
   const unchanged = makeDelta(view, new Map(Object.entries(heldHashes(client))));
   assert.deepEqual(unchanged.set, {});
@@ -49,28 +48,11 @@ test('a receiver that reports its hashes gets only what it is missing', () => {
 
   view.world.nations.splice(3, 1);
   view.world.news.unshift({ id: 999, kind: 'world', message: 'New dispatch', at: start });
-  view.cables = { ...view.cables, unread: 7 };
+  view.mode = 'shared';
   const changed = makeDelta(view, new Map(Object.entries(heldHashes(client))));
   assert.deepEqual(assemble(applyDelta(client, wire(changed))), view);
   assert.ok(Object.keys(changed.set).length <= 5);
   assert.equal(changed.drop.length, 1);
-});
-
-test('a view that is only sometimes requested stays with the receiver', () => {
-  const world = campaign();
-  const withDesk = wire(viewWorld(world, player, { compact: true }));
-  const without = wire(viewWorld(world, player, { compact: true, includeOutreach: false }));
-  const first = makeDelta(withDesk);
-  const client = applyDelta(new Map(), first);
-
-  const second = makeDelta(without, first.hashes, ['publicOutreach']);
-  assert.deepEqual(second.drop, []);
-  applyDelta(client, second);
-  assert.equal(assemble(client).publicOutreach, undefined);
-
-  const third = makeDelta(withDesk, second.hashes, ['publicOutreach']);
-  assert.ok(!Object.keys(third.set).some(path => path.startsWith('/publicOutreach')), 'an unchanged desk is not sent again');
-  assert.deepEqual(assemble(applyDelta(client, third)), withDesk);
 });
 
 // A stand-in for the server end of the connection that follows the same protocol as the Worker.

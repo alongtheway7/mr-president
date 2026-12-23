@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceWorld, emit, makeWorld, mutate } from '../src/world.mjs';
+import { advanceWorld, emit, makeWorld } from '../src/world.mjs';
 import { enableLivingWorld, playEvent } from '../src/features/living.mjs';
 import { LIVING_EVENTS } from '../src/living-events.mjs';
 import { markOf, nationsIn, setMark } from '../src/events.mjs';
@@ -172,17 +172,6 @@ test('an occupied country holds no elections and can free itself', () => {
   assert.equal(playEvent(world, 'liberation', held, start + 60_000, (kind, message, details) => emit(world, kind, message, start + 60_000, details)), true);
   assert.equal(held.occupiedBy, undefined);
   assert.notEqual(held.leader, leader);
-});
-
-test('a player keeps control of their own country and an AI leader follows them', () => {
-  const world = living(2026);
-  const user = { id: 'p1', email: 'p1@example.test', name: 'One' };
-  mutate(world, user, { type: 'claim', country: 'france', leader: 'Test Leader', worldId: world.id }, start + 1000);
-  for (let at = start + HOUR; at <= start + 6 * HOUR; at += HOUR) advanceWorld(world, at);
-  assert.equal(world.nations.france.leader, 'Test Leader');
-  mutate(world, user, { type: 'release', confirm: true, worldId: world.id }, start + 6 * HOUR + 1000);
-  advanceWorld(world, start + 7 * HOUR);
-  assert.ok(!['Test Leader', 'AI administration'].includes(world.nations.france.leader));
 });
 
 test('country names are found whole and in order', () => {

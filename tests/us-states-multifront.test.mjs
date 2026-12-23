@@ -4,7 +4,8 @@ import test from 'node:test';
 import { frontOrder, sectorCountOf, sectorName } from '../src/battle-places.mjs';
 import { frontControl, maxBattleFronts, warFrontCapacity } from '../src/diplomacy.mjs';
 import { sectorThresholdsFor, sectorUnit } from '../src/sectors.mjs';
-import { advanceWorld, makeWorld, mutate, viewWorld } from '../src/world.mjs';
+import { advanceWorld, makeWorld, viewWorld } from '../src/world.mjs';
+import { warBetween } from './war-between.mjs';
 
 const HOUR = 3_600_000;
 const BASE = Date.UTC(2026, 0, 10);
@@ -59,13 +60,11 @@ test('multi-battle capacity scales with military size and combat power and opens
   const russia = world.nations.russia;
   assert.ok(maxBattleFronts(us) >= 3, 'US has high multi-front capacity');
 
-  const user = { id: 'p1', name: 'President', email: 'p1@example.com' };
-  mutate(world, user, { type: 'claim', country: 'russia', leader: 'Leader', worldId: world.id }, BASE);
-  russia.influence = 100;
-  mutate(world, user, { type: 'declareWar', target: 'united-states-of-america', worldId: world.id }, BASE + 1000);
+  world.activeUntil = Infinity;
+  warBetween(world, russia.id, us.id, BASE + 1000);
   advanceWorld(world, BASE + 2 * HOUR);
 
-  const view = viewWorld(world, user, BASE + 2 * HOUR);
+  const view = viewWorld(world);
   const war = view.world.wars.find(w => w.status !== 'ended');
   assert.ok(war, 'active US-Russia war exists');
   assert.equal(war.sectorCounts['united-states-of-america'], 50);

@@ -12,12 +12,12 @@ import { advanceEra, characterOf } from '../src/currents/eras.mjs';
 import { LIVING_EVENTS } from '../src/living-events.mjs';
 import { landGeometry, landPlaces, sectorCountOf } from '../src/battle-places.mjs';
 import { neighboursOf } from '../src/geography.mjs';
-import { diplomacyAction } from '../src/diplomacy.mjs';
+import { warBetween } from './war-between.mjs';
 import { cast, settle } from '../src/watcher/acts.mjs';
 import { POWERS, quote, regionAround, relationBetween } from '../src/watcher/powers.mjs';
 import { chanceOf, handIn, paysFor, stakeOmen, tendOmens } from '../src/watcher/omens.mjs';
 import { tendVow } from '../src/watcher/vows.mjs';
-import { PANTHEON } from '../src/watcher/rivals.mjs';
+import { PANTHEON } from '../src/watcher/gods.mjs';
 import { domesticTime } from '../src/clock.mjs';
 import { GAME_DAY, setMark } from '../src/events.mjs';
 import { isRunnable } from '../src/domestic.mjs';
@@ -67,7 +67,7 @@ test('a country that splits leaves two whole countries, and every rule knows the
   assert.equal(landPlaces(world, 'spain').flat().length + landPlaces(world, born.id).flat().length, towns);
   assert.ok(neighboursOf(world, born).includes(spain) && neighboursOf(world, spain).includes(born));
   assert.ok(viewReference(world).nations[born.id].centroid);
-  const seen = viewWorld(world, null).world;
+  const seen = viewWorld(world).world;
   assert.ok(seen.nations.find(nation => nation.id === born.id).condition);
   assert.match(seen.landKey, /^1-/);
   assert.ok(countryDetails(world, born).prospects);
@@ -94,7 +94,7 @@ test('two countries become one, and everything that pointed at the second finds 
   assert.equal(relationBetween(world, 'france', 'spain'), undefined);
   assert.equal(sectorCountOf(world, 'portugal'), landGeometry(world, 'portugal').seeds.length);
   assert.equal(neighboursOf(world, france).includes(spain), false);
-  assert.equal(viewWorld(world, null).world.nations.find(nation => nation.id === 'spain').gone, 'portugal');
+  assert.equal(viewWorld(world).world.nations.find(nation => nation.id === 'spain').gone, 'portugal');
   run(world, 6);
   // A union that breaks up gives the lost country back its name and its land.
   world.wars = [];
@@ -114,9 +114,9 @@ test('a war can be fought over land that has changed hands', () => {
   delete world.nations.france.occupiedBy;
   world.nations.france.influence = 500;
   world.relations[['france', born.id].sort().join('|')] = { countries: ['france', born.id].sort(), status: 'rival', since: 0, rivalBy: ['france'] };
-  try { diplomacyAction(world, world.nations.france, { type: 'declareWar', nation: born.id, target: born.id, country: born.id }, world.lastTick, say(world)); } catch (error) { assert.doesNotMatch(error.message, /undefined|null|reading/); }
+  warBetween(world, 'france', born.id, world.lastTick);
   run(world, 14);
-  assert.ok(viewWorld(world, null).world.wars);
+  assert.ok(viewWorld(world).world.wars);
 });
 
 test('a country at war, occupied or in one piece cannot be split', () => {
@@ -317,7 +317,7 @@ test('an age is named for what fills it, ends with a reckoning, and gives way to
   assert.equal(paid.points, 600);
   assert.equal(world.era.number, 2);
   assert.equal(world.era.name, null);
-  assert.equal(viewWorld(world, null).world.ages[0].name, name);
+  assert.equal(viewWorld(world).world.ages[0].name, name);
 });
 
 test('a frame of the map can be read back', () => {
@@ -325,7 +325,7 @@ test('a frame of the map can be read back', () => {
   const frame = frameOf(world);
   const ids = Object.keys(world.nations);
   assert.equal(frame.state.length, ids.length);
-  const seen = viewWorld(world, null).world;
+  const seen = viewWorld(world).world;
   for (const nation of seen.nations) assert.equal(conditionAt(frame.state[ids.indexOf(nation.id)]) ?? undefined, nation.condition);
   assert.ok(conditionAt(NOBODY) === null);
 });
@@ -344,7 +344,8 @@ test('the Worker keeps a history of the map and lets a player stake, vow and loo
   const replay = await (await object.fetch(new Request('https://room.internal/replay'))).json();
   assert.equal(replay.worldId, worldId);
   assert.ok(replay.frames.length >= 5, String(replay.frames.length));
-  assert.equal(replay.frames[0].state.length, replay.nations.length);
+  // Countries born since the first frame come last in the list.
+  assert.ok(replay.frames[0].state.length <= replay.nations.length && replay.frames.at(-1).state.length <= replay.nations.length);
   const [sign] = state.world.watcher.signs;
   assert.ok(sign);
   state = await call({ type: 'omen', id: sign.id, stake: 5, worldId });

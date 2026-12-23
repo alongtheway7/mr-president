@@ -7,8 +7,6 @@ let timer = null;
 let paint = () => {};
 const STEP = 260;
 
-export const replaying = () => Boolean(app.replay);
-
 // How a country is doing on the frame being shown, or now.
 export function conditionNow(nation) {
   const { replay } = app;

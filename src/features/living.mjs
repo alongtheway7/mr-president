@@ -46,7 +46,7 @@ const PLACEHOLDER = 'AI administration';
 
 const clamp = (value, low = 0, high = 100) => Math.max(low, Math.min(high, value));
 const atWar = (world, nation) => world.wars.some(war => war.status !== 'ended' && (war.attackers.includes(nation.id) || war.defenders.includes(nation.id)));
-const lives = nation => !nation.owner && isRunnable(nation);
+const lives = nation => isRunnable(nation);
 const pairKey = (a, b) => [a, b].sort().join('|');
 
 function begin(world, nation, now) {
@@ -75,7 +75,7 @@ export function enableLivingWorld(world) {
   for (const nation of Object.values(world.nations)) {
     if (!isRunnable(nation)) continue;
     begin(world, nation, now);
-    if (!nation.owner) seat(world, nation, now);
+    seat(world, nation, now);
   }
   world.people = 1;
   return true;
@@ -319,7 +319,7 @@ export function countryDetails(world, nation) {
     marks: (nation.marks ?? []).filter(mark => mark.until > t).map(({ tag, until, event, message }) => ({ tag, days: daysLeft(until, t), event, message })),
     prospects: prospects(world, nation), friends: people('allied').slice(0, 12), foes: people('rival').slice(0, 12),
     divine: divineDetails(world, nation), currents: currentsOf(world, nation),
-    callable: nation.life && !nation.owner ? callable(world, nation).map(({ name, known }) => ({ name, known })) : [], next: nation.line?.for === nation.leader ? (nation.line.called ?? nation.line.rival)?.name ?? null : null,
+    callable: nation.life ? callable(world, nation).map(({ name, known }) => ({ name, known })) : [], next: nation.line?.for === nation.leader ? (nation.line.called ?? nation.line.rival)?.name ?? null : null,
     since: nation.life?.since ? realDomesticDeadline(world, nation.life.since) : null, terms: nation.terms ?? 0,
   };
 }
@@ -353,7 +353,7 @@ function direct(world, ctx) {
 function forgetWars(world) {
   let kept = 0;
   const old = new Set(world.wars.filter(war => war.status === 'ended').sort((a, b) => b.endedAt - a.endedAt)
-    .filter(war => ![...war.attackers, ...war.defenders].some(id => world.nations[id]?.owner) && ++kept > ENDED_WARS_KEPT));
+    .filter(() => ++kept > ENDED_WARS_KEPT));
   if (old.size) world.wars = world.wars.filter(war => !old.has(war));
 }
 

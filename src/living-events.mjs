@@ -159,7 +159,7 @@ export const LIVING_EVENTS = [
     } },
   { id: 'exile-returns', kind: 'politics', level: 'story', from: 'ousted', marks: [['unrest', 40]], weight: () => .7,
     run(c) { c.shift({ stability: -7 }); return `Exiles slip back into ${c.n.name} and call for the government to fall.`; } },
-  { id: 'exile-plot', kind: 'diplomacy', level: 'story', from: 'ousted', weight: () => .6, other: c => c.neighbour(n => !n.owner && !n.occupiedBy && c.relation(n)?.status !== 'allied'),
+  { id: 'exile-plot', kind: 'diplomacy', level: 'story', from: 'ousted', weight: () => .6, other: c => c.neighbour(n => !n.occupiedBy && c.relation(n)?.status !== 'allied'),
     run(c) { c.relate('rival'); c.tag('clash', 90); return `${c.other.name} shelters the exiles of ${c.n.name}, and the two governments stop speaking.`; } },
   { id: 'charter', kind: 'reform', level: 'story', weight: c => free(c) && c.trait('reformer') ? 1.3 : 0,
     run(c) {
@@ -171,31 +171,31 @@ export const LIVING_EVENTS = [
   { id: 'separatists', kind: 'politics', level: 'story', marks: [['unrest', 80], ['breakaway', 200]], weight: c => free(c) && !c.mark('breakaway') && (c.n.population ?? 0) > 5e6 ? low(c.s, 52) * 2.4 : 0,
     run(c) { c.shift({ stability: -8 }); return `Separatists raise their own flag over ${c.city}.`; } },
   { id: 'liberation', kind: 'victory', level: 'headline', marks: [['clash', 120]],
-    weight: c => c.n.occupiedBy && !c.n.owner ? (c.since('occupied') > 60 ? 4 : .2) : 0, other: c => c.world.nations[c.n.occupiedBy] ?? null,
+    weight: c => c.n.occupiedBy ? (c.since('occupied') > 60 ? 4 : .2) : 0, other: c => c.world.nations[c.n.occupiedBy] ?? null,
     run(c) {
       delete c.n.occupiedBy;
       delete c.n.territoryHoldings;
       c.replace({ revolution: true });
       c.shift({ stability: 25, happiness: 25 });
       c.relate('rival');
-      if (!c.other.owner) c.shift({ approval: -8, stability: -5 }, c.other);
+      c.shift({ approval: -8, stability: -5 }, c.other);
       return `${c.n.name} throws off the rule of ${c.other.name}. ${c.n.leader} raises the old flag in ${c.place}.`;
     } },
   { id: 'resistance', kind: 'war', level: 'story', weight: c => c.n.occupiedBy ? 1.8 : 0, other: c => c.world.nations[c.n.occupiedBy] ?? null,
-    run(c) { if (!c.other.owner) c.shift({ stability: -3 }, c.other); return `The resistance blows up a bridge used by ${c.other.name} near ${c.city}.`; } },
+    run(c) { c.shift({ stability: -3 }, c.other); return `The resistance blows up a bridge used by ${c.other.name} near ${c.city}.`; } },
 
   // War and diplomacy
   { id: 'border-clash', kind: 'war', level: 'story', marks: [['clash', 90]], weight: c => free(c) && !c.atWar() ? .5 + (c.trait('warlike') ? 1.4 : 0) + (c.trait('reckless') ? .7 : 0) : 0,
-    other: c => c.neighbour(n => !n.owner && !n.occupiedBy && !c.atWar(n) && c.relation(n)?.status !== 'allied'),
+    other: c => c.neighbour(n => !n.occupiedBy && !c.atWar(n) && c.relation(n)?.status !== 'allied'),
     run(c) {
       c.relate('rival');
       return pick([`Shots are fired on the border between ${c.n.name} and ${c.other.name}.`, `A patrol from ${c.n.name} is captured inside ${c.other.name}.`], c.next());
     } },
   { id: 'ultimatum', kind: 'diplomacy', level: 'story', from: 'clash', keep: true, weight: c => .8 + (c.trait('warlike') ? 1 : 0),
-    other: c => c.neighbour(n => !n.owner && c.relation(n)?.status === 'rival'),
+    other: c => c.neighbour(n => c.relation(n)?.status === 'rival'),
     run(c) { c.shift({ approval: 4 }); return `${c.n.leader} of ${c.n.name} gives ${c.other.name} ten days to back down.`; } },
   { id: 'border-talks', kind: 'diplomacy', level: 'story', from: 'clash', weight: c => .7 + (c.trait('reformer') ? 1 : 0),
-    other: c => c.neighbour(n => !n.owner && c.relation(n)?.status === 'rival' && !c.relation(n).historical),
+    other: c => c.neighbour(n => c.relation(n)?.status === 'rival' && !c.relation(n).historical),
     run(c) { c.relate(null); c.shift({ stability: 3 }); return `${c.n.name} and ${c.other.name} agree a border line and shake hands.`; } },
   { id: 'mutiny', kind: 'war', level: 'story', weight: c => c.atWar() ? .5 + low(c.s, 50) : 0, marks: [['unrest', 40]],
     run(c) { timed(c, 'mutiny', 'Mutiny in the ranks', { combat: -.12 }, 12); c.shift({ stability: -5 }); return `Soldiers of ${c.n.name} refuse orders at the front.`; } },
@@ -225,7 +225,7 @@ export const LIVING_EVENTS = [
       }
       return `Relief trains from ${c.n.name} reach ${c.other.name}.`;
     } },
-  { id: 'trade-row', kind: 'diplomacy', level: 'story', weight: c => free(c) ? .5 : 0, other: c => c.neighbour(n => !n.owner && c.relation(n)?.status !== 'allied'),
+  { id: 'trade-row', kind: 'diplomacy', level: 'story', weight: c => free(c) ? .5 : 0, other: c => c.neighbour(n => c.relation(n)?.status !== 'allied'),
     run(c) { c.shift({ prosperity: -3 }); c.shift({ prosperity: -3 }, c.other); c.tag('clash', 40); return `${c.n.name} and ${c.other.name} close their markets to each other over ${pick(['fishing rights', 'grain prices', 'a river dam', 'timber duties', 'a stolen design'], c.next())}.`; } },
 
   { id: 'land-returned', kind: 'diplomacy', level: 'story', weight: c => c.n.territoryHoldings?.some(Boolean) && !c.atWar() ? 1.2 : 0,
@@ -362,4 +362,3 @@ export const LIVING_EVENTS = [
   murmur('omen', 'murmur', () => .3, lines(c => `Birds circle ${c.city} for a day and a night.`, c => `An old woman in ${c.city} predicts trouble in ${c.n.name}.`)),
 ];
 
-export const eventById = new Map(LIVING_EVENTS.map(entry => [entry.id, entry]));

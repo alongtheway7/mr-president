@@ -65,25 +65,14 @@ test('reallocation fills only the unmet deployment target and protects concurren
   assert.deepEqual(mobilizeBattle(world, war, 2026, 2), {});
 });
 
-test('scale and troop deployments reach the battle record without revealing exact enemy strength', () => {
+test('a battle shows its scale and which units are there, and never how strong they are', () => {
   const world = makeWorld(2026, now);
-  const war = conflict(us, russia);
-  const actor = { id: 'home' };
-  world.nations[us].owner = actor.id;
-  world.nations[russia].owner = 'enemy';
-  world.wars.push(war);
+  world.wars.push(conflict(us, russia));
   advanceDiplomacy(world, now, now + 7_200_000, () => {});
-  const result = viewWorld(world, actor).world.wars[0];
-  assert.equal(result.scale, 'major');
-  const battle = result.engagement ?? result.battles[0];
-  assert.equal(battle.scale, 'major');
-  assert.equal(battle.committedTroops[us], 108_800);
-  assert.equal(battle.committedTroops[russia], undefined);
-  assert.ok(battle.losses[us].troops > 1000);
-  assert.equal(battle.losses[russia], undefined);
-  const publicWar = viewWorld(world, null).world.wars[0];
-  assert.ok(publicWar.reports.length);
-  assert.ok(publicWar.reports.every(report => !Object.keys(report.committedTroops).length && !Object.keys(report.reinforcements).length));
+  const war = viewWorld(world).world.wars[0];
+  assert.equal(war.scale, 'major');
+  assert.ok(war.unitMarkers[us].types.includes('troops') && war.reports.length);
+  assert.doesNotMatch(JSON.stringify(war), /"(committed|deployed|losses|unitLosses|committedTroops|reinforcements|forces|power|ratings|casualties)"/);
 });
 
 test('standard and limited losses scale in short combat and ships are exposed only after arrival', () => {

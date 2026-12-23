@@ -250,7 +250,7 @@ test('rivals act, hold grudges, keep truces and stay unseen', () => {
   }
   assert.ok(new Set(unseen.map(event => event.id)).size > 4);
   assert.ok(unseen.every(event => !event.act && !JSON.stringify(event).includes(rival.id)));
-  const shown = JSON.stringify(viewWorld(made, null).world.watcher);
+  const shown = JSON.stringify(viewWorld(made).world.watcher);
   assert.doesNotMatch(shown, /"influence":\d+.*"id":"korrin".*"influence"/);
   assert.ok(made.watcher.rivals.every(god => god.influence >= 0 && god.influence <= influenceCap(levelAt(god.points).level)));
 });
@@ -276,6 +276,6 @@ test('a world nobody owns has no gods in it', () => {
   enableLivingWorld(made);
   advanceWorld(made, start + 2 * HOUR);
   assert.equal(made.watcher, undefined);
-  assert.equal(viewWorld(made, null).world.watcher, null);
+  assert.equal(viewWorld(made).world.watcher, null);
   assert.ok(made.events.every(event => !event.god && !event.hand));
 });

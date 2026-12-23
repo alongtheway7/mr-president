@@ -1,7 +1,7 @@
 // Timed decisions for player countries. A matter opens roughly once or twice a real day, waits 10 to 24 hours,
 // and takes a mild default course if nobody answers.
-import { economyBasis, formatDollars } from '../domestic.mjs';
-import { clearBoost, setBoost } from '../boosts.mjs';
+import { economyBasis } from '../domestic.mjs';
+import { setBoost } from '../boosts.mjs';
 import { gameTimeAt } from '../clock.mjs';
 import { setMark } from '../events.mjs';
 import { hasTrait } from '../leaders.mjs';
@@ -10,7 +10,7 @@ import { chance, pick } from '../seeded.mjs';
 // Timers run on the domestic clock: these are real hours at the default speed and shorten on faster clocks.
 const HOUR = 3_600_000;
 const GAME_DAY = 2 * HOUR;
-export const DILEMMA_TIMING = {
+const DILEMMA_TIMING = {
   firstDelay: [8 * HOUR, 12 * HOUR], // after taking office
   gap: [12 * HOUR, 18 * HOUR],       // from one opening to the next
   cooldown: 4 * HOUR,                // minimum quiet time after a matter closes
@@ -177,10 +177,7 @@ export const DILEMMAS = [
 ];
 
 const definitionOf = id => DILEMMAS.find(entry => entry.id === id);
-export const dilemmaTitle = id => definitionOf(id)?.title ?? null;
 const clamp = value => Math.max(0, Math.min(100, value));
-const signed = value => `${value > 0 ? '+' : '−'}${Math.abs(value)}`;
-
 function hash(text) {
   let value = 2166136261;
   for (const character of text) value = Math.imul(value ^ character.codePointAt(0), 16777619);
@@ -189,28 +186,6 @@ function hash(text) {
 
 const within = ([low, high], seed) => low + hash(seed) % (high - low + 1);
 const money = (nation, days) => Math.round(economyBasis(nation) * days);
-
-function describe(nation, option) {
-  const parts = [];
-  if (option.cost) parts.push(`Costs ${formatDollars(money(nation, option.cost))}`);
-  if (option.influence) parts.push(`Costs ${option.influence} influence`);
-  if (option.treasury) parts.push(`Treasury +${formatDollars(money(nation, option.treasury))}`);
-  if (option.happiness) parts.push(`Happiness ${signed(option.happiness)}`);
-  if (option.approval) parts.push(`Approval ${signed(option.approval)}`);
-  if (option.legislature) parts.push(`Chamber backing ${signed(option.legislature)}`);
-  if (option.boost) {
-    const { days, income, happiness, approval, research, counterIntel } = option.boost;
-    const lasting = [
-      income && `daily income ${signed(Math.round(income * 100))}%`,
-      happiness && `happiness outlook ${signed(happiness)}`,
-      approval && `approval outlook ${signed(approval)}`,
-      research && `new research ${Math.round(research * 100)}% faster`,
-      counterIntel && `counterintelligence ${signed(counterIntel)}`,
-    ].filter(Boolean);
-    parts.push(`For ${days} game days: ${lasting.join(', ')}`);
-  }
-  return parts.join(' · ') || 'No lasting effect';
-}
 
 // `at` is when the decision takes effect; `now` is the end of the simulated interval.
 function applyOption(nation, definition, option, at, now) {
@@ -277,90 +252,9 @@ function decideAlone(world, nation, ctx) {
   nation.dilemmaNextAt = at + within(AI_GAP, `${key}:next`);
 }
 
-function schedule(world, nation, from) {
-  nation.dilemmaNextAt = from + within(DILEMMA_TIMING.firstDelay, `${world.id}:${nation.id}:${from}`);
-}
-
-// A new leader inherits neither the open matter nor the lasting effects of earlier answers.
-function forget(nation) {
-  for (const source of Object.keys(nation.boosts ?? {})) {
-    if (source.startsWith('dilemma:')) clearBoost(nation, source);
-  }
-  delete nation.dilemma;
-  delete nation.dilemmaNextAt;
-  delete nation.dilemmaLog;
-}
-
 export default {
   id: 'dilemmas',
-
-  actions: {
-    decideDilemma(world, nation, action, ctx) {
-      const pending = nation.dilemma;
-      const definition = pending && definitionOf(pending.key);
-      if (!definition) throw new Error('There is no decision waiting for you.');
-      if (action.dilemma !== pending.id) throw new Error('That decision has already passed. Refresh your office.');
-      if (pending.expiresAt <= ctx.virtualNow) throw new Error('The window for that decision has closed.');
-      const option = definition.options.find(entry => entry.id === action.option);
-      if (!option) throw new Error('Choose one of the offered responses.');
-      const cost = money(nation, option.cost ?? 0);
-      if (cost > nation.treasury) throw new Error(`You need ${formatDollars(cost)} in the treasury for that response.`);
-      if ((option.influence ?? 0) > nation.influence) throw new Error(`You need ${option.influence} influence for that response.`);
-      applyOption(nation, definition, option, ctx.virtualNow, ctx.virtualNow);
-      close(nation, option, ctx.virtualNow, false);
-      ctx.emit('politics', `${nation.name} responded to “${definition.title}”: ${option.label}.`);
-    },
-  },
-
   advance(world, ctx) {
-    for (const nation of Object.values(world.nations)) {
-      if (!nation.owner) {
-        if (nation.life) decideAlone(world, nation, ctx);
-        continue;
-      }
-      const pending = nation.dilemma;
-      if (pending) {
-        const definition = definitionOf(pending.key);
-        if (!definition) delete nation.dilemma;
-        else if (pending.expiresAt <= ctx.domesticTo) {
-          const option = definition.options.find(entry => entry.fallback);
-          applyOption(nation, definition, option, pending.expiresAt, ctx.domesticTo);
-          close(nation, option, pending.expiresAt, true);
-          ctx.emit('politics', `${nation.name} let “${definition.title}” take its course: ${option.label}.`);
-        }
-      }
-      // Countries claimed before this system existed get the same quiet start as new ones.
-      if (!Number.isFinite(nation.dilemmaNextAt)) schedule(world, nation, ctx.domesticTo);
-      if (!nation.dilemma && ctx.domesticTo >= nation.dilemmaNextAt && ctx.active(nation)) open(world, nation, ctx);
-    }
-  },
-
-  view(world, nation, ctx) {
-    if (!nation?.owner) return null;
-    const pending = nation.dilemma;
-    const definition = pending && definitionOf(pending.key);
-    const last = nation.dilemmaLog?.at(-1);
-    const answered = last && definitionOf(last.key);
-    return {
-      open: definition ? {
-        id: pending.id, title: definition.title, body: definition.body, expiresAt: ctx.toReal(pending.expiresAt),
-        options: definition.options.map(option => ({
-          id: option.id, label: option.label, summary: describe(nation, option), fallback: Boolean(option.fallback),
-          cost: money(nation, option.cost ?? 0), influence: option.influence ?? 0,
-        })),
-      } : null,
-      last: answered && ctx.virtualNow - last.at < 12 * HOUR ? {
-        title: answered.title, label: answered.options.find(option => option.id === last.option)?.label ?? '', defaulted: last.defaulted,
-      } : null,
-    };
-  },
-
-  claim(world, nation, ctx) {
-    forget(nation);
-    schedule(world, nation, ctx.virtualNow);
-  },
-
-  release(world, nation) {
-    forget(nation);
+    for (const nation of Object.values(world.nations)) if (nation.life) decideAlone(world, nation, ctx);
   },
 };

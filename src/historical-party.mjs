@@ -7,14 +7,9 @@ const sources = {
   ...history.sources,
 };
 
-export function countryIdentityKey(name) {
+function countryIdentityKey(name) {
   return String(name).normalize('NFKD').replace(/[^\x00-\x7f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
-
-export function partySeriesCode(name) {
-  const key = countryIdentityKey(name);
-  return Object.hasOwn(history.regions, key) ? history.regions[key] : null;
 }
 
 export function historicalPartyFor(name, year, region = {}) {

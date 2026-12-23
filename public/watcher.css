@@ -1,4 +1,214 @@
 /* The Watcher's interface. Colours, type sizes and timings come from src/ui/tokens.mjs through tokens.css. */
+
+/* --- Forms, records and the battle view --- */
+.belief-records h3, .belief-records p { margin: 0 0 5px; }
+.belief-records > :last-child { margin-bottom: 0; }
+.belief-surveys { display: grid; gap: 8px; margin: 8px 0 0; }
+.belief-surveys div { display: grid; gap: 2px; }
+.belief-surveys dd { margin: 0; }
+.country-names { pointer-events: none; }
+.fleet-marker { pointer-events: none; }
+.fleet-route { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-dasharray: 2 5; stroke-linecap: round; opacity: .8; vector-effect: non-scaling-stroke; pointer-events: none; }
+.fleet-moving { animation: fleet-bob 1.8s ease-in-out infinite alternate; }
+@keyframes force-pulse { 50% { transform: scale(1.6); opacity: .55; } }
+@keyframes fleet-bob { to { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .fleet-moving { animation: none; }
+}
+.battle-map-link { border: 0; padding: 0; background: transparent; color: var(--moon); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.battle-tooltip { display: grid; gap: 2px; margin: 7px 0 0; }
+.battle-tooltip dt { color: var(--mist); }
+.battle-tooltip dd { margin: 0 0 3px; }
+details.card > summary { cursor: pointer; }
+.brief { margin: 0 0 14px; padding: 0; }
+.brief div { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--hair); padding: 7px 0; font-size: var(--t-small); }
+.brief dt { color: var(--mist); flex-shrink: 0; }
+.brief dd { margin: 0; text-align: right; }
+.metric { padding: 9px 10px; border: 1px solid var(--hair); border-radius: 7px; background: var(--ink); }
+.metric span { display: block; color: var(--mist); font-size: var(--t-tiny); }
+.metric strong { display: block; margin-top: 3px; color: var(--moon); font: 650 var(--t-body) var(--face); font-variant-numeric: tabular-nums; }
+.card { margin: 0 0 11px; padding: 12px; background: var(--ink); border: 1px solid var(--hair); border-radius: 8px; }
+.card > :last-child { margin-bottom: 0; }
+.card p { font-size: var(--t-small); margin-bottom: .65rem; }
+.card progress { width: 100%; height: 10px; accent-color: var(--moon); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 10px; }
+.form { display: grid; gap: 8px; }
+.form label { display: grid; gap: 4px; color: var(--mist); font-size: var(--t-small); }
+.form input:not([type="range"]), .form select, .form textarea { width: 100%; }
+.form textarea { resize: vertical; min-height: 78px; }
+.form .actions { margin-top: 2px; }
+.battle-fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.battle-watch {
+  position: absolute; z-index: 2; inset: 8px 8px auto 8px; max-width: 760px; margin: 0 auto;
+  display: grid; gap: 6px; padding: 8px 12px 9px;
+  border: 1px solid var(--edge); border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 92%, transparent); backdrop-filter: blur(8px);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--void) 52%, transparent);
+}
+.battle-watch-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.battle-watch-title-group { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; min-width: 0; }
+.battle-watch-title-group strong { font-family: var(--face); font-size: var(--t-body); color: var(--moon); }
+.watch-phase-badge {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--revolt) 16%, transparent); border: 1px solid color-mix(in srgb, var(--revolt) 45%, transparent);
+  color: var(--moon); font: 600 var(--t-tiny)/1.3 var(--face); 
+}
+.watch-phase-badge:empty { display: none; }
+.watch-round { color: var(--mist); font-size: var(--t-tiny); font-variant-numeric: tabular-nums; }
+.battle-watch button, .battle-watch-stats button { flex: 0 0 auto; min-height: 32px; padding: 4px 10px; font-size: var(--t-small); }
+.watch-score { display: grid; gap: 4px; }
+.watch-score-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline; gap: 10px; font-size: var(--t-tiny); }
+.watch-score-sides span { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-score-sides [data-side="attackers"] { color: var(--war); }
+.watch-score-sides [data-side="defenders"] { color: var(--faith); text-align: right; }
+.watch-score-sides strong { color: var(--moon); font-size: var(--t-small); text-align: center; }
+.watch-score-bar { position: relative; height: 12px; margin: 2px 6px; border-radius: 6px; background: var(--dim); }
+#watch-score-fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px 0 0 6px; background: var(--war); transition: width .65s ease-out; }
+.watch-score-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: color-mix(in srgb, var(--moon) 67%, transparent); }
+#watch-score-pips i {
+  position: absolute; z-index: 1; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px;
+  transform: rotate(45deg); background: var(--ink); border: 1px solid color-mix(in srgb, var(--moon) 69%, transparent);
+}
+#watch-score-pips i.taken { background: var(--moon); border-color: var(--moon); }
+#watch-score-marker {
+  position: absolute; z-index: 2; top: -4px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--moon); color: var(--ink); font-size: var(--t-tiny); line-height: 1;
+  box-shadow: 0 0 10px var(--moon); transition: left .65s ease-out;
+}
+.watch-score-caption { margin: 0; color: var(--faith); font-size: var(--t-tiny); line-height: 1.35; text-align: center; }
+.battle-watch-situation { margin: 0; color: var(--faith); font-size: var(--t-small); line-height: 1.35; }
+.watching { background: radial-gradient(circle at center, var(--ink) 0%, var(--void) 100%); }
+.watching .ocean { fill: var(--ink); stroke: none; }
+.watching .territory { stroke: var(--dim); stroke-width: 1.25px; }
+.watching .territory:hover { stroke: var(--moon); stroke-width: 1.8px; }
+.watch-overlay { pointer-events: none; }
+.watch-control-edge { stroke: color-mix(in srgb, var(--light) 28%, transparent); stroke-width: 0.9; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.watch-front-line-glow { fill: none; stroke: color-mix(in srgb, var(--war) 40%, transparent); stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line-edge { fill: none; stroke: var(--war); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-line { fill: none; stroke: var(--light); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-front-chevron { fill: none; stroke: var(--moon); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.watch-formation { pointer-events: none; }
+.watch-formation[data-unconfirmed="true"] { opacity: .78; }
+.watch-unit-halo { fill: color-mix(in srgb, var(--void) 72%, transparent); stroke: currentColor; stroke-opacity: .68; stroke-width: 1.5px; }
+.watch-unit-pill-bg { fill: color-mix(in srgb, var(--void) 80%, transparent); stroke: currentColor; stroke-opacity: .55; stroke-width: 1px; }
+.watch-unit-pill-text { fill: var(--faith); font: 700 9.2px var(--face); }
+.watch-unit-hp-bg { fill: color-mix(in srgb, var(--moon) 16%, transparent); }
+.watch-unit-hp-fill { fill: currentColor; }
+.watch-coalitions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; }
+.watch-coalition { min-width: 0; padding: 11px; background: var(--ink); border: 1px solid var(--edge); border-top: 3px solid var(--coalition); border-radius: 9px; }
+.watch-coalition[data-side="attackers"] { --coalition: var(--war); }
+.watch-coalition[data-side="defenders"] { --coalition: var(--faith); }
+.watch-coalition-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 6px; }
+.watch-coalition h3 { margin: 0 0 2px; font-size: var(--t-body); color: var(--coalition); }
+.watch-coalition p { margin: 4px 0 0; color: var(--mist); }
+.watch-coalition p.watch-card-caption { margin: 0; font-size: var(--t-tiny); }
+.watch-card-unit { padding: 6px 0; font-size: var(--t-small); border-top: 1px solid var(--edge); }
+.watch-card-unit > div:first-child { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; column-gap: 5px; }
+.watch-card-unit span, .watch-card-unit small { color: var(--mist); }
+.watch-card-unit small { display: block; margin-top: 2px; color: var(--war); }
+.watch-card-icons { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; color: var(--coalition); }
+.watch-card-icon { width: 13px; height: 13px; fill: currentColor; }
+.watch-card-icon.unknown { fill: none; stroke: currentColor; stroke-width: 1.3; opacity: .72; }
+.watch-city circle, .watch-city rect { fill: var(--faith); stroke: var(--ink); stroke-width: 1.8; transition: fill .5s ease; }
+.watch-city[data-side="attackers"] circle, .watch-city[data-side="attackers"] rect { fill: var(--war); }
+.watch-city[data-side="defenders"] circle, .watch-city[data-side="defenders"] rect { fill: var(--faith); }
+.watch-city text { fill: var(--faith); stroke: var(--void); stroke-width: 3.4; paint-order: stroke; stroke-linejoin: round; font: 600 12px var(--face); }
+.watch-major-city text { fill: var(--moon); font-size: 13px; font-weight: 700; }
+.watch-town text { fill: var(--mist); font-size: 11px; font-weight: 500; }
+.watch-objective circle { fill: var(--moon); stroke: var(--ink); stroke-width: 2; }
+.watch-flag-pole { stroke: var(--moon); stroke-width: 2; stroke-linecap: round; }
+.watch-flag { fill: var(--moon); stroke: var(--ink); stroke-width: 1.2; }
+.watch-city[data-side="attackers"] .watch-flag { fill: var(--war); }
+.watch-city[data-side="defenders"] .watch-flag { fill: var(--faith); }
+.watch-objective text { fill: var(--moon); font-size: 15px; font-weight: 800; }
+.watch-contested-swatch { background: repeating-linear-gradient(130deg, color-mix(in srgb, var(--war) 12%, var(--void)) 0 3px, var(--war) 3px 5px); }
+.battle-watch-feed { background: var(--ink); border-top: 1px solid var(--edge); }
+.battle-watch-feed header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 13px; border-bottom: 1px solid var(--edge); }
+.battle-watch-feed h3 { margin: 0; font-size: var(--t-body); }
+.battle-watch-feed header span, .battle-watch-feed time { color: var(--mist); font-size: var(--t-tiny); }
+.battle-watch-feed ol { min-height: 2.5rem; margin: 0; padding: 0; list-style: none; }
+.battle-watch-feed li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 2px 9px; padding: 7px 12px; font-size: var(--t-small); border-left: 3px solid transparent; }
+.battle-watch-feed li:nth-child(even) { background: color-mix(in srgb, var(--moon) 2%, transparent); }
+.battle-watch-feed li time { grid-column: 2; grid-row: 1; }
+.battle-watch-feed li span { grid-column: 2; }
+.watch-log-icon { grid-column: 1; grid-row: 1 / span 2; width: 13px; height: 13px; margin-top: 3px; fill: var(--mist); }
+.battle-watch-feed li[data-side="attackers"] { border-left-color: var(--war); }
+.battle-watch-feed li[data-side="defenders"] { border-left-color: var(--faith); }
+.battle-watch-feed li[data-side="attackers"] .watch-log-icon { fill: var(--war); }
+.battle-watch-feed li[data-side="defenders"] .watch-log-icon { fill: var(--faith); }
+.battle-watch-feed li:is([data-kind="front"], [data-kind="arrival"], [data-kind="end"]) { background: color-mix(in srgb, var(--moon) 9%, transparent); }
+.battle-watch-feed li[data-kind="front"] span { font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  #watch-score-fill, #watch-score-marker, .watch-city circle, .watch-city rect { transition: none; }
+}
+.battle-watch-stats {
+  position: absolute;
+  z-index: 2;
+  inset: auto 64px 8px 8px;
+  max-width: 760px;
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--void) 52%, transparent);
+  padding: 7px 10px;
+}
+.battle-watch-stats:not([hidden]) { display: grid; gap: 6px; }
+.watch-telemetry { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: var(--t-tiny); }
+.watch-telemetry em { color: var(--mist); font-style: normal; font-size: var(--t-tiny); margin-right: 3px; }
+.watch-domains { display: flex; flex-wrap: wrap; gap: 5px; }
+.watch-domains:empty { display: none; }
+.watch-domain-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px;
+  background: var(--raise); border: 1px solid var(--edge); color: var(--moon); font-size: var(--t-tiny);
+}
+.watch-domain-chip b { color: var(--mist); font-weight: 600; }
+.watch-domain-chip[data-tone="attackers"] { border-color: color-mix(in srgb, var(--war) 55%, transparent); color: var(--war); background: color-mix(in srgb, var(--war) 12%, transparent); }
+.watch-domain-chip[data-tone="defenders"] { border-color: color-mix(in srgb, var(--faith) 55%, transparent); color: var(--faith); background: color-mix(in srgb, var(--faith) 12%, transparent); }
+.watch-domain-chip[data-tone="contested"] { border-color: color-mix(in srgb, var(--revolt) 55%, transparent); color: var(--moon); background: color-mix(in srgb, var(--revolt) 12%, transparent); }
+.watch-domain-chip[data-tone="sailing"] { border-color: color-mix(in srgb, var(--faith) 45%, transparent); color: var(--faith); }
+.battle-sprite .light { fill: currentColor; }
+.battle-sprite .light.out { opacity: .16; }
+.swarm-glow { fill: currentColor; opacity: .1; }
+@media (max-width: 480px) {
+  .battle-watch button, .battle-watch-stats button { font-size: var(--t-tiny); padding-inline: 8px; }
+}
+.watch-panel { min-width: 0; }
+.watch-sheet-handle { display: none; }
+.watch-facts:empty { display: none; }
+.watch-facts { padding: 0 10px 10px; }
+.watch-facts h3 { margin: 10px 0 5px; font-size: var(--t-small); }
+.watch-facts .actions { margin-top: 0; }
+.watch-sector-list, .watch-history { list-style: none; margin: 0; padding: 0; }
+.watch-sector-list li, .watch-history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 5px 8px; font-size: var(--t-small); border-left: 3px solid var(--edge); border-bottom: 1px solid var(--hair); }
+.watch-sector-list li span, .watch-history li span { color: var(--mist); }
+.watch-sector-list li[data-side="attackers"], .watch-history li[data-side="attackers"] { border-left-color: var(--war); }
+.watch-sector-list li[data-side="defenders"], .watch-history li[data-side="defenders"] { border-left-color: var(--faith); }
+.watch-sector-list li.contested { background: color-mix(in srgb, var(--moon) 9%, transparent); }
+@media (max-width: 760px) {
+  .watch-score-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .watch-score-sides strong { order: 3; grid-column: 1 / -1; }
+  .watch-panel-body { overflow: auto; overscroll-behavior: contain; }
+}
+@media (min-width: 1px) {
+  .watch-panel { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+}
+.watch-result-card { position: absolute; top: 82px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: flex-start; gap: 12px; width: min(440px, calc(100% - 28px)); padding: 11px 14px; background: color-mix(in srgb, var(--ink) 95%, transparent); border: 1px solid var(--moon); border-radius: 10px; box-shadow: 0 12px 30px color-mix(in srgb, var(--void) 73%, transparent); }
+.watch-result-card[data-side="attackers"] { border-color: var(--war); }
+.watch-result-card[data-side="defenders"] { border-color: var(--faith); }
+.watch-result-body { flex: 1; min-width: 0; }
+.watch-result-body .eyebrow { margin: 0 0 2px; }
+.watch-result-body strong { display: block; font: 600 var(--t-body) var(--face); color: var(--moon); }
+.watch-result-body p:last-child { margin: 3px 0 0; color: var(--mist); font-size: var(--t-small); }
+.watch-past-battle circle { fill: color-mix(in srgb, var(--raise) 90%, transparent); stroke: var(--mist); stroke-width: 1.4; }
+.watch-past-battle[data-side="attackers"] circle { stroke: var(--war); }
+.watch-past-battle[data-side="defenders"] circle { stroke: var(--faith); }
+.watch-past-battle text { fill: var(--faith); font: 700 8.5px var(--face); pointer-events: none; }
+@media (max-width: 760px) {
+  .watch-result-card { top: 70px; }
+}
+
+/* --- The frame --- */
 @font-face { font-family: "Schibsted Grotesk"; font-weight: 400 900; font-display: swap; src: url("/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Schibsted Grotesk"; font-weight: 400 900; font-display: swap; src: url("/fonts/schibsted-grotesk-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root { --face: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; --tint: var(--mist); }
@@ -123,7 +333,6 @@ select option { background: var(--raise); }
 .country-names { pointer-events: none; }
 .country-name text { fill: var(--moon); font: 600 11px var(--face); paint-order: stroke; stroke: var(--void); stroke-width: 3px; stroke-linejoin: round; opacity: .82; }
 .country-name.mine text { opacity: 1; font-weight: 750; }
-.country-name .country-leader { fill: var(--mist); font-size: 10px; }
 .war-marker, .story-pin { cursor: pointer; outline: none; }
 .war-marker-pin { stroke: var(--war); stroke-width: 1.5; }
 .war-marker-spot { fill: var(--war); }

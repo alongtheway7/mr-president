@@ -14,7 +14,7 @@ import { realDomesticDeadline } from '../clock.mjs';
 const REVIEW_DAYS = 10;
 const lives = nation => nation.life && isRunnable(nation);
 
-export function beginCurrents(world, today) {
+function beginCurrents(world, today) {
   if (!world.living || world.currents) return false;
   world.currents = { version: 1, day: today };
   for (const nation of Object.values(world.nations)) {

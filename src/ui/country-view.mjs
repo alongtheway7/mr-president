@@ -5,7 +5,7 @@ import { follows } from './follow.mjs';
 import { conditionTint, icon, tintFor } from './icons.mjs';
 import { app, colors, html, request, shortDate, gameDate, units, warsFor, coalitionName } from './store.mjs';
 import { eventRow, nationChip } from './world-view.mjs';
-import { countryRecords } from './desk-domestic.mjs';
+import { countryRecords } from './records.mjs';
 import { favouriteRow, powerList, watcher } from './powers-view.mjs';
 
 const FRESH = 45_000;
@@ -37,7 +37,7 @@ const TRENDS = [
   { key: 'strength', name: 'Strength', show: value => String(value) },
 ];
 
-export function sparkline(values, of) {
+function sparkline(values, of) {
   if (values.length < 2) return '<svg class="spark" viewBox="0 0 100 28" aria-hidden="true"><path d="M0 14H100"/></svg>';
   const low = of ? Math.max(0, Math.min(...values) - 6) : Math.min(...values);
   const high = of ? Math.min(of, Math.max(...values) + 6) : Math.max(...values);
@@ -100,17 +100,16 @@ export function renderCountry() {
   const details = held?.details;
   const following = follows(nation.id);
   const traits = nation.life?.traits.map(id => TRAITS[id]?.name).filter(Boolean) ?? [];
-  const since = details?.since && !nation.owner ? gameDate(details.since) : null;
+  const since = details?.since ? gameDate(details.since) : null;
   const wars = warsFor(nation.id);
   const names = ids => ids.map(nationChip).join('');
   const holder = nation.occupiedBy ? app.nations.get(nation.occupiedBy) : null;
-  const leader = nation.owner ? `${nation.leader}, a player` : nation.leader;
   return `<section class="country-head" style="--tint:${conditionTint(nation.condition)}">
       <header><h2 class="country-title">${html(nation.name)}</h2>
         <button type="button" class="icon-button follow" data-cmd="follow" data-id="${html(nation.id)}" aria-pressed="${following}" aria-label="${following ? 'Stop following' : 'Follow'} ${html(nation.name)}">${icon('star')}</button></header>
       ${nation.condition ? `<p class="condition">${icon(nation.condition)}${CONDITIONS[nation.condition]}${holder ? ` by ${html(holder.name)}` : ''}</p>` : '<p class="quiet-text">No permanent residents.</p>'}
     </section>
-    ${nation.life ? `<section class="leader"><div>${icon('person')}</div><div><p><strong>${html(leader)}</strong></p>
+    ${nation.life ? `<section class="leader"><div>${icon('person')}</div><div><p><strong>${html(nation.leader)}</strong></p>
       <p class="quiet-text">${html([nation.leaderTitle, traits.join(' and ').toLowerCase()].filter(Boolean).join(', '))}${since ? `. In office since ${shortDate.format(since)}` : ''}</p>
       <p class="quiet-text">${html(nation.government)}${nation.party ? `, ${html(nation.party)}` : ''}</p></div></section>` : ''}
     ${wars.map(war => `<section class="at-war"><p>${icon('war')}<span>${html(coalitionName(war, 'attackers'))} against ${html(coalitionName(war, 'defenders'))}</span></p>

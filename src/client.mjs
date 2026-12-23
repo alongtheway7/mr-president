@@ -18,7 +18,7 @@ import { playSound, soundOn, switchSound, wakeSound } from './ui/sound.mjs';
 import { rankedStories, renderTimeline, renderTicker, renderVitals, renderWorld, vitalOf } from './ui/world-view.mjs';
 import { closeForceDetail, createMapController, renderForceDetail, renderSearch } from './ui/map.mjs';
 import { createLiveChannel } from './ui/live.mjs';
-import { renderAdmin } from './ui/desk-domestic.mjs';
+import { renderAdmin } from './ui/admin.mjs';
 
 const mapController = createMapController({ renderDesk, onWatchChange });
 const phoneScreen = matchMedia('(max-width: 760px)');
@@ -182,7 +182,7 @@ function renderSound() {
 }
 
 function renderNotices() {
-  const announcements = app.state.world?.announcements ?? app.state.announcements ?? [];
+  const announcements = (app.state.world?.announcements ?? []).slice(0, 3).filter(note => !app.dismissed.has(note.id));
   const key = JSON.stringify(announcements);
   if (key === app.lastNoticesKey) return;
   app.lastNoticesKey = key;
@@ -226,20 +226,14 @@ function applyState(payload, force = false) {
   app.clockOffset = app.lastResponse - Date.now();
   const oldWorld = app.state.world?.id;
   const lostAdmin = app.state.user?.admin && !payload.user?.admin;
-  const previousOutreach = app.state.publicOutreach;
   app.state = payload;
-  if (!Object.hasOwn(payload, 'publicOutreach') && oldWorld === payload.world?.id) {
-    app.state.publicOutreach = previousOutreach;
-  }
   if (oldWorld !== app.state.world?.id) {
     closeReplay();
     forgetMoments();
     if (app.referenceCache.version !== app.state.referenceVersion) app.referenceCache = { version: null, nations: {} };
-    app.animatedLosses.clear();
     app.fleetProgress.clear();
     app.viewTouched = false;
-    app.selected = app.state.nationId || '';
-    app.outreachTarget = '';
+    app.selected = '';
     app.activeTab = 'world';
     Object.assign(app, { casting: null, country: null, storyOpen: null, digest: null, tickerId: undefined });
     mapController.resetView();
@@ -265,7 +259,7 @@ function applyState(payload, force = false) {
 }
 
 async function readState(present) {
-  const update = await live?.sync({ present, outreach: false });
+  const update = await live?.sync({ present });
   if (update) {
     // Live updates leave out the unchanging country records, so have those in hand before drawing.
     if (!update.referenceVersion) return update;
@@ -361,11 +355,6 @@ function openDialog(title, markup, submit, onSubmit, danger = false) {
 function fieldValues(form) {
   const fields = Object.fromEntries(new FormData(form));
   for (const key of ['year', 'spend', 'speed', 'sectors', 'amount']) if (Object.hasOwn(fields, key) && fields[key] !== '') fields[key] = Number(fields[key]);
-  if (form.dataset.action === 'notificationPrefs') {
-    for (const input of form.querySelectorAll('input[type="checkbox"]')) {
-      fields[input.name] = input.checked;
-    }
-  }
   return fields;
 }
 
@@ -482,9 +471,6 @@ function pickTarget(id) {
 async function handleCommand(target) {
   const { cmd, id, action, ...fields } = target.dataset;
   switch (cmd) {
-    case 'act':
-      await act(action, fields, 'Done.');
-      break;
     case 'force-map': {
       closeForceDetail();
       app.forceSelection = { warId: id };
@@ -502,7 +488,6 @@ async function handleCommand(target) {
       if (app.watchView && phoneScreen.matches) mapController.closeBattleWatch(true);
       app.activeTab = id;
       renderDesk(true);
-      if (id === 'intel' && !app.state.publicOutreach && app.state.nationId) poll();
       break;
     case 'map-select':
       byId('country-search').value = '';
@@ -755,7 +740,9 @@ async function handleCommand(target) {
       mapController.focusBattle(id, Number(fields.battleNumber));
       break;
     case 'dismiss':
-      await act('dismiss', { id });
+      app.dismissed.add(Number(id));
+      try { localStorage.setItem('watcher-notices', JSON.stringify([...app.dismissed].slice(-50))); } catch { /* Storage can be unavailable. */ }
+      renderNotices();
       break;
     case 'devlogin':
       openDialog('Local sign-in', '<div class="form"><label>Test name<input name="name" maxlength="40" required autocomplete="off" placeholder="Admin or a player name"></label></div>',
@@ -851,6 +838,7 @@ byId('brand-mark').innerHTML = mark(30);
 renderSound();
 for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, wakeSound, { passive: true });
 try { app.risen = Number(localStorage.getItem('watcher-level')) || null; } catch { /* Storage can be unavailable. */ }
+try { app.dismissed = new Set(JSON.parse(localStorage.getItem('watcher-notices') ?? '[]')); } catch { /* Storage can be unavailable. */ }
 try { app.lowEffects = localStorage.getItem('watcher-effects') === 'low'; } catch { /* Storage can be unavailable. */ }
 byId('country-search').addEventListener('input', renderSearch);
 byId('country-search').addEventListener('focus', renderSearch);

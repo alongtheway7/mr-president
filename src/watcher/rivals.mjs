@@ -11,7 +11,7 @@ import { natureOf, PANTHEON, TEMPERS } from './gods.mjs';
 import { levelAt } from './levels.mjs';
 import { quote, relationBetween } from './powers.mjs';
 
-export { natureOf, PANTHEON, TEMPERS };
+export { natureOf, TEMPERS };
 
 export function makeRivals(world, temper) {
   const next = stream(`${world.id}:pantheon`);
@@ -47,7 +47,7 @@ function wishes(world, rival, nature, next, now, gentle) {
       want('tide', cares + answers, { war: war.id, option: side });
     }
   }
-  const alive = Object.values(world.nations).filter(nation => nation.life && isRunnable(nation) && !nation.owner);
+  const alive = Object.values(world.nations).filter(nation => nation.life && isRunnable(nation));
   const sample = new Set([...rival.favourites.map(item => world.nations[item.nation]).filter(Boolean), ...Array.from({ length: 6 }, () => pick(alive, next()))]);
   if (!spared && rival.mood < -30) for (const id of yours) sample.add(world.nations[id]);
   for (const nation of sample) {

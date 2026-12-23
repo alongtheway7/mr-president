@@ -1,11 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { ActionError, advanceWorld, emit, makeWorld, markPresent, mutate, nationOf, PRESENCE, referenceVersion,
-  upgradeBalance, upgradeBeliefProfiles, upgradeContinuousCombat, upgradeHistoricalProfiles, upgradeInitialHistoricalParties, upgradeInitialUsParty, upgradeMilitaryPools, viewReference, viewWorld } from './world.mjs';
-import { startWaitingAiWars } from './diplomacy.mjs';
+import { ActionError, advanceWorld, emit, makeWorld, mutate, referenceVersion, upgradeBalance, upgradeBeliefProfiles, upgradeContinuousCombat,
+  upgradeHistoricalProfiles, upgradeInitialHistoricalParties, upgradeInitialUsParty, upgradeMilitaryPools, viewReference, viewWorld } from './world.mjs';
 import { updateHistoricalDiplomacy } from './historical-diplomacy.mjs';
 import { cookieHeader, cookieValue, development, googleUser, pack, unpack } from './session.mjs';
-import { mailReady, sendWarEmail } from './mail.mjs';
-import { seedNationalIntelligence } from './intelligence.mjs';
 import { upgradeFeatures } from './features.mjs';
 import { countryDetails, enableLivingWorld } from './features/living.mjs';
 import { GAME_DAY, LEVELS, levelRank } from './events.mjs';
@@ -16,7 +13,6 @@ import { enterWorld, recordOf, returnTo, SIGILS, viewQuote, WATCHER_ACTIONS, wit
 import { domesticTime, gameElapsed, gameTimeAt } from './clock.mjs';
 import { makeDelta } from './live-protocol.mjs';
 import { fromRows, toRows } from './storage.mjs';
-import { upgradeWarPresence } from './war-presence.mjs';
 
 const SESSION = 'mr_session';
 const NONCE = 'mr_nonce';
@@ -47,7 +43,9 @@ const AWAY_SHORT = 10 * 60_000;
 const HEAD_START = 10 * 3_600_000;
 // A player may keep this many worlds. Only the one they are in runs; the others wait exactly as they were left.
 const WORLDS_MOST = 3;
-const WORLD_TABLES = ['world', 'world_parts', 'ended_wars', 'intel_archives', 'diplomatic_cables', 'chronicle', 'frames'];
+const WORLD_TABLES = ['world', 'world_parts', 'ended_wars', 'chronicle', 'frames'];
+// Tables of the game this one grew out of. Nothing reads them any more.
+const OLD_TABLES = ['intel_archives', 'diplomatic_cables'];
 const PRIVATE_SPEEDS = [48, 96, 192];
 const cleanName = value => {
   const name = String(value).trim().replace(/\s+/gu, ' ');
@@ -121,7 +119,7 @@ async function api(request, env, url) {
   if (post && request.headers.get('Origin') !== url.origin) throw new ActionError('Open the app to make this request.', 403);
   const saved = await unpack(secret, 'account', cookieValue(request, SESSION));
   const user = admin(saved, env);
-  if (!post && path === '/api/health') return json({ ok: true, googleReady: Boolean(clientId), mailReady: mailReady(env) });
+  if (!post && path === '/api/health') return json({ ok: true, googleReady: Boolean(clientId) });
   if (!post && path === '/api/reference') {
     const version = url.searchParams.get('v') || '';
     return roomFor(env, user).fetch(`https://room.internal/reference?v=${encodeURIComponent(version)}`);
@@ -129,8 +127,7 @@ async function api(request, env, url) {
   if (!post && ['/api/chronicle', '/api/country', '/api/quote', '/api/replay'].includes(path)) return roomFor(env, user).fetch(`https://room.internal${path.slice(4)}${url.search}`);
   if (!post && path === '/api/state') {
     const compact = url.searchParams.get('compact') === '1';
-    const includeOutreach = url.searchParams.get('outreach') !== '0';
-    return callRoom(env, user, null, url.searchParams.get('present') === '1', dev, { compact, includeOutreach });
+    return callRoom(env, user, null, url.searchParams.get('present') === '1', dev, { compact });
   }
   if (!post && path === '/api/live') {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') throw new ActionError('Expected a live connection.', 426);
@@ -170,29 +167,20 @@ async function api(request, env, url) {
     const action = await bodyOf(request);
     if (typeof action.type !== 'string' || action.type.length > 32) throw new ActionError('Choose an action.');
     const compact = url.searchParams.get('compact') === '1';
-    const includeOutreach = url.searchParams.get('outreach') !== '0';
     // A client with a live connection asks for a receipt and reads the change there.
     const receipt = url.searchParams.get('ack') === '1';
     if (action.steward === true) {
       if (!user.admin || !STEWARD.has(action.type)) throw new ActionError('Administrator access required.', 403);
       const done = await callRoom(env, user, action, true, dev, { receipt: true }, sharedRoom(env));
-      return done.ok ? callRoom(env, user, null, true, dev, { compact, includeOutreach }) : done;
+      return done.ok ? callRoom(env, user, null, true, dev, { compact }) : done;
     }
-    return callRoom(env, user, action, true, dev, { compact, includeOutreach, receipt });
+    return callRoom(env, user, action, true, dev, { compact, receipt });
   }
   return json({ error: 'Endpoint not found.' }, 404);
 }
 
 function compressed(text) {
   return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
-}
-
-async function verifyMailEnvelope(request, env) {
-  if (request.method !== 'POST' || !env.GMAIL_WAR_RELAY_URL) return json({ error: 'Endpoint not found.' }, 404);
-  const { envelope } = await bodyOf(request);
-  const data = await unpack(env.SESSION_SECRET, 'war-mail', envelope);
-  if (!data) return json({ error: 'Invalid notice.' }, 401);
-  return json({ notice: data });
 }
 
 export class WorldRoom extends DurableObject {
@@ -209,21 +197,8 @@ export class WorldRoom extends DurableObject {
 
   makeTables() {
     this.sql.exec('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL)');
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS mail (
-      id TEXT PRIMARY KEY, recipient TEXT NOT NULL, details TEXT NOT NULL, due INTEGER NOT NULL,
-      attempts INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0
-    )`);
-    // Earlier releases kept war briefings here. The War Room no longer has them.
-    this.sql.exec('DROP TABLE IF EXISTS war_return_briefings');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS ended_wars (
       id TEXT PRIMARY KEY, ended_at INTEGER NOT NULL, details TEXT NOT NULL
-    )`);
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS intel_archives (
-      nation TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, details TEXT NOT NULL,
-      PRIMARY KEY (nation, id)
-    )`);
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS diplomatic_cables (
-      id TEXT PRIMARY KEY, at INTEGER NOT NULL, details TEXT NOT NULL
     )`);
     this.sql.exec('CREATE TABLE IF NOT EXISTS world_parts (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     // Everything that has happened in this campaign. The campaign itself keeps only the latest events.
@@ -247,8 +222,6 @@ export class WorldRoom extends DurableObject {
     this.held = new WeakMap();
     this.revision ??= 0;
     this.savedEndedWarIds = new Set();
-    this.savedIntelIds = new Map();
-    this.savedCableIds = new Set();
     let migratedNormalized = restored;
     if (this.world) {
       // Hydrate ended_wars alongside active wars.
@@ -261,43 +234,22 @@ export class WorldRoom extends DurableObject {
           existingWarIds.add(row.id);
         }
       }
-      // Hydrate intel_archives.
-      if (this.world.intelArchives && Object.keys(this.world.intelArchives).length) migratedNormalized = true;
-      for (const row of this.sql.exec('SELECT nation, id, details FROM intel_archives ORDER BY at DESC, id').toArray()) {
-        const archives = (this.world.intelArchives ??= {});
-        const list = (archives[row.nation] ??= []);
-        if (!list.some(item => item.id === row.id)) list.push(JSON.parse(row.details));
-        if (!this.savedIntelIds.has(row.nation)) this.savedIntelIds.set(row.nation, new Set());
-        this.savedIntelIds.get(row.nation).add(row.id);
-      }
-      // Hydrate diplomatic_cables.
-      if (this.world.cables?.length) migratedNormalized = true;
-      const existingCableIds = new Set((this.world.cables ??= []).map(cable => cable.id));
-      for (const row of this.sql.exec('SELECT id, details FROM diplomatic_cables ORDER BY at DESC, id').toArray()) {
-        this.savedCableIds.add(row.id);
-        if (!existingCableIds.has(row.id)) {
-          this.world.cables.push(JSON.parse(row.details));
-          existingCableIds.add(row.id);
-        }
-      }
-      if (this.world.cables.length > 1) this.world.cables.sort((a, b) => b.at - a.at);
     }
+    // The game this one grew out of kept its players here, with their addresses. Nobody needs them any more.
+    const playersGone = Object.keys(this.world?.players ?? {}).length > 0;
+    if (playersGone) this.world.players = {};
     const usUpdated = upgradeInitialUsParty(this.world);
     const partiesUpdated = upgradeInitialHistoricalParties(this.world);
     const beliefsUpdated = upgradeBeliefProfiles(this.world);
     const profilesUpdated = upgradeHistoricalProfiles(this.world);
     const poolsUpdated = upgradeMilitaryPools(this.world);
-    const intelligenceUpdated = seedNationalIntelligence(this.world);
     const diplomacyUpdated = updateHistoricalDiplomacy(this.world, this.world?.lastTick);
     const balanceUpdated = upgradeBalance(this.world);
     const livingUpdated = enableLivingWorld(this.world);
     const featuresUpdated = upgradeFeatures(this.world);
-    const briefingsCleared = upgradeWarPresence(this.world);
     const now = Date.now();
     const combatUpdated = upgradeContinuousCombat(this.world, now);
-    const warsUpdated = startWaitingAiWars(this.world, now, id =>
-      this.sql.exec("SELECT 1 FROM mail WHERE json_extract(details, '$.warId') = ? LIMIT 1", id).toArray().length > 0);
-    if (migratedNormalized || usUpdated || partiesUpdated || beliefsUpdated || profilesUpdated || poolsUpdated || diplomacyUpdated || warsUpdated || intelligenceUpdated || combatUpdated || balanceUpdated || featuresUpdated || livingUpdated || briefingsCleared) this.save(this.world);
+    if (migratedNormalized || playersGone || usUpdated || partiesUpdated || beliefsUpdated || profilesUpdated || poolsUpdated || diplomacyUpdated || combatUpdated || balanceUpdated || featuresUpdated || livingUpdated) this.save(this.world);
   }
 
   // Reads the campaign. Returns true when the rows need to be written again.
@@ -316,20 +268,14 @@ export class WorldRoom extends DurableObject {
   }
 
   // `decision` marks a change made by a person, which the rollback snapshot should include at once.
-  save(world, outbox = [], resetting = false, extraOps = null, decision = false) {
+  save(world, { resetting = false, decision = false } = {}) {
     const activeWars = [];
     const endedWars = new Map();
     for (const war of world.wars ?? []) {
       if (war.status === 'ended') endedWars.set(war.id, war);
       else activeWars.push(war);
     }
-    const intel = new Map();
-    for (const [nationId, reports] of Object.entries(world.intelArchives ?? {})) {
-      if (reports?.length) intel.set(nationId, new Map(reports.map(report => [report.id, report])));
-    }
-    const cables = new Map((world.cables ?? []).map(cable => [cable.id, cable]));
-    const { intelArchives: _archives, cables: _cables, ...baseWorld } = world;
-    const state = { ...baseWorld, wars: activeWars };
+    const state = { ...world, wars: activeWars };
     const rows = toRows(state);
     let snapshot = null;
     if (resetting || decision || !this.snapshotTick || world.lastTick - this.snapshotTick >= SNAPSHOT_INTERVAL) {
@@ -348,43 +294,18 @@ export class WorldRoom extends DurableObject {
       if (world.watcher) this.remember('god', recordOf(world.watcher.god, [...new Set([...(this.meta.god?.finished ?? []), world.watcher.finished].filter(Boolean))]));
       if (snapshot) this.sql.exec('INSERT INTO world (id, state) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state', snapshot);
       if (resetting) {
-        this.sql.exec('DELETE FROM mail');
         this.sql.exec('DELETE FROM ended_wars');
-        this.sql.exec('DELETE FROM intel_archives');
-        this.sql.exec('DELETE FROM diplomatic_cables');
         this.sql.exec('DELETE FROM chronicle');
         this.sql.exec('DELETE FROM frames');
       } else {
         for (const id of this.savedEndedWarIds) {
           if (!endedWars.has(id)) this.sql.exec('DELETE FROM ended_wars WHERE id = ?', id);
         }
-        for (const [nationId, ids] of this.savedIntelIds) {
-          for (const id of ids) {
-            if (!intel.get(nationId)?.has(id)) this.sql.exec('DELETE FROM intel_archives WHERE nation = ? AND id = ?', nationId, id);
-          }
-        }
-        for (const id of this.savedCableIds) {
-          if (!cables.has(id)) this.sql.exec('DELETE FROM diplomatic_cables WHERE id = ?', id);
-        }
       }
       for (const [id, war] of endedWars) {
         if (resetting || !this.savedEndedWarIds.has(id)) {
           this.sql.exec('INSERT OR REPLACE INTO ended_wars (id, ended_at, details) VALUES (?, ?, ?)',
             id, war.endedAt ?? 0, JSON.stringify(war));
-        }
-      }
-      for (const [nationId, reports] of intel) {
-        for (const [id, report] of reports) {
-          if (resetting || !this.savedIntelIds.get(nationId)?.has(id)) {
-            this.sql.exec('INSERT OR REPLACE INTO intel_archives (nation, id, at, details) VALUES (?, ?, ?, ?)',
-              nationId, id, report.receivedAt ?? report.at ?? 0, JSON.stringify(report));
-          }
-        }
-      }
-      for (const [id, cable] of cables) {
-        if (resetting || !this.savedCableIds.has(id)) {
-          this.sql.exec('INSERT OR REPLACE INTO diplomatic_cables (id, at, details) VALUES (?, ?, ?)',
-            id, cable.at ?? 0, JSON.stringify(cable));
         }
       }
       for (const event of [...(world.events ?? [])].reverse()) {
@@ -405,14 +326,8 @@ export class WorldRoom extends DurableObject {
         this.sql.exec('DELETE FROM chronicle WHERE level = 0 AND at < ?', world.lastTick - MURMURS_KEPT);
         this.chroniclePrunedAt = world.lastTick;
       }
-      for (const item of outbox) {
-        this.sql.exec('INSERT OR IGNORE INTO mail (id, recipient, details, due) VALUES (?, ?, ?, ?)', item.id, item.recipient, JSON.stringify(item.data), item.due);
-      }
-      extraOps?.();
     });
     this.savedEndedWarIds = new Set(endedWars.keys());
-    this.savedIntelIds = new Map([...intel].map(([nationId, reports]) => [nationId, new Set(reports.keys())]));
-    this.savedCableIds = new Set(cables.keys());
     this.savedEventId = world.eventSequence ?? 0;
     this.savedRows = rows;
     if (snapshot) this.snapshotTick = world.lastTick;
@@ -514,7 +429,7 @@ export class WorldRoom extends DurableObject {
     const edition = this.env.PUBLIC_EDITION;
     if (this.private || !edition || this.meta.edition === edition) return false;
     const next = this.makeBusy(new Date(real).getUTCFullYear(), real);
-    this.save(next, [], true, null, true);
+    this.save(next, { resetting: true, decision: true });
     this.remember('edition', edition);
     this.announce();
     return true;
@@ -573,7 +488,7 @@ export class WorldRoom extends DurableObject {
     this.open();
     if (this.meta.clock?.kind === 'parked') this.resume(real);
     returnTo(this.world, this.meta.god);
-    this.save(this.world, [], false, null, true);
+    this.save(this.world, { decision: true });
   }
 
   // What the player's list of worlds says about one.
@@ -612,7 +527,7 @@ export class WorldRoom extends DurableObject {
       if (action.confirm !== true) throw new ActionError('Confirm that you want to let this world go.', 409);
       const { [slot]: _gone, ...rest } = saves;
       this.ctx.storage.transactionSync(() => {
-        for (const table of WORLD_TABLES) this.sql.exec(`DROP TABLE IF EXISTS ${table}__${slot}`);
+        for (const table of [...WORLD_TABLES, ...OLD_TABLES]) this.sql.exec(`DROP TABLE IF EXISTS ${table}__${slot}`);
         this.remember('saves', rest);
       });
       return true;
@@ -628,7 +543,7 @@ export class WorldRoom extends DurableObject {
   settleNow(real) {
     const next = structuredClone(this.world);
     advanceWorld(next, this.now(real));
-    this.save(next, [], false, null, true);
+    this.save(next, { decision: true });
   }
 
   begin({ year, name, sigil, rivals, timeline, goal }, real) {
@@ -637,7 +552,7 @@ export class WorldRoom extends DurableObject {
     const next = timeline ? this.makeTimeline(String(timeline), goal, real) : this.makeBusy(year, real);
     enterWorld(next, record, { temper: rivals });
     this.remember('clock', { offset: 0, pausedAt: null });
-    this.save(next, [], true, null, true);
+    this.save(next, { resetting: true, decision: true });
   }
 
   // The owner of a private world acts. Nothing else is possible here.
@@ -649,7 +564,7 @@ export class WorldRoom extends DurableObject {
       if (action.paused === true) {
         const next = structuredClone(this.world);
         advanceWorld(next, this.now(real));
-        this.save(next, [], false, null, true);
+        this.save(next, { decision: true });
         this.pause('user', real);
       } else if (action.paused === false) this.resume(real);
       if (action.speed !== undefined) {
@@ -661,7 +576,7 @@ export class WorldRoom extends DurableObject {
           next.clockChanges.push({ at: now, elapsed: gameElapsed(next, now), speed: action.speed });
           next.speed = action.speed;
         }
-        this.save(next, [], false, null, true);
+        this.save(next, { decision: true });
       }
       if (action.whenAway !== undefined) {
         if (!['run', 'pause'].includes(action.whenAway)) throw new ActionError('Choose what happens while you are away.');
@@ -677,10 +592,10 @@ export class WorldRoom extends DurableObject {
       WATCHER_ACTIONS[action.type](next, action, now, (kind, message, details) => emit(next, kind, message, now, details));
     } catch (error) {
       // A finished ritual that no longer makes sense has already been paid back.
-      if (error.settled) this.save(next, [], false, null, true);
+      if (error.settled) this.save(next, { decision: true });
       throw new ActionError(error.message || 'That could not be done.');
     }
-    this.save(next, [], false, null, true);
+    this.save(next, { decision: true });
   }
 
   // Someone is looking at the world: bring it up to date and record their visit.
@@ -695,29 +610,20 @@ export class WorldRoom extends DurableObject {
       } else if (witness(this.world)) this.save(this.world);
       return;
     }
-    const nation = nationOf(this.world, user.id);
-    const returning = nation && now - nation.lastSeen > PRESENCE;
-    if (returning || now - this.world.lastTick >= STATE_INTERVAL) {
-      const next = structuredClone(this.world);
-      const notices = [];
-      advanceWorld(next, now, this.notifier(next, notices, now));
-      markPresent(next, user, now);
-      this.save(next, notices);
-      if (notices.length) this.ctx.waitUntil(this.flushMail(now));
-    } else {
-      // Retain concurrent heartbeat arrivals, even when another player already advanced the simulation.
-      markPresent(this.world, user, now);
-    }
+    if (now - this.world.lastTick < STATE_INTERVAL) return;
+    const next = structuredClone(this.world);
+    advanceWorld(next, now);
+    this.save(next);
   }
 
   payload(user, dev, viewOptions, now) {
     return {
-      ...viewWorld(this.world, user, viewOptions), serverNow: now,
+      ...viewWorld(this.world, viewOptions), serverNow: now,
       user: user ? { name: user.name, admin: user.admin } : null,
       googleClientId: this.env.SESSION_SECRET?.length >= 32 ? this.env.GOOGLE_CLIENT_ID || null : null,
       mode: this.private ? 'private' : 'shared',
       ...(this.private ? { god: this.meta.god ?? null, worlds: this.worlds(), worldsMost: WORLDS_MOST, clock: { paused: this.meta.clock?.pausedAt != null, whenAway: this.meta.whenAway ?? 'run', speeds: PRIVATE_SPEEDS } } : {}),
-      mailReady: mailReady(this.env), development: dev, maxStartYear: new Date(now).getUTCFullYear(),
+      development: dev, maxStartYear: new Date(now).getUTCFullYear(),
     };
   }
 
@@ -763,8 +669,8 @@ export class WorldRoom extends DurableObject {
       if (!base && request.have && typeof request.have === 'object') base = new Map(Object.entries(request.have));
       if (!base) return socket.send(JSON.stringify({ t: 'need', n: sequence }));
       this.observe(user, request.present === true, now);
-      const { serverNow, ...payload } = this.payload(user, dev, { compact: true, includeOutreach: request.outreach === true }, now);
-      const { set, drop, hashes } = makeDelta(payload, base, ['publicOutreach']);
+      const { serverNow, ...payload } = this.payload(user, dev, { compact: true }, now);
+      const { set, drop, hashes } = makeDelta(payload, base);
       const revision = `${real.toString(36)}-${++this.revision}`;
       this.held.set(socket, { revision, hashes });
       const reply = JSON.stringify({ t: 'state', n: sequence, rev: revision, serverNow, set, drop });
@@ -783,61 +689,6 @@ export class WorldRoom extends DurableObject {
     try { socket.close(1011); } catch { /* Already closed. */ }
   }
 
-  queueMail(world, outbox, targetId, data, now) {
-    if (!mailReady(this.env)) throw new ActionError('Player war declarations open when email alerts are available.', 503);
-    const recipient = world.players[targetId]?.email;
-    if (!recipient) throw new ActionError('The other player needs to sign in again before they can receive a war warning.', 409);
-    outbox.push({ id: `${world.id}/${data.warId}/${targetId}`, recipient, data, due: now });
-    return 'pending';
-  }
-
-  // How AI governments send a player the war warning. Without email delivery they leave players alone.
-  notifier(world, outbox, now) {
-    return mailReady(this.env) ? (target, data) => this.queueMail(world, outbox, target, data, now) : undefined;
-  }
-
-  finishNotice(row, status, now) {
-    const { warId } = JSON.parse(row.details);
-    const next = this.world && structuredClone(this.world);
-    const war = next?.wars.find(entry => entry.id === warId);
-    if (!war?.noticePending || war.status === 'ended') {
-      this.sql.exec('UPDATE mail SET done = ? WHERE id = ?', status, row.id);
-      return;
-    }
-    delete war.noticePending;
-    if (status < 0) {
-      war.status = 'ended';
-      war.result = 'cancelled';
-      war.endedAt = now;
-      emit(next, 'war', `The declaration between ${next.nations[war.attacker].name} and ${next.nations[war.defender].name} was cancelled because the email notice could not be sent.`, now);
-    }
-    this.save(next, [], false, () => {
-      this.sql.exec('UPDATE mail SET done = ? WHERE id = ?', status, row.id);
-    });
-  }
-
-  async flushMail(now) {
-    const rows = this.sql.exec('SELECT * FROM mail WHERE done = 0 AND due <= ? ORDER BY due LIMIT 10', now).toArray();
-    await Promise.all(rows.map(async row => {
-      const { startsAt, warId } = JSON.parse(row.details);
-      const war = this.world?.wars.find(entry => entry.id === warId);
-      if (!war || war.status === 'ended' || row.attempts >= 8 || startsAt <= now) {
-        this.finishNotice(row, -1, now);
-        return;
-      }
-      if (!mailReady(this.env)) return;
-      const delay = Math.min(60 * 60_000, 60_000 * 2 ** row.attempts);
-      this.sql.exec('UPDATE mail SET due = ?, attempts = attempts + 1 WHERE id = ?', now + delay, row.id);
-      try {
-        await sendWarEmail(this.env, row);
-        this.finishNotice(row, 1, Date.now());
-      } catch (error) {
-        console.warn('Declaration notice delivery pending', row.attempts + 1, String(error?.message));
-      }
-    }));
-    this.sql.exec('DELETE FROM mail WHERE done != 0 AND due < ?', now - 2 * 86_400_000);
-  }
-
   async fetch(request) {
     const now = Date.now();
     const path = new URL(request.url).pathname;
@@ -845,12 +696,10 @@ export class WorldRoom extends DurableObject {
       if (this.renewPublic(now)) return new Response(null, { status: 204 });
       if (this.world) {
         const next = structuredClone(this.world);
-        const notices = [];
-        advanceWorld(next, now, this.notifier(next, notices, now));
-        this.save(next, notices);
+        advanceWorld(next, now);
+        this.save(next);
         this.announce();
       }
-      await this.flushMail(now);
       return new Response(null, { status: 204 });
     }
     if (path === '/live') return this.connect(request);
@@ -900,22 +749,14 @@ export class WorldRoom extends DurableObject {
         if (action.type === 'reset' && (!this.world || action.worldId !== this.world.id || action.confirm !== 'RESET')) throw new ActionError('Reload the current world and type RESET to confirm.', 409);
         const next = makeWorld(action.year, now);
         enableLivingWorld(next);
-        markPresent(next, user, now);
-        this.save(next, [], Boolean(this.world), null, true);
+        this.save(next, { resetting: Boolean(this.world), decision: true });
         this.announce();
       } else if (action) {
         if (!user) throw new ActionError('Sign in to play.', 401);
         const next = this.world && structuredClone(this.world);
-        const notices = [];
-        if (next) advanceWorld(next, now, this.notifier(next, notices, now));
-        try {
-          mutate(next, user, action, now, (target, data) => this.queueMail(next, notices, target, data, now));
-        } catch (error) {
-          if (error instanceof ActionError) throw error;
-          throw new ActionError(error.message || 'That action could not be taken.');
-        }
-        this.save(next, notices, false, null, true);
-        if (notices.length) this.ctx.waitUntil(this.flushMail(now));
+        if (next) advanceWorld(next, now);
+        mutate(next, user, action, now);
+        this.save(next, { decision: true });
         this.announce();
       } else this.observe(user, present, now);
       if (action && viewOptions?.receipt) return json({ ok: true, serverNow: now });
@@ -933,7 +774,6 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
-      if (url.pathname === '/api/mail/verify') return await verifyMailEnvelope(request, env);
       return await api(request, env, url);
     }
     catch (error) {

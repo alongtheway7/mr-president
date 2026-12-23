@@ -1,15 +1,14 @@
 import { gameTimeAt } from '../clock.mjs';
 import { CIVIC_BELIEF_QUESTIONS } from '../civic-belief-questions.mjs';
-import { UNIT_NAMES } from '../battle-units.mjs';
 import { DEFAULT_SECTOR_NAMES } from '../sectors.mjs';
 import { CONDITIONS } from '../pulse.mjs';
 import { color, conditionFill, data, plagueScale, playerTones, prideScale, rainbow, scale, sides, tones } from './tokens.mjs';
 import * as labels from './war-labels.mjs';
 
 export const byId = id => document.getElementById(id);
-export const svgNamespace = 'http://www.w3.org/2000/svg';
-export const formatNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
-export const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+const svgNamespace = 'http://www.w3.org/2000/svg';
+const formatNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 export const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 export const longDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -51,17 +50,6 @@ export const unitPaths = {
   jets: 'M7 1h2l1 6 5 4v2l-5-2-1 3H7l-1-3-5 2v-2l5-4Z',
 };
 export const forceColors = sides;
-export const watchColors = sides;
-export const intelMetricNames = {
-  ...UNIT_NAMES,
-  troopsJoined: 'Reinforcing troops committed',
-  tanksJoined: 'Reinforcing tanks committed',
-  aircraftJoined: 'Reinforcing aircraft committed',
-  shipsInbound: 'Ships en route',
-  effectivePower: 'Effective power',
-  readiness: 'Unit readiness',
-};
-
 export const app = {
   state: {},
   nations: new Map(),
@@ -97,30 +85,22 @@ export const app = {
   battlePin: null,
   focusedBattle: null,
   contestedSectors: new Map(),
-  animatedLosses: new Map(),
   projection: null,
   selected: '',
   activeTab: 'world',
-  intelTarget: '',
-  outreachTarget: '',
-  intelReportLimit: 8,
-  groupTabs: {},
   openPanels: new Set(),
-  nationBarMarkup: '',
   country: null,
   casting: null,
   risen: null,
   vital: null,
   storyOpen: null,
+  dismissed: new Set(),
   moreStories: false,
   digest: null,
   lowEffects: false,
   pinLayer: null,
   landingDismissed: false,
   landingMarkup: '',
-  warRoomWar: '',
-  adviceShown: {},
-  deskAdviceShown: {},
   tabBeforeWatch: null,
   mapView: 'pulse',
   legendFilter: null,
@@ -134,25 +114,21 @@ export const app = {
   lastAccountKey: '',
   lastDeskTemplate: '',
   lastNoticesKey: '',
-  lastNavKey: '',
   toastTimer: null,
   dialogAction: null,
   pointerPositions: new Map(),
   gesture: null,
 };
 
-export const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 export const html = escapeHTML;
 export const amount = value => formatNumber.format(Number(value) || 0);
 export const units = value => compact.format(Number(value) || 0);
 export const clamp = (number, lower, upper) => Math.max(lower, Math.min(upper, number));
 export const normalized = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
-export const label = value => String(value ?? '').replace(/[-_]/g, ' ').replace(/^./, char => char.toUpperCase());
 const nationName = id => app.nations.get(id)?.name ?? id;
 export const coalitionName = (war, side) => labels.coalitionName(war, side, nationName);
 export const movementText = war => labels.movementText(war, nationName);
-export const isParticipant = war => Boolean(app.state.nationId) &&
-  [...war.attackers, ...war.defenders].includes(app.state.nationId);
 export const watchSide = (war, id) => ['attackers', 'defenders'].find(side => war[side].includes(id));
 
 export function svg(name, attributes) {
@@ -182,7 +158,6 @@ export function stateQueryParams(present = false) {
   const params = new URLSearchParams();
   if (present) params.set('present', '1');
   if (app.referenceCache.version) params.set('compact', '1');
-  if (!['intel', 'foreign'].includes(app.activeTab)) params.set('outreach', '0');
   const query = params.toString();
   return query ? `?${query}` : '';
 }
@@ -251,7 +226,7 @@ export function countdown(at) {
   return `${seconds}s`;
 }
 
-export function formatRealDuration(ms) {
+function formatRealDuration(ms) {
   const totalMinutes = Math.max(1, Math.round(ms / 60_000));
   const days = Math.floor(totalMinutes / 1440);
   const hours = Math.floor((totalMinutes % 1440) / 60);
@@ -259,14 +234,6 @@ export function formatRealDuration(ms) {
   if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
   if (hours) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
   return `${minutes}m`;
-}
-
-export function formatGameDuration(gameDays) {
-  const days = Number(gameDays) || 0;
-  const speed = app.state.world?.speed || 12;
-  const realMs = days * 86_400_000 / speed;
-  const roundedDays = Number(days.toFixed(1));
-  return `${formatRealDuration(realMs)} real (${roundedDays} game ${roundedDays === 1 ? 'day' : 'days'})`;
 }
 
 export function drawClock() {
@@ -294,41 +261,13 @@ export function warsFor(id) {
   return (app.state.world?.wars ?? []).filter(war => war.status !== 'ended' && (war.attackers.includes(id) || war.defenders.includes(id)));
 }
 
-export function warRoomWars(id) {
-  const wars = app.state.world?.wars ?? [];
-  // An ally's request for help is answered in the War Room too.
-  const asked = wars.filter(war => war.status !== 'ended' && war.aidRequest && id === app.state.nationId);
-  const recent = wars.filter(war => war.status === 'ended' && war.battles?.length &&
-    (war.attackers.includes(id) || war.defenders.includes(id))).sort((a, b) => b.endedAt - a.endedAt)[0];
-  return [...warsFor(id), ...asked, ...(recent ? [recent] : [])];
-}
-
-export const pendingAdvice = id => id ? warRoomWars(id).reduce((total, war) => total + (war.advice?.items.length ?? 0), 0) : 0;
-
 export function button(text, command, fields = {}, variant = '', disabled = false) {
   const attributes = Object.entries(fields).map(([key, value]) => ` data-${key}="${html(value)}"`).join('');
   return `<button type="button" class="button ${variant}" data-cmd="${command}"${attributes}${disabled ? ' disabled' : ''}>${html(text)}</button>`;
 }
 
-export function sendButton(text, action, fields = {}, variant = '', disabled = false) {
-  return button(text, 'act', { ...fields, action }, variant, disabled);
-}
-
 export function briefingRows(rows) {
   return `<dl class="brief">${rows.filter(([, value]) => value !== undefined && value !== null && value !== '').map(([key, value]) => `<div><dt>${html(key)}</dt><dd>${html(value)}</dd></div>`).join('')}</dl>`;
-}
-
-export function metric(caption, value, liveKey = '') {
-  const attr = liveKey ? ` data-live-metric="${html(liveKey)}"` : '';
-  return `<div class="metric"><span>${html(caption)}</span><strong${attr}>${html(value)}</strong></div>`;
-}
-
-export function due(at) {
-  return `<span data-countdown="${Number(at)}">${countdown(Number(at))}</span>`;
-}
-
-export function advisorMarkup(data) {
-  return `<blockquote class="advisor"><p>${html(data.quote)}</p><cite class="small subtle">${html(data.name)} · ${html(data.title)}</cite></blockquote>`;
 }
 
 export function evidenceLink(source, url) {
@@ -337,14 +276,6 @@ export function evidenceLink(source, url) {
 
 export const sectorName = (region, sector) => app.geometry.get(region)?.names[sector] ?? DEFAULT_SECTOR_NAMES[sector] ?? `Sector ${sector + 1}`;
 export const sectorCountOf = region => app.geometry.get(region)?.names?.length ?? DEFAULT_SECTOR_NAMES.length;
-
-export function battleTerritoryName(change) {
-  return `${sectorName(change.region, change.sector)}, ${app.nations.get(change.region)?.name ?? change.region}`;
-}
-
-export function battleControllerName(id) {
-  return app.nations.get(id)?.name ?? id;
-}
 
 export function stripLiveMetricValues(markup) {
   // Normalize live metric values & countdown text so ticking numbers patch in-place instead of resetting DOM.
@@ -374,15 +305,3 @@ export function restoreOpenPanels(root, openKeys) {
   }
 }
 
-export const realTimeFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-export function formatAdvisorTime(at) {
-  const ms = Number(at);
-  if (!Number.isFinite(ms)) return '';
-  const gDate = gameDate(ms);
-  const gameText = gDate && Number.isFinite(+gDate) ? dateFormat.format(gDate) : '';
-  const realText = realTimeFormat.format(new Date(ms));
-  return gameText ? `${gameText} · ${realText}` : realText;
-}
-
-export const featureState = id => app.state.features?.[id];

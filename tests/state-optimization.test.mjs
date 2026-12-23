@@ -1,24 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeWorld, mutate, referenceVersion, viewReference, viewWorld } from '../src/world.mjs';
+import { makeWorld, referenceVersion, viewReference, viewWorld } from '../src/world.mjs';
 import { stripLiveMetricValues } from '../src/ui/store.mjs';
 
 const now = Date.UTC(2026, 10, 22);
-const player = { id: 'p1', email: 'p1@example.test' };
 
 test('compact world views strip static historical reference data and reconstruct identically with viewReference', () => {
   const world = makeWorld(2026, now);
   const country = 'united-states-of-america';
-  mutate(world, player, { type: 'claim', country, leader: 'Alice', worldId: world.id }, now);
 
-  const full = viewWorld(world, player);
-  const compact = viewWorld(world, player, { compact: true, includeOutreach: false });
+  const full = viewWorld(world);
+  const compact = viewWorld(world, { compact: true });
   const reference = viewReference(world);
 
   assert.equal(compact.compact, true);
   assert.equal(compact.referenceVersion, referenceVersion(world));
   assert.equal(reference.referenceVersion, compact.referenceVersion);
-  assert.equal(compact.publicOutreach, undefined);
 
   const fullBytes = Buffer.byteLength(JSON.stringify(full));
   const compactBytes = Buffer.byteLength(JSON.stringify(compact));

@@ -11,7 +11,7 @@ const near = (a, b) => {
   const turn = Math.abs(a[0] - b[0]);
   return Math.hypot(Math.min(turn, 360 - turn) * Math.cos((a[1] + b[1]) / 2 * Math.PI / 180), a[1] - b[1]);
 };
-export const nearestSeed = (point, seeds) => seeds.reduce((best, seed, index) => near(point, seed) < near(point, seeds[best]) ? index : best, 0);
+const nearestSeed = (point, seeds) => seeds.reduce((best, seed, index) => near(point, seed) < near(point, seeds[best]) ? index : best, 0);
 export const distanceBetween = near;
 
 // The seeds, names and outline of land made of pieces of the original countries.

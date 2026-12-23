@@ -1,16 +1,11 @@
-import { BATTLE_STANCES, contestedFrontFraction, ENGAGEMENT_DAYS, frontControl, FRONT_SECTORS, sectorThresholds } from '../diplomacy.mjs';
+import { contestedFrontFraction, ENGAGEMENT_DAYS, frontControl, FRONT_SECTORS, sectorThresholds } from '../diplomacy.mjs';
 import { BATTLE_SCALES, UNIT_NAMES } from '../battle-units.mjs';
-import { INTEL_CATEGORIES } from '../intelligence.mjs';
 import { sectorOrder, sectorUnit } from '../sectors.mjs';
 import { frontGeometry } from './geometry.mjs';
 import { battleLights } from '../battle-lights.mjs';
 import { pushBattleCallout, stopBattleFx, syncBattleFx } from './battle-fx.mjs';
-import {
-  amount, app, button, byId, clamp, coalitionName, countdown, dateFormat, forceColors, gameDate, html, intelMetricNames,
-  isParticipant, movementText, sectorCountOf, sectorName, shortDate, svg, unitPaths, units as compactUnits, watchSide,
-} from './store.mjs';
+import { amount, app, button, byId, clamp, coalitionName, countdown, dateFormat, forceColors, gameDate, html, movementText, sectorCountOf, sectorName, shortDate, svg, unitPaths, units as compactUnits, watchSide } from './store.mjs';
 import { color } from './tokens.mjs';
-import { joinButtons } from './desk-diplomacy.mjs';
 import { battleUpdateText, groupBattleLog } from './war-labels.mjs';
 
 export const watchTerritoryColor = (war, id, captured = false) => {
@@ -81,14 +76,14 @@ export function watchFormationPosition(node, x, y, zoom, placed, frame) {
   return [px, py];
 }
 
-export function watchBattle(war) {
+function watchBattle(war) {
   return war.engagement ?? war.battles?.[0];
 }
 
 const lossSummary = losses => Object.entries(losses)
   .map(([type, count]) => `${UNIT_NAMES[type]} −${amount(count)}`).join(' · ');
 
-export function watchRecords(war) {
+function watchRecords(war) {
   const records = new Map();
   for (const battle of [war.engagement, ...(war.battles ?? [])].filter(Boolean)) {
     for (const event of battle.timeline ?? []) {
@@ -101,14 +96,6 @@ export function watchRecords(war) {
           at: event.at, kind: 'fleet', side: event.side,
           text: `${name} fleet arrived offshore for naval bombardment.`,
           callout: `${name} fleet offshore`,
-        });
-      } else if (event.type === 'stance') {
-        const name = app.nations.get(event.id)?.name ?? event.id;
-        const label = BATTLE_STANCES[event.stance]?.label ?? event.stance;
-        records.set(`stance:${event.at}:${event.id}`, {
-          at: event.at, kind: 'stance', side: event.side,
-          text: `${name} ordered ${label.toLowerCase()}.`,
-          callout: `${label}`,
         });
       } else if (event.type === 'control') {
         for (const change of event.changes) {
@@ -137,42 +124,6 @@ export function watchRecords(war) {
     }
   }
   return records;
-}
-
-function battleIntel(war) {
-  const own = app.state.nationId;
-  const opponents = war.attackers.includes(own) ? war.defenders : war.defenders.includes(own) ? war.attackers : [];
-  const intelligence = app.state.intelligence;
-  if (!opponents.length || !intelligence) return [];
-  if (war.status !== 'ended') {
-    return (intelligence.current ?? []).filter(report =>
-      report.warId === war.id && opponents.includes(report.target) && Object.keys(report.fields).length);
-  }
-  const reports = (intelligence.reports ?? []).filter(report => report.warId === war.id && !report.source);
-  return opponents.flatMap(target => {
-    const report = reports.find(entry => entry.target === target && entry.final)
-      ?? reports.find(entry => entry.target === target);
-    return report ? [report] : [];
-  });
-}
-
-function renderBattleIntel(report) {
-  const country = app.nations.get(report.target)?.name ?? report.target;
-  const fields = Object.entries(report.fields).map(([category, data]) => {
-    const heading = category === 'losses' ? 'Campaign losses' : INTEL_CATEGORIES[category];
-    const confirmed = data.confidence === 'confirmed';
-    const status = confirmed ? 'Confirmed' : 'Estimated';
-    const confidence = data.stale ? `Stale · ${status.toLowerCase()}` : status;
-    const at = data.at ?? report.at;
-    const time = Number.isFinite(at) ? `<time>${html(dateFormat.format(gameDate(at)))}</time>` : '';
-    const metrics = Object.entries(data.metrics).map(([key, value]) => {
-      if (key === 'readiness') return `${amount(value)}% readiness`;
-      return `${amount(value)} ${(intelMetricNames[key] ?? key).toLowerCase()}`;
-    }).join(' · ');
-    return `<li><div><strong>${html(heading)}</strong><span class="intel-confidence ${data.stale ? 'stale' : confirmed ? 'confirmed' : 'estimated'}">${confidence}</span></div>
-      <p>${html(metrics)}</p>${time}</li>`;
-  }).join('');
-  return `<div class="battle-intel-report"><h4>${html(country)}</h4><ul>${fields}</ul></div>`;
 }
 
 export function paintWatchOverlay(war) {
@@ -289,16 +240,15 @@ const LOG_ICONS = {
   front: 'M3 1h2v14H3zM5 2h9l-2 3.5L14 9H5z',
   arrival: 'M7 2h2v5h5v2H9v5H7V9H2V7h5z',
   fleet: unitPaths.ships,
-  stance: 'M2 3l6 5-6 5zM8 3l6 5-6 5z',
   loss: 'M3 2l5 4.6L13 2l1 1-4.6 5 4.6 5-1 1-5-4.6L3 14l-1-1 4.6-5L2 3z',
   status: 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   open: 'M2 1l9 9 1-1 2 3-2 2-3-2 1-1-9-9zM14 1l-9 9-1-1-2 3 2 2 3-2-1-1 9-9z',
   end: 'M8 1l2 5h5l-4 3.2L12.5 15 8 11.7 3.5 15 5 9.2 1 6h5z',
 };
-const LOG_LABELS = { front: 'Sector captured', arrival: 'Ally joined', fleet: 'Fleet arrived', stance: 'Orders changed',
+const LOG_LABELS = { front: 'Sector captured', arrival: 'Ally joined', fleet: 'Fleet arrived',
   loss: 'Losses', status: 'Front report', open: 'Battle opened', end: 'Battle ended' };
 
-export function renderWatchFeed(war) {
+function renderWatchFeed(war) {
   const battle = watchBattle(war);
   const records = watchRecords(war);
   const previous = war.engagement && war.battles?.[0];
@@ -370,31 +320,17 @@ function domainChip(name, domain, war, isNaval = false) {
   return `<span class="watch-domain-chip" data-tone="${tone}"><b>${html(name)}</b> ${html(text)}</span>`;
 }
 
-export function renderWatchStats(war) {
+function renderWatchStats(war) {
   const battle = watchBattle(war);
-  const own = app.state.nationId;
-  const ownSide = ['attackers', 'defenders'].find(side => war[side].includes(own));
   const changes = (battle?.timeline ?? []).flatMap(event => event.type === 'control' ? event.changes : []);
   const gains = side => changes.filter(change => war[side].includes(change.to) && !war[side].includes(change.from)).length;
-  const losses = side => changes.filter(change => war[side].includes(change.from) && !war[side].includes(change.to)).length;
-  const sectors = ownSide ? `+${gains(ownSide)} / −${losses(ownSide)}`
-    : ['attackers', 'defenders'].map(side => `${app.nations.get(side === 'attackers' ? war.attacker : war.defender)?.name ?? side} +${gains(side)}`).join(' · ');
-  const report = war.reports?.[0];
-  const enemyLosses = ownSide && report && Object.entries(report.losses ?? {})
-    .filter(([id]) => !war[ownSide].includes(id));
-  const latest = !report || !ownSide ? 'Awaiting report'
-    : `Yours ${amount(report.losses?.[own] ?? 0)} · Foe ${enemyLosses.length
-      ? `${amount(enemyLosses.reduce((total, [, loss]) => total + loss, 0))}` : 'unconfirmed'}`;
+  const sectors = ['attackers', 'defenders'].map(side => `${app.nations.get(side === 'attackers' ? war.attacker : war.defender)?.name ?? side} +${gains(side)}`).join(' · ');
 
   const combat = war.status === 'ended' ? 'Concluded' : war.status === 'paused' ? 'Paused'
     : war.status === 'active' && war.fightingSince ? 'Live' : 'Pending';
   const scale = BATTLE_SCALES[battle?.scale ?? war.scale]?.label;
   byId('watch-combat').textContent = scale ? `${combat} · ${scale}` : combat;
   byId('watch-sectors').textContent = battle ? sectors : 'Awaiting battle';
-  byId('watch-casualties').textContent = latest;
-  // Casualty reports go to the countries fighting, so spectators are not shown an empty row.
-  byId('watch-casualties').parentElement.hidden = !ownSide;
-
   const phaseEl = byId('battle-watch-phase');
   if (phaseEl) {
     phaseEl.textContent = war.status === 'ended' ? 'Concluded'
@@ -413,114 +349,28 @@ export function renderWatchStats(war) {
     if (domainsRoot.innerHTML !== htmlDomains) domainsRoot.innerHTML = htmlDomains;
   }
 
-  const stanceRoot = byId('watch-stance-bar');
-  if (stanceRoot) {
-    const canOrder = Boolean(ownSide && war.status !== 'ended');
-    stanceRoot.hidden = !canOrder;
-    if (canOrder) {
-      const currentStance = war.ownStance ?? 'balanced';
-      const stanceMarkup = `<span class="watch-stance-label">Orders</span>${Object.values(BATTLE_STANCES).map(stance => {
-        const active = currentStance === stance.id;
-        return `<button type="button" class="watch-stance-btn${active ? ' active' : ''}" data-cmd="act" data-action="setBattleStance" data-war-id="${html(war.id)}" data-stance="${stance.id}" title="${html(stance.summary)}" aria-pressed="${active}">${html(stance.short)}</button>`;
-      }).join('')}`;
-      if (stanceRoot.innerHTML !== stanceMarkup) stanceRoot.innerHTML = stanceMarkup;
-    }
-  }
-}
-
-function formatMod(factor) {
-  if (!Number.isFinite(factor)) return null;
-  const pct = Math.round((factor - 1) * 100);
-  if (pct === 0) return '0%';
-  return `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`;
-}
-
-function renderDrivers(war, side) {
-  const members = war[side];
-  const entries = members.map(id => [id, war.ratings?.[id]]).filter(([, rating]) => rating);
-  if (!entries.length) {
-    const own = app.state.nationId;
-    const ownNation = app.nations.get(own);
-    const isEnemy = own && ((war.attackers.includes(own) && side === 'defenders') || (war.defenders.includes(own) && side === 'attackers'));
-    const primaryTarget = side === 'attackers' ? war.attacker : war.defender;
-    const canRecon = Boolean(isEnemy && war.status !== 'ended' && ownNation && !ownNation.intelMission);
-    if (!isEnemy || war.status === 'ended') return '';
-    const reconBtn = canRecon
-      ? `<button type="button" class="button watch-recon-btn" data-cmd="intel-dispatch" data-mission="recon" data-target="${html(primaryTarget)}" data-war-id="${html(war.id)}">Dispatch recon (8 spy pts)</button>`
-      : '';
-    return `<div class="watch-drivers"><div class="watch-drivers-empty-row"><p class="watch-drivers-empty">Exact opposing figures require field recon or 3/3 intelligence coverage.</p>${reconBtn}</div></div>`;
-  }
-  const rows = entries.map(([id, r]) => {
-    const name = app.nations.get(id)?.name ?? id;
-    const pills = [
-      Number.isFinite(r.readiness) ? `Readiness ${Math.round(r.readiness * 100)}%` : null,
-      Number.isFinite(r.supportFactor) ? `Support ${formatMod(r.supportFactor)}` : null,
-      Number.isFinite(r.armsFactor) && Math.abs(r.armsFactor - 1) >= 0.005 ? `Combined arms ${formatMod(r.armsFactor)}` : null,
-      Number.isFinite(r.defenderBonus) && r.defenderBonus > 1 ? `Defense ${formatMod(r.defenderBonus)}` : null,
-      Number.isFinite(r.territory) && Math.abs(r.territory - 1) >= 0.005 ? `Sectors ${formatMod(r.territory)}` : null,
-      Number.isFinite(r.stanceFactor) && Math.abs(r.stanceFactor - 1) >= 0.005 ? `${BATTLE_STANCES[r.stance]?.short ?? 'Stance'} ${formatMod(r.stanceFactor)}` : null,
-    ].filter(Boolean);
-    return `<div class="watch-driver-row">
-      <div class="watch-driver-head"><strong>${html(name)}</strong><span>${amount(r.power)} eff. power</span></div>
-      ${pills.length ? `<div class="watch-driver-pills">${pills.map(p => `<span>${html(p)}</span>`).join('')}</div>` : ''}
-    </div>`;
-  }).join('');
-  return `<div class="watch-drivers"><h4>Combat drivers</h4>${rows}</div>`;
 }
 
 export function renderWatchCoalitions(war, formations) {
-  const root = byId('watch-coalitions');
-  const tally = watchBattle(war)?.losses ?? {};
-  const intelligence = battleIntel(war);
-  const participant = isParticipant(war);
-  const icon = (type, unknown = false) => `<svg viewBox="0 0 16 16" class="watch-card-icon${unknown ? ' unknown' : ''}" aria-hidden="true">
-    <path d="${unitPaths[type]}"></path></svg>`;
   const markup = ['attackers', 'defenders'].map(side => {
-    const entries = new Map(formations[side].map(item => [item.type, item]));
-    const posture = BATTLE_STANCES[war.theater?.stances?.[side]]?.label;
-    const members = war[side].map(id => app.nations.get(id)?.name ?? id).join(', ');
+    const present = new Map(formations[side].map(item => [item.type, item]));
     const title = coalitionName(war, side);
-    let withheld = false;
-    const rows = Object.entries(UNIT_NAMES).map(([type, name]) => {
-      const force = entries.get(type);
-      const losses = war[side].flatMap(id => Object.hasOwn(tally, id) ? [tally[id][type] ?? 0] : []);
-      const loss = losses.reduce((total, current) => total + current, 0);
-      if (!force && !loss) return '';
-      const known = force?.committed > 0;
-      const pct = known ? Math.round(clamp(force.remaining / force.committed, 0, 1) * 100) : 0;
-      const est = !known && force?.estimated > 0;
-      const count = known
-        ? `${amount(force.remaining)} / ${amount(force.committed)}`
-        : est
-          ? `~${amount(force.estimated)} est. (±${force.estimateMargin}%)`
-          : !participant ? '' : force?.hidden.length ? 'Unconfirmed' : 'Unavailable';
-      if (!known && !est) withheld = true;
-      const icons = force ? icon(type).repeat(force.icons) + (force.hidden.length ? icon(type, true) : '') : '';
-      return `<div class="watch-card-unit" data-unit-type="${type}">
-        <div><strong>${name}</strong><span>${count}${known && force.hidden.length ? ' confirmed' : ''}</span></div>
-        ${known ? `<div class="watch-strength-track" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ''}
-        ${icons ? `<div class="watch-card-icons" aria-hidden="true">${icons}</div>` : ''}
-        ${losses.length ? `<small>${amount(loss)} confirmed lost</small>` : ''}</div>`;
-    }).join('');
-    const rivalReports = intelligence.filter(report => war[side].includes(report.target)).map(renderBattleIntel).join('');
+    const rows = Object.entries(UNIT_NAMES).filter(([type]) => present.has(type)).map(([type, name]) => `<div class="watch-card-unit" data-unit-type="${type}">
+        <div><strong>${name}</strong><span></span></div>
+        <div class="watch-card-icons" aria-hidden="true"><svg viewBox="0 0 16 16" class="watch-card-icon unknown" aria-hidden="true"><path d="${unitPaths[type]}"></path></svg></div></div>`).join('');
     return `<article class="watch-coalition" data-side="${side}" aria-label="${html(title)}">
-      <header class="watch-coalition-head">
-        <div><h3>${html(title)}</h3><p class="watch-card-caption">${html(members)}</p></div>
-        ${posture ? `<span class="watch-posture-pill">${html(posture)}</span>` : ''}
-      </header>
-      ${renderDrivers(war, side)}
+      <header class="watch-coalition-head"><div><h3>${html(title)}</h3><p class="watch-card-caption">${html(war[side].map(id => app.nations.get(id)?.name ?? id).join(', '))}</p></div></header>
       <div class="watch-units-block">${rows || '<p>No confirmed deployments.</p>'}</div>
-      ${!participant && withheld ? '<p class="watch-card-caption">Exact strength is not public.</p>' : ''}
-      ${rivalReports ? `<div class="watch-battle-intel"><strong>Field intelligence</strong>${rivalReports}</div>` : ''}</article>`;
+      ${rows ? '<p class="watch-card-caption">Exact strength is not public.</p>' : ''}</article>`;
   }).join('');
   if (markup !== app.watchView.coalitionMarkup) {
-    root.innerHTML = markup;
+    byId('watch-coalitions').innerHTML = markup;
     app.watchView.coalitionMarkup = markup;
   }
 }
 
 // One tug-of-war bar: where the front stands, which sectors have fallen and which way it is moving.
-export function renderWatchScore(war) {
+function renderWatchScore(war) {
   const root = byId('watch-score');
   root.hidden = !war.fightingSince;
   renderRound(war);
@@ -602,7 +452,7 @@ function renderRound(war) {
 }
 
 // Public facts about the battle, and the ways a country outside it can take part.
-export function renderWatchFacts(war) {
+function renderWatchFacts(war) {
   const { count, total, region, holder, order } = contestedFront(war);
   const name = id => app.nations.get(id)?.name ?? id;
   const nation = app.nations.get(region);
@@ -629,18 +479,10 @@ export function renderWatchFacts(war) {
     return `<li data-side="${html(battle.result ?? '')}"><button type="button" class="battle-map-link" data-cmd="battle-map" data-id="${html(war.id)}" data-battle-number="${battle.number}">${html(battle.name)}</button>
       <span>${html(result)} · ${html(shortDate.format(gameDate(battle.endedAt)))}</span></li>`;
   }).join('');
-  const own = app.nations.get(app.state.nationId);
   let actions = '';
   if (war.status !== 'ended') {
-    if (isParticipant(war)) {
-      actions = `${button('Open War Room', 'tab', { id: 'war-room' })}${button('Call allies', 'tab', { id: 'foreign' })}`;
-    } else if (own) {
-      actions = joinButtons(own, war).join('') ||
-        '<p class="small subtle">To take a side, you need an ally fighting in this war or a rival on the other side.</p>';
-    } else {
-      const odds = war.odds && `<p><strong>${html(coalitionName(war, 'attackers'))}</strong> has a ${war.odds.attackers}% chance of coming out ahead.${war.odds.contested ? ' More than one god is pulling on this war.' : war.odds.unseen ? ' Something unseen has a hand in it.' : war.odds.touched ? ' You have a hand in it.' : ''}</p>`;
-      actions = war.odds ? `${odds}${button('Lean on this war', 'power', { id: 'tide', war: war.id })}` : '<p class="small subtle">In a world of your own, you could lean on this war.</p>';
-    }
+    const odds = war.odds && `<p><strong>${html(coalitionName(war, 'attackers'))}</strong> has a ${war.odds.attackers}% chance of coming out ahead.${war.odds.contested ? ' More than one god is pulling on this war.' : war.odds.unseen ? ' Something unseen has a hand in it.' : war.odds.touched ? ' You have a hand in it.' : ''}</p>`;
+    actions = war.odds ? `${odds}${button('Lean on this war', 'power', { id: 'tide', war: war.id })}` : '<p class="small subtle">In a world of your own, you could lean on this war.</p>';
   }
   const unitHeading = total === 50 ? `States (${count}/${total} taken)` : 'Sectors';
   const markup = `${actions ? `<div class="actions">${actions}</div>` : ''}

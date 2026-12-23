@@ -9,7 +9,7 @@ const source = title => `<a href="${html(article(title))}" target="_blank" rel="
 const bar = (share, label) => `<span class="bar" role="img" aria-label="${html(label)}"><i style="width:${Math.max(1, Math.round(share))}%"></i></span>`;
 const until = days => days <= 0 ? 'any moment now' : days < 45 ? `in ${plural(days, 'day')}` : days < 700 ? `in ${plural(Math.round(days / 30.4), 'month')}` : `in ${plural(Math.round(days / 365), 'year')}`;
 
-export function strayed(drift) {
+function strayed(drift) {
   return drift <= 2 ? 'Everything is as we remember it' : drift < 15 ? 'Almost as we remember it' : drift < 35 ? 'Not quite as we remember it' : drift < 65 ? 'A different history' : 'A world of its own';
 }
 

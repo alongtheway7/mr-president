@@ -1,8 +1,6 @@
 import { TECHNOLOGIES } from './technologies.mjs';
-import { INTELLIGENCE, spyPoints, spyRate } from './intelligence.mjs';
-import { expandMilitaryPool, hasPort, restoreMilitary } from './battle-units.mjs';
-import { boost, setBoost } from './boosts.mjs';
-import { DOCTRINE_RULES, doctrineFor, PROGRAM_RULES, programDays, programFor, programLevel, programName } from './programs.mjs';
+import { hasPort, restoreMilitary } from './battle-units.mjs';
+import { boost } from './boosts.mjs';
 import { inventLeader, inventTraits, traitSum } from './leaders.mjs';
 import { gameTimeAt } from './clock.mjs';
 import { chance } from './seeded.mjs';
@@ -17,18 +15,6 @@ const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value))
 const catalogItem = (items, id) => items.find(item => item.id === id);
 const hasRole = (n, role) => n.cabinet.some(member => member.role === role);
 const noNews = () => {};
-const compactDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
-const wholeDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-const exactDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
-
-export function formatDollars(value) {
-  const num = Number(value) || 0;
-  const abs = Math.abs(num);
-  if (abs >= 1000) return compactDollars.format(num);
-  if (Number.isInteger(num) || abs >= 100) return wholeDollars.format(Math.round(num));
-  return exactDollars.format(num);
-}
-
 const GOVERNMENTS = {
   'Presidential republic': { democratic: true, termYears: 4, leaderTitle: 'President', legislature: 'National Assembly', court: 'Constitutional Court' },
   'Parliamentary democracy': { democratic: true, termYears: 5, leaderTitle: 'Prime Minister', legislature: 'Parliament', court: 'High Court' },
@@ -84,7 +70,7 @@ export function civicModifiers(n) {
 }
 
 // Money is priced in "days of the country's own income" so that every country faces the same choices.
-export const ECONOMY_RULES = {
+const ECONOMY_RULES = {
   buildCostGrowth: 1.15,
   maxDefenseLevel: 10,
   techCostPerDay: 150,
@@ -93,7 +79,7 @@ export const ECONOMY_RULES = {
 };
 
 // Happiness and approval close this share of the gap to their baseline each game day.
-export const MOOD_DRIFT_PER_DAY = 0.04;
+const MOOD_DRIFT_PER_DAY = 0.04;
 const ECONOMY_MOOD = { 'Market economy': 0, 'Mixed economy': 2, 'Planned economy': -2, 'Agrarian economy': -1 };
 const STATUTE_MOOD = {
   relief: { happiness: 5, approval: 4 },
@@ -104,7 +90,7 @@ const STATUTE_MOOD = {
 
 // Crisis windows in real hours at the default clock. One game day is two real hours at 12×,
 // so faster clocks shorten these windows in proportion.
-export const CRISIS_HOURS = {
+const CRISIS_HOURS = {
   debate: 8, review: 12, override: 8, judicial: 8,
   inquiry: 12, trial: 16,
   confidenceWarning: 8, confidenceMotion: 12, coup: 12,
@@ -112,7 +98,7 @@ export const CRISIS_HOURS = {
 export const crisisDays = key => CRISIS_HOURS[key] * 3_600_000 / REAL_GAME_DAY;
 
 // What each completed level of a permanent project or program is worth, beyond its immediate effect.
-export const DEVELOPMENT_RULES = {
+const DEVELOPMENT_RULES = {
   researchPerSchool: 0.02,
   unrestPerStability: 0.03,
   influencePerSociety: 0.08,
@@ -123,50 +109,30 @@ export function economyBasis(n) {
   return Number(n?.economyBasis ?? n?.income) || 0;
 }
 
-export function projectCost(n, project) {
+function projectCost(n, project) {
   const repeats = project.repeatable ? 0 : n.builds?.[project.id] ?? 0;
   return Math.round(economyBasis(n) * project.incomeDays * ECONOMY_RULES.buildCostGrowth ** repeats);
 }
 
-export function techCost(n, tech) {
-  return Math.round(economyBasis(n) * tech.cost / ECONOMY_RULES.techCostPerDay);
-}
-
-// The research team works on historical technologies and on repeatable national programs.
-export const researchEntry = id => catalogItem(TECHNOLOGIES, id) ?? programFor(id);
-
-export function researchCost(n, entry, level = programLevel(n, entry.branch)) {
-  return entry.branch
-    ? Math.round(economyBasis(n) * entry.incomeDays * PROGRAM_RULES.costGrowth ** level)
-    : techCost(n, entry);
-}
-
-// Game days a job takes if started now, with ministers, civic priorities, boosts and schooling.
-export function researchDuration(n, entry, level = programLevel(n, entry.branch)) {
-  const speed = (hasRole(n, 'science') ? 0.75 : 1) * civicModifiers(n).researchSpeed * (1 - boost(n, 'research'))
-    / (1 + DEVELOPMENT_RULES.researchPerSchool * developmentLevel(n, 'schools'));
-  return (entry.branch ? programDays(level) : entry.days) * speed;
-}
-
 // Completed levels of a permanent project. Work still under construction does not count.
-export function developmentLevel(n, id) {
+function developmentLevel(n, id) {
   return Math.max(0, (n?.builds?.[id] ?? 0) - (n?.projects ?? []).filter(project => project.id === id).length);
 }
 
 // Whether no further level of this project can be started.
-export function projectMaxed(n, project) {
+function projectMaxed(n, project) {
   if (project.id === 'defense') return (n.defenseLevel ?? 0) >= ECONOMY_RULES.maxDefenseLevel;
   return Boolean(project.maxLevel) && (n.builds?.[project.id] ?? 0) >= project.maxLevel;
 }
 
-export const CIVIC_PRIORITIES = Object.freeze({
+const CIVIC_PRIORITIES = Object.freeze({
   liberty: 'Civil liberties',
   equality: 'Social equality',
   tradition: 'Tradition',
   nationalism: 'National identity',
 });
 
-export const RULES = {
+const RULES = {
   maxNameLength: 48,
   renameCost: 35,
   reformCost: 38,
@@ -230,7 +196,7 @@ function isUS(n) {
     /^United States(?: of America)?$/i.test(n.historicalName);
 }
 
-export function constitutionOf(n) {
+function constitutionOf(n) {
   const us = isUS(n);
   const archetype = !n?.democratic ? 'authoritarian'
     : /presidential/i.test(n.government || '') ? 'presidential' : 'parliamentary';
@@ -281,7 +247,7 @@ export function initDomestic(profile, now = Date.now()) {
   };
 }
 
-export function takeOffice(n, now, leader, world) {
+function takeOffice(n, now, leader, world) {
   n.leader = leader;
   n.officeSince = now;
   n.nextElectionAt = termDeadline(n, world, now);
@@ -298,7 +264,7 @@ export function takeOffice(n, now, leader, world) {
   n.impeachment = null;
 }
 
-export function territoryShare(other, holderId) {
+function territoryShare(other, holderId) {
   if (!other || !holderId || other.id === holderId) return 0;
   if (other.occupiedBy === holderId) return 1;
   if (Array.isArray(other.territoryHoldings)) {
@@ -308,7 +274,7 @@ export function territoryShare(other, holderId) {
   return 0;
 }
 
-export function strategicTraits(nation) {
+function strategicTraits(nation) {
   if (!nation) return { port: false, resources: false, manpower: false, labels: [] };
   const port = hasPort(nation);
   const resources = economyBasis(nation) >= 12_000_000 || /market|mixed/i.test(String(nation.economy ?? ''));
@@ -332,7 +298,7 @@ export function occupiedManpowerBonus(n, world) {
   return Math.min(0.4, Math.round((extraPop / ownPop) * 1000) / 1000);
 }
 
-export function occupiedCount(n, world) {
+function occupiedCount(n, world) {
   if (!world?.nations || !n?.id) return 0;
   let count = 0;
   for (const other of Object.values(world.nations)) {
@@ -341,27 +307,14 @@ export function occupiedCount(n, world) {
   return count;
 }
 
-export function incomeBreakdown(n, world) {
+function incomeBreakdown(n, world) {
   const base = Number(n.income) || 0;
   const tier = economyTier(n.economy);
   const econMult = economyMultiplier(n.economy);
   const financeMult = hasRole(n, 'finance') ? 1.12 : 1;
-  let tradePartners = 0;
-  let sanctionedBy = 0;
-  let sanctioning = 0;
   let occupationTribute = 0;
   let occupiedPorts = 0;
-  let puppetTribute = 0;
-  let reparationsReceived = 0;
-  let reparationsPaid = 0;
   if (world && n.id) {
-    for (const pact of Object.values(world.economicPacts ?? {})) {
-      if (pact.status === 'active' && pact.countries?.includes(n.id)) tradePartners += 1;
-    }
-    for (const entry of Object.values(world.sanctions ?? {})) {
-      if (entry.to === n.id) sanctionedBy += 1;
-      if (entry.from === n.id) sanctioning += 1;
-    }
     if (world.nations) {
       for (const other of Object.values(world.nations)) {
         const share = territoryShare(other, n.id);
@@ -371,47 +324,21 @@ export function incomeBreakdown(n, world) {
           occupationTribute += (Number(other.income) || 0) * rate * share;
           if (traits.port && share >= 0.5) occupiedPorts += 1;
         }
-        if (other.puppetOf === n.id && other.occupiedBy !== n.id) {
-          puppetTribute += (Number(other.income) || 0) * 0.12;
-        }
       }
     }
-    const now = world.updatedAt ?? 0;
-    for (const rep of Object.values(world.reparations ?? {})) {
-      if (rep.until && now && rep.until <= now) continue;
-      const payer = world.nations?.[rep.from];
-      const amount = (Number(payer?.income) || 0) * (rep.rate ?? 0.10);
-      if (rep.to === n.id) reparationsReceived += amount;
-      if (rep.from === n.id) reparationsPaid += amount;
-    }
   }
-  const tradeBonus = Math.min(0.20, tradePartners * 0.04);
   const portBonus = Math.min(0.06, occupiedPorts * 0.02);
-  const sanctionPenalty = Math.min(0.25, sanctionedBy * 0.06);
-  const sanctionCost = Math.min(0.10, sanctioning * 0.02);
   const occupiedPenalty = n.occupiedBy ? 0.25 : 0;
-  const puppetBurden = n.puppetOf && !n.occupiedBy ? 0.12 : 0;
-  const statecraftMult = Math.max(0.4, 1 + tradeBonus + portBonus - sanctionPenalty - sanctionCost - occupiedPenalty - puppetBurden);
+  const statecraftMult = Math.max(0.4, 1 + portBonus - occupiedPenalty);
   const boostMultiplier = 1 + boost(n, 'income');
   const rawEffective = Math.max(5, base * econMult * financeMult * statecraftMult * boostMultiplier)
-    + occupationTribute + puppetTribute + reparationsReceived - reparationsPaid;
+    + occupationTribute;
   const effective = Math.round(Math.max(5, rawEffective) * 100) / 100;
   const upkeep = upkeepBreakdown(n, world);
-  const occupiedManpower = occupiedManpowerBonus(n, world);
-  return {
-    upkeep, net: Math.round((effective - upkeep.total) * 100) / 100,
-    base, tier, economyMultiplier: econMult, financeMultiplier: financeMult,
-    tradePartners, tradeBonus, portBonus, occupiedPorts, sanctionedBy, sanctionPenalty, sanctioning, sanctionCost,
-    occupiedPenalty, puppetBurden,
-    occupationTribute: Math.round(occupationTribute * 100) / 100,
-    puppetTribute: Math.round(puppetTribute * 100) / 100,
-    reparationsReceived: Math.round(reparationsReceived * 100) / 100,
-    reparationsPaid: Math.round(reparationsPaid * 100) / 100,
-    occupiedManpower, boostMultiplier, effective,
-  };
+  return { net: Math.round((effective - upkeep.total) * 100) / 100, effective };
 }
 
-export function upkeepBreakdown(n, world) {
+function upkeepBreakdown(n, world) {
   const rates = ECONOMY_RULES.upkeep;
   const basis = economyBasis(n);
   const round = value => Math.round(value * 100) / 100;
@@ -457,10 +384,6 @@ export function moodBaseline(n, world) {
   }
   if (n.occupiedBy) add('Foreign occupation', -12);
   else if (n.territoryHoldings) add('Lost territory', -2 * n.territoryHoldings.filter(Boolean).length);
-  const sanctions = Object.values(world?.sanctions ?? {}).filter(entry => entry.to === n.id).length;
-  add('Sanctions', -Math.min(8, sanctions * 2));
-  const partners = Object.values(world?.economicPacts ?? {}).filter(entry => entry.status === 'active' && entry.countries?.includes(n.id)).length;
-  add('Trade', Math.min(4, partners));
   if (economyBasis(n) > 0 && Number(n.treasury) < economyBasis(n) * 0.5) add('Empty treasury', -12);
   add('Programs and events', boost(n, 'happiness'), boost(n, 'approval'));
   return { happiness: clamp(happiness), approval: clamp(approval), factors };
@@ -480,8 +403,7 @@ function influenceRate(n, now, world) {
   const majority = n.party === n.chamberParty && n.legislatureSupport >= 50 ? 0.28 : 0;
   const civicBonus = n.beliefs ? civicModifiers(n).influenceBonus : 0;
   const garrisonUpkeep = occupiedCount(n, world) * 0.35;
-  const welfare = DEVELOPMENT_RULES.influencePerSociety * programLevel(n, 'society');
-  const raw = (0.45 + 4.2 * (happiness / 100) ** 1.7 + majority + (hasRole(n, 'chief') ? 0.35 : 0) + civicBonus + welfare) *
+  const raw = (0.45 + 4.2 * (happiness / 100) ** 1.7 + majority + (hasRole(n, 'chief') ? 0.35 : 0) + civicBonus) *
     (0.45 + 0.55 * experience) - garrisonUpkeep + boost(n, 'influence');
   return Math.max(0.1, raw);
 }
@@ -512,27 +434,6 @@ function grantProject(n, id, world, now) {
   }
 }
 
-function grantTechnology(n, tech, world, now) {
-  if (!tech || n.knownTech.includes(tech.id)) return;
-  n.knownTech.push(tech.id);
-  n.techLevel = clamp(n.techLevel + 4);
-  if (tech.kind === 'economy') n.income += Math.round(n.income * 0.05);
-  if (tech.kind === 'health') sentiment(n, 6);
-  if (tech.kind === 'military') {
-    n.military = clamp(n.military + 5);
-    if (world) expandMilitaryPool(n, gameYear(world, now), 1.04);
-  }
-  if (tech.kind === 'government') n.legislatureSupport = clamp(n.legislatureSupport + 5);
-}
-
-function grantProgram(n, program) {
-  const level = programLevel(n, program.branch);
-  if (level >= program.maxLevel) return;
-  n.programs = { ...n.programs, [program.branch]: level + 1 };
-  n.techLevel = clamp(n.techLevel + PROGRAM_RULES.techGain);
-  if (program.branch === 'economy') n.income += Math.round(n.income * 0.03);
-}
-
 function accrue(n, world, from, to) {
   if (to <= from) return;
   const days = (to - from) / REAL_GAME_DAY;
@@ -544,25 +445,14 @@ function accrue(n, world, from, to) {
   n.influence = clamp(n.influence + earlyRate * earlyDays + matureRate * (days - earlyDays), 0, 1000);
 }
 
-function passiveProgress(n, world, from, to, emit) {
-  const due = n.projects.filter(project => project.endsAt <= to);
-  if (n.research?.endsAt <= to) due.push(n.research);
+function passiveProgress(n, world, from, to) {
   let cursor = from;
-  for (const job of due.sort((a, b) => a.endsAt - b.endsAt)) {
+  for (const job of n.projects.filter(project => project.endsAt <= to).sort((a, b) => a.endsAt - b.endsAt)) {
     const when = Math.max(cursor, job.endsAt);
     accrue(n, world, cursor, when);
     cursor = when;
-    if (job === n.research) {
-      const program = programFor(job.id);
-      if (program) grantProgram(n, program);
-      else grantTechnology(n, catalogItem(TECHNOLOGIES, job.id), world, when);
-      n.research = null;
-      emit('research', `${n.name} completed ${job.name} research.`);
-    } else {
-      grantProject(n, job.id, world, when);
-      n.projects = n.projects.filter(project => project !== job);
-      if (n.owner) emit('construction', `${n.name} completed ${job.name.toLowerCase()}.`);
-    }
+    grantProject(n, job.id, world, when);
+    n.projects = n.projects.filter(project => project !== job);
   }
   accrue(n, world, cursor, to);
   n.influenceRate = influenceRate(n, to, world);
@@ -581,7 +471,7 @@ function opponent(n, revolution = false, keepParty = false) {
   const seed = hash(`${n.id}:${n.leader}:${n.nextElectionAt}`);
   // Somebody a god has called comes first, then whoever ./people.mjs expects, then somebody invented.
   const named = [n.line?.called, keepParty ? n.line?.deputy : n.line?.rival].find(person => person && person.name !== n.leader);
-  const living = n.life && !n.owner ? named?.name ?? inventLeader(n, seed) : null;
+  const living = n.life ? named?.name ?? inventLeader(n, seed) : null;
   const alternate = n.parties.find(party => party !== n.party);
   const direction = seed % 2 === 0 ? 1 : -1;
   return {
@@ -596,17 +486,7 @@ function opponent(n, revolution = false, keepParty = false) {
   };
 }
 
-// A record of finished terms and tenures, read by the legacy system.
-function recordTermEnd(n, now, outcome) {
-  if (!n.owner) return;
-  n.termLog = [...(n.termLog ?? []), {
-    at: now, outcome, owner: n.owner, officeSince: n.officeSince, leader: n.leader,
-    approval: n.approval, happiness: n.happiness, income: n.income,
-  }].slice(-12);
-}
-
-function succeed(n, world, now, next, outcome = 'removed') {
-  recordTermEnd(n, now, outcome);
+function succeed(n, world, now, next) {
   if (n.life) n.past = [...(n.past ?? []), [n.leader, new Date(gameTimeAt(world, world.lastTick)).getUTCFullYear()]].slice(-5);
   takeOffice(n, now, next.name, world);
   if (n.life) n.life = { ...n.life, traits: next.traits ?? inventTraits(`${n.id}:${next.name}:${Math.round(now)}`), since: now, real: next.real === true, spared: next.spared === true };
@@ -647,7 +527,6 @@ function resolveElection(n, world, now, emit) {
     }
   }
   if (won) {
-    recordTermEnd(n, now, 'reelected');
     n.terms += 1;
     n.candidate = false;
     n.nextElectionAt = termDeadline(n, world, now);
@@ -659,7 +538,7 @@ function resolveElection(n, world, now, emit) {
   }
   const former = n.leader;
   const why = !n.candidate ? `${former} did not stand again.` : `Approval had slipped to ${Math.round(n.approval)}%.`;
-  succeed(n, world, now, next, 'defeated');
+  succeed(n, world, now, next);
   n.chamberParty = next.party;
   n.legislatureSupport = 52;
   emit('election', `${next.name} of the ${next.party} succeeded ${former} in ${n.name}.`, { nations: [n.id], why, causes });
@@ -680,7 +559,7 @@ function advanceCrisis(n, world, now, days, emit) {
   const unrestThreshold = constitution.eliteRisk ? 35 : 27;
   const regimeFactor = constitution.eliteRisk ? 1.35 : 1;
   const stability = 1 + DEVELOPMENT_RULES.unrestPerStability *
-    (developmentLevel(n, 'institutions') + programLevel(n, 'society'));
+    developmentLevel(n, 'institutions');
   if (n.happiness < unrestThreshold) n.unrestDays += days * civic.unrestFactor * regimeFactor / stability;
   else n.unrestDays = Math.max(0, n.unrestDays - days * 2);
 
@@ -913,7 +792,7 @@ function aiProject(n, now) {
 // Forces a change of leader outside an election. Returns the new leader's name.
 export function replaceLeader(n, world, now, { revolution = false, keepParty = false } = {}) {
   const next = opponent(n, revolution, keepParty);
-  succeed(n, world, now, next, 'removed');
+  succeed(n, world, now, next);
   return next.name;
 }
 
@@ -945,230 +824,11 @@ function governAlone(n, world, now, days, emit) {
 
 export function advanceDomestic(n, world, from, to, active, emit = noNews) {
   if (!(to > from)) return;
-  passiveProgress(n, world, from, to, emit);
+  passiveProgress(n, world, from, to);
   if (!active) return;
   const days = (to - from) / REAL_GAME_DAY;
-  if (!n.owner) {
-    driftMood(n, world, days);
-    aiProject(n, to);
-    if (world.living && n.life) governAlone(n, world, to, days, emit);
-    return;
-  }
-  n.spyPoints = Math.min(INTELLIGENCE.cap, spyPoints(n) + days * spyRate(n));
-  if (advanceCrisis(n, world, to, days, emit)) return;
   driftMood(n, world, days);
-  resolveElection(n, world, to, emit);
-  resolveMidterm(n, world, to, emit);
-  if (n.pendingReform) {
-    n.pendingReform.remainingDays = Math.max(0, n.pendingReform.remainingDays - days);
-    n.pendingReform.endsAt = to + n.pendingReform.remainingDays * REAL_GAME_DAY;
-    if (!n.pendingReform.remainingDays) finishReform(n, world, to, emit);
-  }
-  advanceBill(n, world, to, days, emit);
-  n.influenceRate = influenceRate(n, to, world);
+  aiProject(n, to);
+  if (world.living && n.life) governAlone(n, world, to, days, emit);
 }
 
-export function advisor(n, kind, spend = RULES.swayMin) {
-  if (kind === 'election') {
-    const chance = electionChance(n);
-    return {
-      chance,
-      name: n.cabinet.find(member => member.role === 'chief')?.name ?? 'Campaign Desk',
-      title: 'Electoral briefing',
-      quote: chance >= 60
-        ? `Our canvass projects a ${chance}% chance of winning if you run. The opposition can still close the gap.`
-        : `Our canvass gives us a ${chance}% chance if you run. The country wants to see results before polling day.`,
-    };
-  }
-  const court = kind === 'court';
-  const support = court ? n.courtSupport : n.legislatureSupport;
-  const points = clamp(Number(spend) || RULES.swayMin, RULES.swayMin, RULES.swayMax);
-  const majority = !court && n.party === n.chamberParty ? 6 : 0;
-  const civicBonus = civicModifiers(n).swayBonus;
-  const chance = Math.round(clamp(15 + 0.44 * support + 0.55 * points + majority + civicBonus + (hasRole(n, 'justice') ? 8 : 0), 5, 96));
-  const institution = court ? n.court : n.legislature;
-  return {
-    chance,
-    name: n.cabinet.find(member => member.role === 'justice')?.name ?? 'Political Desk',
-    title: 'Institutional briefing',
-    quote: `With ${points} influence behind this effort, I put our odds of winning backing in ${institution} at ${chance}%. ${points >= 75 ? 'High-pressure tactics could trigger a public backlash.' : 'A larger commitment would raise the odds.'}`,
-  };
-}
-
-function payInfluence(n, points) {
-  if (n.influence < points) throw new Error(`You need ${points} influence for that decision.`);
-  n.influence -= points;
-}
-
-function payTreasury(n, cost) {
-  if (n.treasury < cost) throw new Error(`You need ${formatDollars(cost)} in the treasury for that decision.`);
-  n.treasury -= cost;
-}
-
-function gameYear(world, now) {
-  const gameTime = Date.UTC(world.startYear, 0, 1) + (now - world.startedAt) * SPEED;
-  return new Date(gameTime).getUTCFullYear();
-}
-
-export function domesticAction(n, world, action, now, emit = noNews) {
-  const constitution = constitutionOf(n);
-  switch (action.type) {
-    case 'rename': {
-      const name = typeof action.name === 'string' ? action.name.trim().replace(/ +/g, ' ') : '';
-      if (name.length < 2 || name.length > RULES.maxNameLength || /[\p{Cc}\p{Cf}]/u.test(name)) {
-        throw new Error(`Use a country name between 2 and ${RULES.maxNameLength} characters.`);
-      }
-      if (name === n.name) throw new Error('That is already the country name.');
-      payInfluence(n, RULES.renameCost);
-      const previousName = n.name;
-      n.name = name;
-      emit('reform', `${previousName} is now known as ${name}.`);
-      break;
-    }
-    case 'invest': {
-      const project = catalogItem(RULES.projects, action.project);
-      if (!project) throw new Error('Choose a project.');
-      if (n.projects.length >= 2) throw new Error('Finish one of your two current projects first.');
-      if (n.projects.some(item => item.id === project.id)) throw new Error('That project is already under construction.');
-      if (projectMaxed(n, project)) throw new Error(`${project.name} is already at its highest level.`);
-      const cost = projectCost(n, project);
-      if (n.treasury < cost) throw new Error(`You need ${formatDollars(cost)} in the treasury to start construction.`);
-      queueProject(n, project, now);
-      break;
-    }
-    case 'research': {
-      const entry = researchEntry(action.tech);
-      if (!entry) throw new Error('Choose a technology or national program to research.');
-      if (n.research) throw new Error('Your research team already has a project.');
-      const year = gameYear(world, now);
-      if (entry.branch) {
-        if (programLevel(n, entry.branch) >= entry.maxLevel) throw new Error('This national program is already at its highest level.');
-      } else {
-        if (entry.year > year) throw new Error(`This technology becomes available in ${entry.year}.`);
-        if (n.knownTech.includes(entry.id)) throw new Error('This technology is already available in your country.');
-      }
-      payTreasury(n, researchCost(n, entry));
-      const name = entry.branch ? programName(entry, year) : entry.name;
-      n.research = { id: entry.id, name, endsAt: now + researchDuration(n, entry) * REAL_GAME_DAY };
-      break;
-    }
-    case 'setNationalDoctrine': {
-      const doctrine = doctrineFor(action.doctrine);
-      if (!doctrine) throw new Error('Choose a national doctrine.');
-      if (n.doctrine === doctrine.id) throw new Error('Your country already follows that doctrine.');
-      if (programLevel(n, doctrine.branch) < DOCTRINE_RULES.programLevels) {
-        throw new Error(`Complete ${DOCTRINE_RULES.programLevels} levels of the ${doctrine.branch} program first.`);
-      }
-      payInfluence(n, DOCTRINE_RULES.cost);
-      n.doctrine = doctrine.id;
-      setBoost(n, 'doctrine', doctrine.boost, { label: doctrine.name });
-      emit('reform', `${n.name} adopted a new national doctrine: ${doctrine.name}.`);
-      break;
-    }
-    case 'hire': {
-      const role = catalogItem(RULES.roles, action.role);
-      if (!role) throw new Error('Choose a cabinet role.');
-      if (hasRole(n, role.id)) throw new Error('That cabinet role is already filled.');
-      payInfluence(n, role.cost);
-      n.cabinet.push({ role: role.id, name: role.person });
-      break;
-    }
-    case 'reform': {
-      const { category, value } = action;
-      if (n.pendingReform) throw new Error('Wait until the current reform finishes.');
-      if (Object.hasOwn(RULES.reforms, category)) {
-        const current = category === 'religion' ? n.religionPolicy : n[category];
-        if (!RULES.reforms[category].includes(value) || current === value) throw new Error('Choose a different system to reform toward.');
-      } else {
-        if (!Object.hasOwn(CIVIC_PRIORITIES, category) || !Object.hasOwn(n.beliefs, category) || ![-1, 1].includes(value)) {
-          throw new Error('Choose a civic priority and a direction.');
-        }
-        if (clamp(n.beliefs[category] + value * 8) === n.beliefs[category]) throw new Error('This civic priority is already at its limit.');
-      }
-      payInfluence(n, RULES.reformCost);
-      const remainingDays = category === 'government' ? 1 : 0.35;
-      n.pendingReform = { category, value, remainingDays, endsAt: now + remainingDays * REAL_GAME_DAY };
-      break;
-    }
-    case 'sway': {
-      if (!['legislature', 'court'].includes(action.kind)) throw new Error('Choose an institution.');
-      const court = action.kind === 'court';
-      const institution = court ? n.court : n.legislature;
-      if (!institution) throw new Error('That institution is not established in your country.');
-      const spend = action.spend;
-      if (!Number.isSafeInteger(spend) || spend < RULES.swayMin || spend > RULES.swayMax) throw new Error('Choose an influence amount from 10 to 100.');
-      const estimate = advisor(n, action.kind, spend);
-      payInfluence(n, spend);
-      const field = court ? 'courtSupport' : 'legislatureSupport';
-      if (Math.random() * 100 < estimate.chance) {
-        n[field] = clamp(n[field] + 6 + spend / 8);
-        emit('politics', `${institution} signaled stronger backing for ${n.leader}'s government in ${n.name}.`);
-      } else {
-        n[field] = clamp(n[field] - 4 - spend / 12);
-        sentiment(n, spend >= 75 ? -6 : -2, spend >= 75 ? -10 : -4);
-        if (court && spend >= 75 && constitution.impeachment) {
-          n.misconduct = true;
-          n.legislatureSupport = clamp(n.legislatureSupport - 12);
-          emit('politics', `An ethics complaint alleged improper interference with a pending court matter in ${n.name}.`);
-        } else emit('politics', `An effort to gain the backing of ${institution} fell short in ${n.name}.`);
-      }
-      break;
-    }
-    case 'campaign': {
-      if (!n.democratic || !n.nextElectionAt) throw new Error('This office does not hold competitive elections.');
-      if (n.candidate) throw new Error('You are already standing for the next election.');
-      if (isUS(n) && gameYear(world, now) >= 1951 && n.terms >= 1) throw new Error('You have reached the presidential term limit.');
-      payInfluence(n, RULES.campaignCost);
-      n.candidate = true;
-      n.approval = clamp(n.approval + 8);
-      emit('election', `${n.leader} announced a campaign in ${n.name}.`);
-      break;
-    }
-    case 'snapElection': {
-      if (!constitution.snapElection) throw new Error('Only parliamentary governments can call a snap election.');
-      payInfluence(n, RULES.snapElectionCost);
-      n.candidate = true;
-      n.confidenceMotion = null;
-      n.noConfidenceDays = 0;
-      n.nextElectionAt = now;
-      emit('election', `${n.leader} called a snap election in ${n.name}.`);
-      resolveElection(n, world, now, emit);
-      break;
-    }
-    case 'propose': {
-      const policy = catalogItem(RULES.policies, action.policy);
-      if (!policy) throw new Error('Choose a policy to put forward.');
-      if (n.bill) throw new Error('An existing bill or case is still being considered.');
-      const cost = !n.democratic && n.legislatureSupport < 40 ? RULES.lowBackingDecreeCost : RULES.proposalCost;
-      payInfluence(n, cost);
-      if (n.democratic) openBill(n, policy, emit);
-      else {
-        enactLaw(n, policy, now, emit);
-        if (!policy.popular) n.legislatureSupport = clamp(n.legislatureSupport - 4);
-      }
-      break;
-    }
-    case 'veto':
-    case 'sign': {
-      if (!constitution.executiveReview || n.bill?.stage !== 'review') throw new Error('There is no bill awaiting an executive decision.');
-      const policy = catalogItem(RULES.policies, n.bill.id);
-      if (action.type === 'sign') enactLaw(n, policy, now, emit);
-      else {
-        n.bill.stage = 'override';
-        n.bill.remainingDays = crisisDays('override');
-        sentiment(n, policy.popular ? -4 : 3);
-        emit('law', `${n.leader} vetoed the ${policy.name}. ${n.legislature || 'The legislature'} may override the veto.`);
-      }
-      break;
-    }
-    case 'challenge': {
-      if (!n.democratic || !n.court || !n.lastLaw || n.lastLaw.challenged || n.bill) throw new Error('There is no recent law available for court review.');
-      n.lastLaw.challenged = true;
-      n.bill = { id: n.lastLaw.id, name: n.lastLaw.name, stage: 'judicial', remainingDays: crisisDays('judicial') };
-      emit('law', `${n.court} agreed to hear a challenge to the ${n.lastLaw.name} in ${n.name}.`);
-      break;
-    }
-    default: throw new Error('Unknown domestic action.');
-  }
-  n.influenceRate = influenceRate(n, now, world);
-}

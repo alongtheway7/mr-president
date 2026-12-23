@@ -1,6 +1,3 @@
-// Armies seen from above at night: each unit is a cluster of lights that thins as it takes losses.
-// The pattern shows what it is, and the age it fights in: ranks, then columns, then trenches, then scattered groups.
-export const BATTLE_ERAS = ['early', 'industrial', 'worldwar', 'modern'];
 export const battleEra = year => year < 1870 ? 'early' : year < 1914 ? 'industrial' : year < 1950 ? 'worldwar' : 'modern';
 
 const grid = (columns, rows, dx, dy) => Array.from({ length: columns * rows }, (_, index) => [(index % columns - (columns - 1) / 2) * dx, (Math.floor(index / columns) - (rows - 1) / 2) * dy]);

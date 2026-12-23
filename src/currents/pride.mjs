@@ -99,7 +99,7 @@ export function reviewPride(world, nation, day, now, real, emit) {
   }
   if (held.level >= TITLE_AT) crown(world, nation, wave, now, real, emit);
   for (const other of neighboursOf(world, nation)) {
-    if (!other.life || other.owner || other.life.pride?.wave || (other.life.pride?.rest ?? 0) > now || (other.life.pride?.level ?? 0) > held.level || wave.strength < 1) continue;
+    if (!other.life || other.life.pride?.wave || (other.life.pride?.rest ?? 0) > now || (other.life.pride?.level ?? 0) > held.level || wave.strength < 1) continue;
     if (chance(`${world.id}:mood:${nation.id}:${other.id}:${day}`) >= wave.strength * .02) continue;
     const event = emit('culture', `${other.name} catches the mood from ${nation.name}. Sequins sell out by noon.`, { type: 'pride-spreads', level: wave.strength > 2.5 ? 'story' : 'murmur', nations: [other.id, nation.id], at: real,
       why: `The music carries over the border.`, causes: wave.event ? [wave.event] : [] });

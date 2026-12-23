@@ -1,15 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceWorld, makeWorld, markPresent, mutate } from '../src/world.mjs';
+import { advanceWorld, makeWorld } from '../src/world.mjs';
 import { ROW_LENGTH, fromRows, toRows } from '../src/storage.mjs';
 
 const start = Date.UTC(2026, 10, 22);
-const player = { id: 'p1', email: 'p1@example.test', name: 'One' };
 const wire = value => JSON.parse(JSON.stringify(value));
 
 function campaign() {
   const world = makeWorld(2026, start);
-  mutate(world, player, { type: 'claim', country: 'united-states-of-america', leader: 'Alice', worldId: world.id }, start);
+  world.activeUntil = start + 86_400_000;
   return world;
 }
 
@@ -37,7 +36,6 @@ test('a routine tick leaves reference records and quiet collections alone', () =
   const world = campaign();
   const before = toRows(world);
   const next = structuredClone(world);
-  markPresent(next, player, start + 60_000);
   advanceWorld(next, start + 60_000);
   const after = toRows(next);
   const changed = [...after].filter(([key, text]) => before.get(key) !== text);

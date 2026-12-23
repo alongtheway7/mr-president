@@ -5,7 +5,7 @@ import { UNIT_NAMES } from '../battle-units.mjs';
 import { berthRoute, routePosition, waterGrid, waterRoute } from '../atlas-water.mjs';
 import { watchFormations } from '../watch-formations.mjs';
 import {
-  amount, app, button, byId, clamp, coalitionName, colors, forceColors, html, isParticipant, legends,
+  amount, app, button, byId, clamp, coalitionName, colors, forceColors, html, legends,
   landlord, mapTones, movementText, normalized, playerColors, relation, svg, unitPaths,
 } from './store.mjs';
 import {
@@ -32,11 +32,6 @@ const DATA_VERSION = typeof __DATA_VERSION__ === 'string' ? __DATA_VERSION__ : '
 const VIEW_NORTH = 84;
 const VIEW_SOUTH = -58;
 
-const religionColors = new Map([
-  ['Christianity', 'christianity'], ['Islam', 'islam'], ['Buddhism', 'buddhism'], ['Hinduism', 'hinduism'],
-  ['Judaism', 'judaism'], ['Religiously unaffiliated', 'unaffiliated'],
-]);
-
 export function prepareFeature(feature) {
   feature.geometry.coordinates.forEach(polygon => polygon.forEach((ring, index) => {
     const clockwise = geoArea({ type: 'Polygon', coordinates: [ring] }) <= 2 * Math.PI;
@@ -45,7 +40,7 @@ export function prepareFeature(feature) {
   return feature;
 }
 
-export function governmentKey(nation) {
+function governmentKey(nation) {
   const gov = String(nation?.government ?? '');
   if (!gov || /unavailable|unrecorded/i.test(gov)) return 'noEvidence';
   if (/colonial|colonies|externally appointed|overseas|protection/i.test(gov)) return 'colony';
@@ -71,7 +66,7 @@ function economyKey(nation) {
 const faithKey = nation => !nation?.faith ? 'uninhabited' : nation.faith.share <= 50 ? 'mixedReligion' : nation.faith.top;
 const plagueKey = nation => { const ill = nation?.ill ?? 0; return ill >= 18 ? 'ill4' : ill >= 9 ? 'ill3' : ill >= 4 ? 'ill2' : ill > 0 ? 'ill1' : 'ill0'; };
 const prideKey = nation => { const level = nation?.pride ?? 0; return level >= 82 ? 'pride4' : level >= 60 ? 'pride3' : level >= 38 ? 'pride2' : level >= 18 ? 'pride1' : 'pride0'; };
-export const faithTitle = id => id === 'newfaith' ? app.state.world?.newFaith?.replace(/^./, letter => letter.toUpperCase()) ?? 'A new faith' : FAITHS[id] ?? id;
+const faithTitle = id => id === 'newfaith' ? app.state.world?.newFaith?.replace(/^./, letter => letter.toUpperCase()) ?? 'A new faith' : FAITHS[id] ?? id;
 
 const step = value => value >= 72 ? 'rich' : value >= 56 ? 'comfortable' : value >= 40 ? 'steady' : value >= 24 ? 'poor' : 'destitute';
 
@@ -94,21 +89,12 @@ function nationLegendKey(nation, view = app.mapView) {
     return strength >= 115 ? 'peak' : strength >= 70 ? 'middle' : 'valley';
   }
   if (view === 'relations') {
-    const centre = app.state.nationId || app.selected;
+    const centre = app.selected;
     if (nation.id === centre) return 'mine';
     const status = relation(centre, nation.id)?.status;
     return { allied: 'ally', rival: 'rival', proposed: 'proposal' }[status] || 'neutral';
   }
-  if (nation.id === app.state.nationId) return 'mine';
-  if (nation.owner) return 'held';
   return 'ai';
-}
-
-export function religionMapKey(record) {
-  if (record?.status === 'majority') return religionColors.get(record.majority) ?? 'otherReligion';
-  if (record?.status === 'mixed') return 'mixedReligion';
-  if (record?.status === 'uninhabited') return 'uninhabited';
-  return 'noEvidence';
 }
 
 export function religionMapLabel(record) {
@@ -190,7 +176,7 @@ function countryColor(nation) {
     return colors[strength >= 115 ? 'peak' : strength >= 70 ? 'middle' : 'valley'];
   }
   if (app.mapView === 'relations') {
-    const centre = app.state.nationId || app.selected;
+    const centre = app.selected;
     if (nation.id === centre) return colors.mine;
     const status = relation(centre, nation.id)?.status;
     return colors[{ allied: 'ally', rival: 'rival', proposed: 'proposal' }[status] || 'neutral'];
@@ -202,17 +188,12 @@ const hash = text => [...text].reduce((total, char) => (total * 31 + char.codePo
 
 // A country's own colour in the Control view, whoever may be occupying it.
 function controlColor(nation) {
-  if (nation.id === app.state.nationId) return colors.mine;
-  if (nation.owner) return playerColors[hash(String(nation.owner === true ? nation.id : nation.owner)) % playerColors.length];
   const tone = app.geometry.get(nation.id)?.tone;
   return mapTones[tone] ?? colors.open;
 }
 
 // The brighter colour that marks ground a country occupies.
 function occupantColor(id) {
-  if (id === app.state.nationId) return colors.mine;
-  const nation = app.nations.get(id);
-  if (nation?.owner) return controlColor(nation);
   return playerColors[hash(id) % playerColors.length];
 }
 
@@ -230,11 +211,6 @@ function hatch(base, stripe) {
     app.mapDefs.append(pattern);
   }
   return `url(#${id})`;
-}
-
-function visibleLosses(war, id) {
-  const now = Date.now() + app.clockOffset;
-  return war.reports?.find(report => report.unitLosses?.[id] && now >= report.at && now - report.at < 75_000);
 }
 
 function isPointOnAnyLand(a, b, preferredId) {
@@ -458,13 +434,6 @@ function paintWarMarker(war, anchor) {
   count.append(text);
   badge.append(count);
   marker.append(badge);
-  const reports = [...war.attackers, ...war.defenders].map(id => visibleLosses(war, id)).filter(Boolean);
-  if (reports.length) {
-    const at = Math.max(...reports.map(report => report.at));
-    badge.append(svg('circle', { cx: 12, cy: -11, r: 4, 'aria-hidden': 'true',
-      class: `force-loss${app.animatedLosses.get(war.id) === at ? '' : ' force-loss-pulse'}` }));
-    app.animatedLosses.set(war.id, at);
-  }
   app.forceLayer.append(marker);
 }
 
@@ -605,8 +574,7 @@ function paintWatchFleets(war, anchor, formations, front) {
     for (const [id, formation] of [[lead(ships?.known ?? []), ships], [lead(ships?.hidden ?? []), null]].filter(([found]) => found)) {
       const fleet = war.unitMarkers?.[id];
       const origin = app.features.get(id).properties.centroid;
-      const navalLoss = visibleLosses(war, id)?.unitLosses[id]?.ships > 0;
-      if (!origin || !(fleet?.sailing || fleet?.types.includes('ships') || navalLoss)) continue;
+      if (!origin || !(fleet?.sailing || fleet?.types.includes('ships'))) continue;
       const route = berthRoute(regionalWater(), screen(app.projection(origin)), target, taken, 60);
       // No water in view means no fleet can be shown near this battle.
       if (!route) continue;
@@ -627,37 +595,24 @@ export function renderForceDetail() {
     return;
   }
   const title = war.engagement?.name ?? 'Campaign not yet joined';
-  const participant = isParticipant(war);
-  let withheld = false;
   const item = id => {
     const force = war.unitMarkers?.[id];
-    const counts = force?.deployed;
     const types = force?.types ?? [];
-    // A unit type this country never committed is not listed as zero.
-    const keys = [...new Set([...Object.keys(counts ?? {}).filter(kind => counts[kind] > 0 || force.committed?.[kind] > 0), ...types])];
-    const composition = keys.map(kind => `<span class="force-detail-unit">
+    const composition = types.map(kind => `<span class="force-detail-unit">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="${unitPaths[kind]}"></path></svg>
-      ${UNIT_NAMES[kind]}${Object.hasOwn(counts ?? {}, kind) ? ` ${amount(counts[kind])}` : ''}</span>`).join('');
-    const loss = visibleLosses(war, id)?.unitLosses[id];
-    const losses = loss ? Object.entries(loss).map(([kind, count]) => `${UNIT_NAMES[kind]} ${amount(count)}`).join(' · ') : '';
-    const unconfirmed = keys.some(kind => !Object.hasOwn(counts ?? {}, kind));
-    withheld ||= unconfirmed;
-    const note = !unconfirmed ? (keys.length ? '' : '<span>Awaiting deployed force report.</span>')
-      : !participant ? '' : counts ? '<span>Some counts are unconfirmed.</span>' : '<span>Counts unconfirmed.</span>';
+      ${UNIT_NAMES[kind]}</span>`).join('');
     return `<li><strong>${html(app.nations.get(id)?.name ?? id)}</strong>
-      ${composition ? `<div class="force-detail-unit-list">${composition}</div>` : ''}
-      ${note}
-      ${force?.sailing ? '<span>Fleet en route</span>' : types.includes('ships') ? '<span>Fleet offshore</span>' : ''}${losses ? `<span class="force-loss-text">Recent losses · ${html(losses)}</span>` : ''}</li>`;
+      ${composition ? `<div class="force-detail-unit-list">${composition}</div>` : '<span>Awaiting deployed force report.</span>'}
+      ${force?.sailing ? '<span>Fleet en route</span>' : types.includes('ships') ? '<span>Fleet offshore</span>' : ''}</li>`;
   };
   const sides = ['attackers', 'defenders'].map(side =>
     `<section data-side="${side}"><h4>${html(coalitionName(war, side))}</h4><ul>${war[side].map(item).join('')}</ul></section>`).join('');
   const watching = app.watchView?.warId === war.id;
   const name = id => app.nations.get(id)?.name ?? id;
   const markup = `<header><div><strong>${html(name(war.attacker))} vs. ${html(name(war.defender))}</strong><p>${html(title)}</p><p>${html(movementText(war))}</p>
-    ${war.aim?.motive === 'coalition' ? '<p>A coalition formed against an aggressor.</p>' : ''}
     ${watching ? '' : button('Watch the front', 'watch-battle', { id: war.id }, 'primary')}</div>
     <button type="button" class="quiet force-close" data-cmd="close-force-map" aria-label="Close">${icon('close')}</button></header>
-    ${sides}${!participant && withheld ? '<p class="small subtle">Exact force counts are not public.</p>' : ''}`;
+    ${sides}<p class="small subtle">Exact force counts are not public.</p>`;
   if (app.forceDetailKey !== markup) {
     const focused = root.contains(document.activeElement);
     root.innerHTML = markup;
@@ -705,7 +660,7 @@ export function renderSearch() {
   }).join('') : '<p class="small subtle">No matching country.</p>';
 }
 
-export function mapReference(world) {
+function mapReference(world) {
   const map = world?.map;
   if (!map) return 'Modern reference · Natural Earth 5.1.2';
   const borders = map.label || map.source || `${map.year} border reference`;
@@ -795,7 +750,6 @@ export function createMapController({ renderDesk, onWatchChange }) {
         }
       }
       shape.classList.toggle('selected', id === app.selected);
-      shape.classList.toggle('mine', id === app.state.nationId);
       const filterKey = !watched && app.legendFilter?.view === app.mapView ? app.legendFilter.key : null;
       const matchesFilter = !filterKey || background
         || (filterKey === 'occupied' ? Boolean(occupier) : nationLegendKey(nation, app.mapView) === filterKey);
@@ -813,7 +767,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
       }
     }
     // A glow picks out the player's own country and the selected one.
-    for (const [id, kind] of [[app.state.nationId, 'mine'], [app.selected, 'selected']]) {
+    for (const [id, kind] of [[app.selected, 'selected']]) {
       const d = !watched && (app.edges.get(id) ?? app.shapes.get(id)?.getAttribute('d'));
       if (d) app.glowLayer.append(svg('path', { d, class: `map-glow ${kind}` }));
     }
@@ -861,8 +815,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     const swatch = (color, label) => `<span><i class="swatch" style="--color:${color}" aria-hidden="true"></i>${html(label)}</span>`;
     if (watched) {
       byId('legend').innerHTML = swatch(forceColors.attackers, coalitionName(watched, 'attackers')) + swatch(forceColors.defenders, coalitionName(watched, 'defenders'))
-        + '<span><i class="swatch watch-contested-swatch" aria-hidden="true"></i>Contested sector</span>'
-        + (isParticipant(watched) ? '<span>Unit bars show confirmed remaining strength</span>' : '');
+        + '<span><i class="swatch watch-contested-swatch" aria-hidden="true"></i>Contested sector</span>';
       return;
     }
     const activeKey = app.legendFilter?.view === app.mapView ? app.legendFilter.key : null;
@@ -927,7 +880,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
       return { k, x: width * (1 - k), y: clamp(height / 2 - (north + south) / 2 * k, height * (1 - k), 0) };
     }
     const k = clamp(height / (south - north), 1, 6);
-    const focus = countryShape(app.state.nationId)?.label ?? app.projection([10, 22]);
+    const focus = app.projection([10, 22]);
     return {
       k, x: clamp(width / 2 - focus[0] * k, width * (1 - k), 0),
       y: clamp(height / 2 - (north + south) / 2 * k, height * (1 - k), 0),
@@ -1108,7 +1061,7 @@ export function createMapController({ renderDesk, onWatchChange }) {
     if (!app.features.has(id) && !app.nations.has(id)) return;
     app.selected = id;
     // While a battle is on screen the desk keeps showing it.
-    if (app.activeTab !== 'foreign' && !app.watchView) app.activeTab = 'brief';
+    if (!app.watchView) app.activeTab = 'brief';
     pulseAt(id);
     if (center && app.projection && !app.watchView) frameCountry(id);
     renderDesk(true);

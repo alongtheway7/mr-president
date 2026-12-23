@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import atlas from '../src/map-catalog.generated.mjs';
-import { historicalPartyFor, partySeriesCode } from '../src/historical-party.mjs';
+import { historicalPartyFor } from '../src/historical-party.mjs';
 import { usPresidentialParties } from '../src/us-presidential-parties.mjs';
 
 test('every playable modern atlas entry has a named governing affiliation or documented alternative in 2020–2026', () => {
@@ -18,9 +18,6 @@ test('every playable modern atlas entry has a named governing affiliation or doc
 });
 
 test('historical identities resolve to appropriate past parties without inventing a missing record', () => {
-  assert.equal(partySeriesCode('Burma'), 'MMR');
-  assert.equal(partySeriesCode('Korea, Republic of'), 'KOR');
-  assert.equal(partySeriesCode('Korea'), 'KOR-UNIFIED');
   assert.equal(historicalPartyFor('Korea', 1880)?.party, 'Joseon royal court');
   assert.equal(historicalPartyFor('Congo', 1800), null);
   assert.equal(historicalPartyFor('Russian Empire', 1928), null);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { battleUpdateText, coalitionName, groupBattleLog, movementText } from '../src/ui/war-labels.mjs';
-import { BATTLE_ERAS, battleEra, battleLights } from '../src/battle-lights.mjs';
+import { battleEra, battleLights } from '../src/battle-lights.mjs';
 
 const names = { usa: 'United States of America', russia: 'Russia', canada: 'Canada', italy: 'Italy' };
 const nameOf = id => names[id];
@@ -70,7 +70,7 @@ test('build generates quantized TopoJSON files for every atlas', async () => {
 });
 
 test('armies are lights whose pattern shows the unit and the age, and which go out with losses', () => {
-  assert.deepEqual([1805, 1890, 1938, 2026].map(battleEra), BATTLE_ERAS);
+  assert.deepEqual([1805, 1890, 1938, 2026].map(battleEra), ['early', 'industrial', 'worldwar', 'modern']);
   for (const kind of ['troops', 'tanks', 'ships']) for (const year of [1805, 1890, 1938, 2026]) assert.ok(battleLights(kind, year).lights.length >= 3, `${kind} in ${year}`);
   assert.equal(battleLights('jets', 1805).lights.length, 0);
   assert.notDeepEqual(battleLights('troops', 1805).lights, battleLights('troops', 2026).lights);
