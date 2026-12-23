@@ -7,7 +7,8 @@ import { chronicle, loadCauses, loadChronicle, renderChronicle } from './ui/chro
 import { loadCountry, renderCountry } from './ui/country-view.mjs';
 import { alertFollowed, digestOf, follows, lastVisit, rememberVisit, switchAlerts, toggleFollow } from './ui/follow.mjs';
 import { openingOf, renderEnding, worldList } from './ui/timeline-view.mjs';
-import { companyLine, goalChoice, renderGenesis, renderRise } from './ui/genesis.mjs';
+import { companyLine, goalChoice, paceLine, renderGenesis, renderRise } from './ui/genesis.mjs';
+import { PACES } from './watcher/levels.mjs';
 import { icon, mark, tintFor } from './ui/icons.mjs';
 import { loadQuote, pleaCard, renderHand, renderInfluence, renderPowers } from './ui/powers-view.mjs';
 import { castAt, drawSky, pulseAt, pulseNews } from './ui/sky.mjs';
@@ -380,8 +381,10 @@ async function makeFavourite(id) {
 function renderTime() {
   const root = byId('time');
   const { clock, world } = app.state;
+  const labels = ['Slow', 'Steady', 'Fast', 'Swift'];
   const markup = clock && world ? `<button type="button" class="icon-button" data-cmd="pause" aria-label="${clock.paused ? 'Let time run' : 'Stop time'}" aria-pressed="${clock.paused}">${icon(clock.paused ? 'play' : 'pause')}</button>
-    <label><span class="visually-hidden">Speed</span><select data-clock>${clock.speeds.map((speed, index) => `<option value="${speed}"${speed === world.speed ? ' selected' : ''}>${['Slow', 'Steady', 'Fast'][index]}</option>`).join('')}</select></label>` : '';
+    <label><span class="visually-hidden">Speed</span><select data-clock>${clock.speeds.map((speed, index) => `<option value="${speed}"${speed === world.speed ? ' selected' : ''}>${labels[index] ?? `${speed}×`}</option>`).join('')}</select></label>
+    <button type="button" class="time-skip" data-cmd="skip-days" data-days="30" title="Leap forward 30 days">+30d</button>` : '';
   document.body.classList.toggle('paused', Boolean(clock?.paused && world));
   if (app.lastTime === markup) return;
   app.lastTime = markup;
@@ -451,10 +454,11 @@ document.addEventListener('change', event => {
     renderDesk(true);
   } else if (event.target.matches('[data-cast="war"]')) {
     app.casting.war = event.target.value || null;
-    app.casting.option = null;
+    if (POWERS[app.casting.power]?.options?.[0]?.[0] === 'attackers') app.casting.option = null;
     renderDesk(true);
   } else if (event.target.name === 'timeline' && event.target.form?.id === 'genesis') event.target.form.querySelector('#moment-choice').innerHTML = goalChoice(event.target.value);
   else if (event.target.name === 'rivals' && byId('company')) document.querySelectorAll('#company').forEach(node => { node.textContent = companyLine(event.target.value); });
+  else if (event.target.name === 'pace' && byId('pace-about')) document.querySelectorAll('#pace-about').forEach(node => { node.textContent = paceLine(event.target.value); });
   else if (event.target.matches('[data-away]')) act('clock', { whenAway: event.target.checked ? 'pause' : 'run' }, event.target.checked ? 'It will wait for you.' : 'It will go on without you, for three days.');
 });
 
@@ -465,7 +469,8 @@ function pickTarget(id) {
   if (!casting?.picking || app.activeTab !== 'powers' || !app.nations.get(land)?.life) return false;
   casting[casting.picking] = land;
   pulseAt(id);
-  const pair = POWERS[casting.power].target === 'pair';
+  const power = POWERS[casting.power];
+  const pair = power.target === 'pair';
   casting.picking = pair && !casting.other ? 'other' : pair && !casting.target ? 'target' : null;
   renderDesk(true);
   return true;
@@ -521,7 +526,7 @@ async function handleCommand(target) {
     case 'power': {
       const power = POWERS[id];
       app.casting = { power: id, target: fields.target ?? null, other: fields.other ?? null, war: fields.war ?? null, fate: fields.fate ?? null, option: fields.option ?? null, boost: 0 };
-      if (!['war', 'fate'].includes(power.target) && !app.casting.target) app.casting.picking = 'target';
+      if ((!['war', 'fate'].includes(power.target) || power.ally) && !app.casting.target) app.casting.picking = 'target';
       else if (power.target === 'pair' && !app.casting.other) app.casting.picking = 'other';
       if (!app.watchView) app.activeTab = 'powers';
       else mapController.closeBattleWatch(true), app.activeTab = 'powers';
@@ -569,6 +574,26 @@ async function handleCommand(target) {
     case 'favour':
       await makeFavourite(id);
       break;
+    case 'doctrine': {
+      const nationId = fields.nation;
+      if (await act('doctrine', { nation: nationId, doctrine: id }, 'Its rulers feel a new purpose.')) {
+        if (app.country?.id === nationId) app.country.at = 0;
+        loadCountry(nationId, refreshDesk);
+        renderDesk(true);
+      }
+      break;
+    }
+    case 'pace':
+      await act('pace', { pace: id }, `Divine reach: ${PACES[id]?.name ?? id}.`);
+      break;
+    case 'skip-days': {
+      const days = Number(fields.days) || 30;
+      if (await act('clock', { skipDays: days }, `${days} days pass.`)) {
+        if (app.country) app.country.at = 0;
+        renderDesk(true);
+      }
+      break;
+    }
     case 'domain':
       await act('domain', { domain: id }, 'You feel it settle.');
       break;
@@ -795,12 +820,12 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   if (form.id === 'genesis') {
     event.preventDefault();
-    const { name, sigil, year, rivals, timeline, goal } = fieldValues(form);
+    const { name, sigil, year, rivals, pace, timeline, goal } = fieldValues(form);
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     button.textContent = 'The world is turning…';
     const again = form.dataset.again === 'true';
-    if (!await post('/api/action', { type: 'newWorld', name, sigil, rivals, ...(timeline ? { timeline, goal } : { year }), ...(!again ? {} : (app.state.worlds?.length ?? 0) < (app.state.worldsMost ?? 3) ? { keep: true } : { confirm: true }) })) {
+    if (!await post('/api/action', { type: 'newWorld', name, sigil, rivals, pace, ...(timeline ? { timeline, goal } : { year }), ...(!again ? {} : (app.state.worlds?.length ?? 0) < (app.state.worldsMost ?? 3) ? { keep: true } : { confirm: true }) })) {
       button.disabled = false;
       button.textContent = 'Try again';
     } else {

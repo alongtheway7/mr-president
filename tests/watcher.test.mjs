@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceWorld, emit, makeWorld, viewWorld } from '../src/world.mjs';
-import { enableLivingWorld } from '../src/features/living.mjs';
-import { enterWorld, recordOf, viewWatcher, WATCHER_ACTIONS, witness } from '../src/features/watcher.mjs';
+import { countryDetails, enableLivingWorld } from '../src/features/living.mjs';
+import { enterWorld, recordOf, riseOf, viewWatcher, WATCHER_ACTIONS, witness } from '../src/features/watcher.mjs';
 import { cast, changeDevotion, settle } from '../src/watcher/acts.mjs';
-import { influenceCap, levelAt, MAX_LEVEL, pointsFor, rankAt, unspentPoints } from '../src/watcher/levels.mjs';
+import { influenceCap, influencePerDay, levelAt, MAX_LEVEL, pointsFor, rankAt, unspentPoints } from '../src/watcher/levels.mjs';
 import { CERTAIN, BOOSTS, POWERS, quote } from '../src/watcher/powers.mjs';
 import { attackerOdds, FATE_MOST, fateOf, SWAY_MOST, swayOf } from '../src/watcher/pushes.mjs';
+import { combatPower } from '../src/battle-units.mjs';
 import { callable } from '../src/people.mjs';
 import { answerOffer } from '../src/watcher/rivals.mjs';
 import { beginPlague } from '../src/currents/health.mjs';
@@ -36,7 +37,9 @@ test('levels rise as planned and top out', () => {
   for (let level = 1; level < MAX_LEVEL; level += 1) total += pointsFor(level);
   assert.equal(levelAt(total).level, MAX_LEVEL);
   assert.deepEqual(levelAt(total + 1e6).needed, null);
-  assert.deepEqual([influenceCap(1), influenceCap(30)], [160, 800]);
+  assert.deepEqual([influenceCap(1), influenceCap(30)], [300, 3000]);
+  assert.deepEqual([influencePerDay(1), influencePerDay(30)], [4, 40]);
+  assert.ok(influencePerDay(30) - influencePerDay(15) > influencePerDay(15) - influencePerDay(1), 'growth accelerates at higher levels');
   assert.deepEqual([1, 7, 13, 19, 25].map(level => rankAt(level).id), ['shade', 'presence', 'spirit', 'demigod', 'god']);
 });
 
@@ -262,13 +265,82 @@ test('watching pays a little, once, and never past the cap', () => {
   assert.equal(made.watcher.god.influence, 30);
   witness(made);
   assert.equal(made.watcher.god.influence, 30);
-  made.watcher.god.influence = 159;
+  made.watcher.god.influence = 299;
   emit(made, 'war', 'Another.', start, { level: 'headline', nations: ['peru'] });
   witness(made);
-  assert.equal(made.watcher.god.influence, 160);
-  made.watcher.god.influence = 300;
+  assert.equal(made.watcher.god.influence, 300);
+  made.watcher.god.influence = 500;
   advanceWorld(made, start + HOUR);
-  assert.equal(made.watcher.god.influence, 300, 'what is above the cap is not taken away');
+  assert.equal(made.watcher.god.influence, 500, 'what is above the cap is not taken away');
+});
+
+test('targeted war powers start wars, draw in allies, and settle ceasefires', () => {
+  const made = world('off', { ...strong });
+  made.wars = [];
+  calm(made, 'france');
+  calm(made, 'spain');
+  calm(made, 'italy');
+  const drum = cast(made, made.watcher.god, { power: 'incite', target: 'france', other: 'spain' }, start, say(made));
+  drum.odds = 1;
+  settle(made, made.watcher.god, drum, start, say(made));
+  assert.equal(drum.status, 'worked');
+  const war = made.wars.find(item => item.status !== 'ended' && item.attacker === 'france' && item.defender === 'spain');
+  assert.ok(war, 'France declared war on Spain');
+
+  const callAlly = cast(made, made.watcher.god, { power: 'rally', war: war.id, target: 'italy', option: 'attackers' }, start, say(made));
+  callAlly.odds = 1;
+  settle(made, made.watcher.god, callAlly, start, say(made));
+  assert.equal(callAlly.status, 'worked');
+  assert.ok(war.attackers.includes('italy'), 'Italy joined France');
+
+  war.progress = .45;
+  const halt = cast(made, made.watcher.god, { power: 'ceasefire', war: war.id, option: 'truce' }, start, say(made));
+  halt.odds = 1;
+  settle(made, made.watcher.god, halt, start, say(made));
+  assert.equal(halt.status, 'worked');
+  assert.equal(war.status, 'ended');
+  assert.ok(made.nations.spain.territoryHoldings?.includes('france'), 'captured borderlands kept under ceasefire');
+});
+
+test('nation-building powers, doctrines, and Almighty mode raise strength and capabilities', () => {
+  const made = world('off', { ...strong });
+  const nation = calm(made, 'peru');
+  WATCHER_ACTIONS.favour(made, { nation: 'peru' }, start);
+  const beforePower = combatPower(nation);
+  const beforeBase = nation.life.base;
+  const beforeTech = nation.techLevel;
+  const beforePop = nation.population;
+
+  for (const power of ['arm', 'fortify', 'enrich', 'enlighten', 'flourish']) {
+    const act = cast(made, made.watcher.god, { power, target: 'peru' }, start, say(made));
+    act.odds = 1;
+    settle(made, made.watcher.god, act, start, say(made));
+    assert.equal(act.status, 'worked', power);
+  }
+  assert.ok(combatPower(nation) > beforePower + 8, 'combat power rose significantly');
+  assert.ok((nation.factories ?? 0) >= 2 && (nation.defenseLevel ?? 0) >= 1);
+  assert.ok(nation.life.base > beforeBase && nation.techLevel > beforeTech && nation.population > beforePop);
+  assert.ok(riseOf(made, made.watcher.god.favourites[0]) > 10, 'strength and growth count toward favourite rise');
+
+  const details = countryDetails(made, nation);
+  assert.ok(details.capabilities && details.capabilities.units.troops > 0 && details.capabilities.factories >= 2);
+
+  // Sabotage weakens a rival's arsenal.
+  const foe = calm(made, 'chile');
+  const foeBefore = combatPower(foe);
+  const raid = cast(made, made.watcher.god, { power: 'sabotage', target: 'chile' }, start, say(made));
+  raid.odds = 1;
+  settle(made, made.watcher.god, raid, start, say(made));
+  assert.ok(combatPower(foe) < foeBefore);
+
+  // Doctrines steer national focus, and Almighty mode removes fatigue and unlocks 5 favourites.
+  WATCHER_ACTIONS.doctrine(made, { nation: 'peru', doctrine: 'militarize' });
+  assert.equal(countryDetails(made, nation).divine.doctrine, 'militarize');
+  WATCHER_ACTIONS.pace(made, { pace: 'almighty' });
+  assert.equal(viewWatcher(made).slots, 5);
+  assert.equal(quote(made, made.watcher.god, { power: 'arm', target: 'peru' }).tired, 0);
+  WATCHER_ACTIONS.doctrine(made, { nation: 'chile', doctrine: 'fortify' });
+  assert.equal(made.watcher.doctrines.chile, 'fortify');
 });
 
 test('a world nobody owns has no gods in it', () => {

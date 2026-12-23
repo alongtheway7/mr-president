@@ -360,6 +360,67 @@ export const endHistoricWar = (world, war, result, now, emit) => finishWar(world
 // Ends a war where it stands, without a winner.
 export const callTruce = (world, war, now, emit) => finishWar(world, war, 'peace', now, emit);
 
+// Starts a war willed by a god between two nations, or marks the target if one is already fighting elsewhere.
+export function declareDivineWar(world, nation, other, now, emit, details = {}) {
+  const key = relationKey(nation.id, other.id);
+  recordRelation(world, nation.id, other.id, 'rival', now, { rivalBy: [nation.id] });
+  (world.relationOverrides ??= {})[key] = true;
+  if (nation.occupiedBy || other.occupiedBy || conflict(world, nation.id) || conflict(world, other.id)) {
+    if (nation.life) nation.life.warTarget = other.id;
+    return emit('diplomacy', `${nation.name} vows to settle accounts with ${other.name} as soon as its hands are free.`, { level: 'story', nations: [nation.id, other.id], ...details });
+  }
+  if (nation.life?.warTarget === other.id) delete nation.life.warTarget;
+  const event = emit('war', `${nation.name} declared war on ${other.name}.`, { level: 'headline', nations: [nation.id, other.id], ...details });
+  world.wars.unshift({
+    id: crypto.randomUUID(), attacker: nation.id, defender: other.id, attackers: [nation.id], defenders: [other.id],
+    declaredAt: now, startsAt: now, status: 'active', progress: 0, defenseProgress: 0, battleDays: 0,
+    ...(event?.id ? { causeEvent: event.id } : {}),
+  });
+  return event;
+}
+
+// Draws a third country into an ongoing war on a chosen side, breaking opposing alliances if needed.
+export function interveneInWar(world, nation, war, side, now, emit, details = {}) {
+  if (!war || war.status === 'ended' || (side !== 'attackers' && side !== 'defenders')) return null;
+  if (nation.occupiedBy || conflict(world, nation.id) || war[side].length >= sideLimit) return null;
+  for (const enemyId of war[otherSide(side)]) {
+    if (relation(world, nation.id, enemyId)?.status === 'allied') {
+      const key = relationKey(nation.id, enemyId);
+      delete world.relations[key];
+      (world.relationOverrides ??= {})[key] = true;
+    }
+  }
+  const enemyLeader = war[otherSide(side) === 'attackers' ? 'attacker' : 'defender'];
+  if (!relation(world, nation.id, enemyLeader)) {
+    recordRelation(world, nation.id, enemyLeader, 'rival', now, { rivalBy: [nation.id] });
+    (world.relationOverrides ??= {})[relationKey(nation.id, enemyLeader)] = true;
+  }
+  war[side].push(nation.id);
+  (war.joinedAt ??= {})[nation.id] = now;
+  const timeline = war.engagement ? (war.engagement.timeline ??= []) : (war.pendingArrivals ??= []);
+  timeline.push({ type: 'arrival', id: nation.id, side, at: now });
+  if (war.allyCalls?.[nation.id]) war.allyCalls[nation.id] = { ...war.allyCalls[nation.id], status: 'joined' };
+  const friend = world.nations[side === 'attackers' ? war.attacker : war.defender];
+  return emit('war', `${nation.name} joined the war on ${friend.name}’s side.`, { level: 'headline', nations: [nation.id, friend.id], ...details });
+}
+
+// Settles a single war by divine ceasefire, either freezing current sector gains or restoring pre-war lines.
+export function settleWarPeace(world, war, whitePeace, now, emit, details = {}) {
+  if (!war || war.status === 'ended') return null;
+  const control = frontControl(war);
+  if (!whitePeace && control.side && control.count > 0) {
+    war.settlement = { side: control.side, count: Math.min(control.count, Math.max(1, control.total - 1)) };
+  } else {
+    delete war.settlement;
+  }
+  let lastEvent = null;
+  finishWar(world, war, 'peace', now, (kind, message, extra) => {
+    lastEvent = emit(kind, message, { level: 'headline', nations: [war.attacker, war.defender], ...extra, ...details });
+    return lastEvent;
+  });
+  return lastEvent;
+}
+
 // Taking back what another country holds is not conquest.
 const holds = (holder, nation) => nation.occupiedBy === holder.id || Boolean(nation.territoryHoldings?.includes(holder.id));
 
@@ -373,7 +434,8 @@ function finishWar(world, war, result, now, emit, endReason = 'ceasefire') {
       result = 'peace';
     }
     const days = Math.max(1, Math.round(war.battleDays));
-    emit = because(emit, `It was decided after ${days} ${days === 1 ? 'day' : 'days'} of fighting.`, pushEvents(war.fates));
+    const causes = [...(war.causeEvent ? [war.causeEvent] : []), ...pushEvents(war.fates)];
+    emit = because(emit, `It was decided after ${days} ${days === 1 ? 'day' : 'days'} of fighting.`, causes);
   }
   const previous = sectorControllers(world, war);
   const battleResult = endReason === 'ceasefire' ? 'ceasefire' : result === 'peace' ? 'draw' : result;
@@ -883,36 +945,49 @@ function reviewRegion(world, region, key, to, emit) {
   const ready = new Set(free.map(nation => nation.id));
   const pacts = status => Object.values(world.relations).filter(entry => entry.status === status && !entry.historical &&
     entry.countries.some(id => mine.has(id)) && entry.countries.every(id => ready.has(id)));
+  const doctrineOf = id => world.watcher?.doctrines?.[id] ?? null;
   if (roll < .11) {
+    const now = domesticTime(world, to);
+    const agitated = id => {
+      const n = world.nations[id];
+      return Boolean(n && (markOf(n, 'clash', now) || (n.life?.lean?.until > now && n.life.lean.to === 'war') || n.life?.warTarget || ['militarize', 'conquer'].includes(doctrineOf(id))));
+    };
+    const warRivals = Object.values(world.relations).filter(entry => entry.status === 'rival' &&
+      (!entry.historical || entry.countries.some(agitated)) &&
+      entry.countries.some(id => mine.has(id)) && entry.countries.every(id => ready.has(id)));
     const wars = world.wars.filter(war => war.status !== 'ended' && !war.history).length;
     const held = Object.values(world.nations).filter(nation => nation.occupiedBy).length;
-    if (wars >= (world.timeline ? 2 : LIVING_WARS.most) || held > Object.keys(world.nations).length * LIVING_WARS.occupiedShare) return;
-    const now = domesticTime(world, to);
     let best = null;
-    for (const entry of pacts('rival')) {
+    for (const entry of warRivals) {
       for (const [first, second] of [entry.countries, [...entry.countries].reverse()].map(pair => pair.map(id => world.nations[id]))) {
         const ratio = (combatPower(first) || 1) / (combatPower(second) || 1);
+        const doc = doctrineOf(first.id);
+        const docPush = doc === 'conquer' ? .9 : doc === 'militarize' ? .55 : doc === 'fortify' ? -.8 : 0;
+        const targeted = first.life.warTarget === second.id ? 1.5 : 0;
         const appetite = next() + (hasTrait(first, 'warlike') ? .7 : 0) + (hasTrait(first, 'reckless') ? .4 : 0) + (markOf(first, 'clash', now) ? .5 : 0) + (first.life.lean?.until > now ? { war: .7, peace: -.9 }[first.life.lean.to] ?? 0 : 0) +
-          clamp(Math.log2(ratio) * .3, -.8, .4) - (Math.log2((second.population || 1) / (first.population || 1)) > 2 ? .6 : 0) -
+          docPush + targeted + clamp(Math.log2(ratio) * .3, -.8, .4) - (Math.log2((second.population || 1) / (first.population || 1)) > 2 ? .6 : 0) -
           // The world watches over a country in its first year and a half.
           (second.life.bornAt && now - second.life.bornAt < 540 * GAME_DAY ? 1.1 : 0);
-        if (appetite > (best?.appetite ?? .75) && !declarationBlocker(world, first, second, to)) best = { appetite, first, second };
+        if (appetite > (best?.appetite ?? .75) && !declarationBlocker(world, first, second, to)) best = { appetite, first, second, pushed: targeted > 0 || docPush > 0 || (first.life.lean?.until > now && first.life.lean.to === 'war') };
       }
     }
-    if (best) {
-      const clash = markOf(best.first, 'clash', now);
-      const why = clash?.message || (hasTrait(best.first, 'warlike') ? `${best.first.leader} has wanted this war for a long time.` : 'The two countries have been rivals for years.');
-      declare(world, best.first, best.second, to, because(emit, why, [clash?.event, best.first.life.lean?.to === 'war' && best.first.life.lean.until > now ? best.first.life.lean.event : null].filter(Boolean)), undefined, { why });
-    }
+    if (!best) return;
+    const cap = (world.timeline ? 2 : LIVING_WARS.most) + (best.pushed ? 3 : 0);
+    if (wars >= cap || (!best.pushed && held > Object.keys(world.nations).length * LIVING_WARS.occupiedShare)) return;
+    if (best.first.life.warTarget === best.second.id) delete best.first.life.warTarget;
+    const clash = markOf(best.first, 'clash', to && now);
+    const why = clash?.message || (hasTrait(best.first, 'warlike') ? `${best.first.leader} has wanted this war for a long time.` : 'The two countries have been rivals for years.');
+    declare(world, best.first, best.second, to, because(emit, why, [clash?.event, best.first.life.lean?.to === 'war' && best.first.life.lean.until > now ? best.first.life.lean.event : null].filter(Boolean)), undefined, { why });
     return;
   }
   if (roll < .24) {
-    const hostile = roll < .17;
     for (const nation of locals) {
+      const doc = doctrineOf(nation.id);
+      const hostile = doc === 'conquer' ? true : doc === 'fortify' ? false : roll < .17;
       const other = free.find(entry => entry.id !== nation.id && nearby(nation, entry) && !relation(world, nation.id, entry.id));
       if (!other) continue;
-      if (hostile) pact(world, nation, other, 'rival', to, because(emit, hasTrait(nation, 'paranoid') ? `${nation.leader} sees enemies everywhere.` : `An old quarrel over the border between them has flared up.`));
-      else if (!allianceLimitBlocker(world, nation, other) && wouldAlly(world, nation, other)) pact(world, nation, other, 'proposeAlliance', to, because(emit, nation.democratic === other.democratic ? 'Their governments see the world the same way.' : 'Both fear the same neighbours.'));
+      if (hostile) pact(world, nation, other, 'rival', to, because(emit, doc === 'conquer' ? `${nation.name} is looking for room to grow.` : hasTrait(nation, 'paranoid') ? `${nation.leader} sees enemies everywhere.` : `An old quarrel over the border between them has flared up.`));
+      else if (!allianceLimitBlocker(world, nation, other) && (doc === 'fortify' || wouldAlly(world, nation, other))) pact(world, nation, other, 'proposeAlliance', to, because(emit, nation.democratic === other.democratic ? 'Their governments see the world the same way.' : 'Both fear the same neighbours.'));
       else continue;
       return;
     }

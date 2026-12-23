@@ -812,3 +812,24 @@ dialog::backdrop { background: color-mix(in srgb, var(--void) 78%, transparent);
 .plea { grid-template-columns: auto 1fr; gap: 14px; border: 1px solid var(--edge); }
 .plea p + p { margin-top: 4px; }
 .era .text-button { justify-self: start; margin-top: 6px; }
+
+/* National capabilities, doctrines and pacing */
+.time-skip { min-height: 32px; padding: 3px 10px; border: 1px solid var(--edge); border-radius: 999px; background: none; color: var(--mist); font-size: var(--t-tiny); font-weight: 680; }
+.time-skip:hover { background: var(--press); color: var(--moon); }
+.world-controls { display: grid; gap: 14px; }
+.world-controls > h3 + * { margin-top: 0; }
+.capabilities { display: grid; gap: 12px; }
+.unit-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.unit-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--hair); border-radius: 999px; background: var(--raise); font-size: var(--t-tiny); font-variant-numeric: tabular-nums; }
+.unit-pill b { color: var(--mist); font-weight: 600; }
+.cap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.cap-grid div { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--hair); border-radius: 10px; background: var(--ink); }
+.cap-grid dt { color: var(--mist); font-size: var(--t-tiny); }
+.cap-grid dd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+.cap-grid dd span { color: var(--mist); font-size: var(--t-tiny); }
+.doctrine-box { display: grid; gap: 8px; width: 100%; padding: 12px; border: 1px solid var(--hair); border-radius: 14px; background: var(--ink); }
+.doctrines { display: flex; flex-wrap: wrap; gap: 6px; }
+.doctrine-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 11px; border: 1px solid var(--edge); border-radius: 999px; background: var(--raise); color: var(--mist); font-size: var(--t-tiny); font-weight: 640; transition: background var(--quick), border-color var(--quick), color var(--quick); }
+.doctrine-btn .i { width: 15px; height: 15px; }
+.doctrine-btn:hover { background: var(--press); color: var(--moon); }
+.doctrine-btn[aria-pressed="true"] { background: var(--moon); border-color: var(--moon); color: var(--void); }

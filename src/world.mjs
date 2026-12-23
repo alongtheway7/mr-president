@@ -315,8 +315,9 @@ export function viewReference(world) {
 
 const tenth = value => Math.round(value * 10) / 10;
 
-export function viewWorld(world, { compact = false } = {}) {
+export function viewWorld(world, options = {}) {
   if (!world) return { world: null };
+  const compact = Boolean(options?.compact);
   const fields = compact ? livePublicFields : publicFields;
   const fighting = fightingNations(world);
   const domesticNow = domesticTime(world, world.lastTick);

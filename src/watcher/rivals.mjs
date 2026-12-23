@@ -58,6 +58,12 @@ function wishes(world, rival, nature, next, now, gentle) {
     const { stability, prosperity } = nation.life;
     const harm = own.has(target) ? 0 : yours.has(target) ? (spared ? 0 : rival.mood < -30 ? 3 : .6) : 1;
     want('bless', mine * (prosperity < 45 ? 1.5 : .5), { target });
+    want('enrich', own.has(target) ? 1.2 : 0, { target });
+    want('arm', own.has(target) ? 1.2 : 0, { target });
+    want('fortify', own.has(target) && (nation.defenseLevel ?? 0) < 6 ? 1 : 0, { target });
+    want('enlighten', own.has(target) && (nation.techLevel ?? 0) < 85 ? .9 : 0, { target });
+    want('flourish', own.has(target) ? .8 : 0, { target });
+    want('sabotage', harm * .4, { target });
     want('soothe', mine * (stability < 45 ? 1.5 : .2), { target });
     want('heal', markOf(nation, 'ill', now) ? mine * 2 : 0, { target });
     want('ward', own.has(target) && !(nation.ward?.until > now) ? 1 : 0, { target });

@@ -30,16 +30,34 @@ export function levelAt(points) {
 }
 export const rankAt = level => RANKS.findLast(rank => level >= rank.from);
 
-const between = (level, low, high) => low + (high - low) * (level - 1) / (MAX_LEVEL - 1);
-export const influenceCap = level => Math.round(between(level, 160, 800) / 10) * 10;
-// Each game day. At 192×, a real hour holds eight game days: about 3 an hour at first and 20 at the top.
-export const influencePerDay = level => between(level, .4, 2.5);
+const progressOf = level => Math.max(0, Math.min(1, (level - 1) / (MAX_LEVEL - 1)));
+export const influenceCap = level => {
+  const p = progressOf(level);
+  return Math.round((300 + 2100 * p + 600 * p ** 2) / 10) * 10;
+};
+// Each game day. Starts 10× higher than before (4/day, ~32/hr at Fast) and accelerates steeply up to 40/day at level 30.
+export const influencePerDay = level => {
+  const p = progressOf(level);
+  return Math.round((4 + 24 * p + 12 * p ** 2) * 100) / 100;
+};
+export const PACES = {
+  classic: { name: 'Measured', income: .25, cap: .6, start: 60, fatigue: 1, swapDays: 730, about: 'Influence builds slowly; every act must be weighed.' },
+  standard: { name: 'Abundant', income: 1, cap: 1, start: 160, fatigue: 1, swapDays: 180, about: 'Rich Influence growth that accelerates sharply as you rise.' },
+  almighty: { name: 'Almighty', income: 3, cap: 2, start: 600, fatigue: 0, swapDays: 0, slots: 5, about: 'Overflowing Influence, five favourites, guide any nation, and no cooldowns.' },
+};
+export const DOCTRINES = {
+  militarize: { name: 'Prepare for war', icon: 'war', about: 'Builds factories and defenses, expands the army, and hungers for battle.' },
+  conquer: { name: 'Expand borders', icon: 'clash', about: 'Arms heavily, picks quarrels with neighbours, and marches when ready.' },
+  prosper: { name: 'Build wealth', icon: 'market', about: 'Invests in infrastructure, trade, and lasting national prosperity.' },
+  enlighten: { name: 'Seek knowledge', icon: 'idea', about: 'Raises schools, advances technology, and modernises equipment.' },
+  fortify: { name: 'Hold the peace', icon: 'ward', about: 'Strengthens defenses and order, seeks allies, and avoids reckless wars.' },
+};
 // A temple is Influence spent once that pays for as long as it stands, and pays more the more its people love you.
 export const TEMPLE_NEEDS = 25; // devotion
 export const TEMPLE_KEEPS = 8;
 export const templesAt = level => 1 + Math.floor(level / 2);
 export const templeCost = standing => 40 + standing * 20;
-export const templePays = devotion => .12 + Math.min(100, devotion) * .0014;
-export const favouritesAt = level => level >= 19 ? 3 : level >= 7 ? 2 : 1;
+export const templePays = devotion => 1.2 + Math.min(100, devotion) * .018;
+export const favouritesAt = (level, pace = 'standard') => PACES[pace]?.slots ?? (level >= 22 ? 5 : level >= 15 ? 4 : level >= 8 ? 3 : level >= 3 ? 2 : 1);
 export const domainPoints = domains => Object.values(domains ?? {}).reduce((sum, value) => sum + value, 0);
 export const unspentPoints = god => Math.max(0, levelAt(god.points).level - domainPoints(god.domains));

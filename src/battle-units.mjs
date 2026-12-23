@@ -81,6 +81,28 @@ export function restoreMilitary(nation, share) {
   }
 }
 
+export function bolsterMilitary(nation, year, share = .28, growth = .12) {
+  const pool = nation.militaryPool;
+  if (!pool) return;
+  const estimates = estimatedFormations(nation, year);
+  for (const kind of kinds) {
+    const nextBase = Math.max(estimates[kind], Math.round((pool.baseline[kind] ?? 0) * (1 + growth)));
+    if (nextBase > (pool.baseline[kind] ?? 0)) pool.baseline[kind] = nextBase;
+    if (pool.baseline[kind] > 0) {
+      pool.available[kind] = Math.min(pool.baseline[kind], (pool.available[kind] ?? 0) + Math.max(1, pool.baseline[kind] * share));
+    }
+  }
+}
+
+export function sabotageMilitary(nation, share = .22) {
+  const pool = nation.militaryPool;
+  if (!pool) return;
+  for (const kind of kinds) {
+    const floor = kind === 'troops' ? Math.min(100, pool.available[kind] ?? 0) : 0;
+    pool.available[kind] = Math.max(floor, Math.floor((pool.available[kind] ?? 0) * (1 - share)));
+  }
+}
+
 export function replenishMilitary(nation, year, days, speedMultiplier = 1) {
   const pool = nation.militaryPool;
   if (!pool || days <= 0) return;

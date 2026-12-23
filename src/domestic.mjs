@@ -781,12 +781,25 @@ function queueProject(n, project, now) {
   n.projects.push({ id: project.id, name: project.name, endsAt: now + project.days * speed * REAL_GAME_DAY });
 }
 
-function aiProject(n, now) {
+const DOCTRINE_PROJECTS = {
+  militarize: ['factory', 'defense', 'infrastructure'],
+  conquer: ['factory', 'defense', 'infrastructure'],
+  prosper: ['infrastructure', 'services', 'schools'],
+  enlighten: ['schools', 'institutions', 'infrastructure'],
+  fortify: ['defense', 'institutions', 'services'],
+};
+
+function aiProject(n, now, world = null) {
   if (now < n.nextAiProjectAt || n.projects.length) return;
   const seed = hash(`${n.id}:${Math.floor(now / (10 * REAL_GAME_DAY))}`);
-  const project = n.happiness < 53 ? RULES.projects[0] : RULES.projects[seed % RULES.projects.length];
-  if (!projectMaxed(n, project) && n.treasury >= projectCost(n, project) * 2) queueProject(n, project, now);
-  n.nextAiProjectAt = now + (17 + seed % 15) * REAL_GAME_DAY;
+  const doctrine = world?.watcher?.doctrines?.[n.id];
+  const preferred = DOCTRINE_PROJECTS[doctrine]
+    ?.map(id => catalogItem(RULES.projects, id))
+    .find(item => item && !projectMaxed(n, item) && n.treasury >= projectCost(n, item) * 1.35);
+  const project = preferred ?? (n.happiness < 53 ? RULES.projects[0] : RULES.projects[seed % RULES.projects.length]);
+  const reserve = preferred ? 1.35 : 2;
+  if (!projectMaxed(n, project) && n.treasury >= projectCost(n, project) * reserve) queueProject(n, project, now);
+  n.nextAiProjectAt = now + ((preferred ? 10 : 17) + seed % (preferred ? 9 : 15)) * REAL_GAME_DAY;
 }
 
 // Forces a change of leader outside an election. Returns the new leader's name.
@@ -828,7 +841,7 @@ export function advanceDomestic(n, world, from, to, active, emit = noNews) {
   if (!active) return;
   const days = (to - from) / REAL_GAME_DAY;
   driftMood(n, world, days);
-  aiProject(n, to);
+  aiProject(n, to, world);
   if (world.living && n.life) governAlone(n, world, to, days, emit);
 }
 

@@ -1,6 +1,8 @@
 // One country on one screen: its condition, its leader, how it is moving, who it loves and hates, and what may come next.
+import { UNIT_NAMES } from '../battle-units.mjs';
 import { CONDITIONS } from '../pulse.mjs';
 import { TRAITS } from '../leaders.mjs';
+import { DOCTRINES } from '../watcher/levels.mjs';
 import { follows } from './follow.mjs';
 import { conditionTint, icon, tintFor } from './icons.mjs';
 import { app, colors, html, request, shortDate, gameDate, units, warsFor, coalitionName } from './store.mjs';
@@ -72,21 +74,51 @@ const MARKS = {
 };
 const MARK_TINT = { sickness: 'plague', unrest: 'revolt', clash: 'war', hunger: 'revolt', boom: 'thriving', resource: 'thriving', faith: 'faith' };
 
+// Military formations, technology, readiness and industrial capacity.
+function capabilitiesCard(cap) {
+  if (!cap) return '';
+  const unitRows = cap.units ? Object.entries(UNIT_NAMES)
+    .filter(([kind]) => kind === 'troops' || (cap.units[kind] ?? 0) > 0)
+    .map(([kind, label]) => `<span class="unit-pill"><b>${label}</b> ${units(cap.units[kind] ?? 0)}</span>`).join('') : '';
+  return `<section class="capabilities"><h3>Strength and industry</h3>
+    ${unitRows ? `<div class="unit-pills">${unitRows}</div>` : ''}
+    <dl class="cap-grid">
+      <div><dt>Technology</dt><dd><strong>${cap.tech}</strong><span>/100</span></dd></div>
+      <div><dt>Readiness</dt><dd><strong>+${cap.defense * 4}%</strong><span>lvl ${cap.defense}/10</span></dd></div>
+      <div><dt>Armouries</dt><dd><strong>${cap.factories}</strong><span>${cap.factories === 1 ? 'factory' : 'factories'}</span></dd></div>
+      <div><dt>Battle fronts</dt><dd><strong>${cap.fronts}</strong><span>${cap.economy.replace(' economy', '')}</span></dd></div>
+    </dl></section>`;
+}
+
 // What this country is to a god, and what a god can do to it.
 function divine(nation, facts) {
   const own = watcher();
   if (!own || !nation.life) return '';
   const favourite = own.favourites.find(item => item.nation === nation.id);
-  const { election, devotion = 0 } = facts ?? {};
+  const { election, devotion = 0, doctrine = null, canGuide = false } = facts ?? {};
+  const canSteer = canGuide || Boolean(favourite) || own.pace === 'almighty';
+  const activeDoctrine = doctrine ?? own.doctrines?.[nation.id] ?? null;
   const war = warsFor(nation.id)[0];
   return `<section class="divine">
     ${favourite ? `<ul class="rows">${favouriteRow(favourite)}</ul>` : `<button type="button" class="button" data-cmd="favour" data-id="${html(nation.id)}">${icon('heart')}Make it your favourite</button>`}
-    ${devotion ? `<p class="quiet-text">Devotion to you: ${devotion}%${facts.patron === 'you' ? '. You are its patron.' : ''}</p>` : ''}
+    ${devotion ? `<p class="quiet-text">Devotion to you: ${devotion}%${facts?.patron === 'you' ? '. You are its patron.' : ''}</p>` : ''}
     ${devotion >= own.temples.needs && own.temples.held.length < own.temples.most && !own.temples.held.some(temple => temple.nation === nation.id) ? `<button type="button" class="button" data-cmd="temple" data-id="${html(nation.id)}"${own.influence < own.temples.cost ? ' disabled' : ''}>${icon('temple')}Raise a temple for ${own.temples.cost}</button>` : ''}
     ${facts?.warded ? `<p class="quiet-text">Under your ward.</p>` : ''}${facts?.shielded ? `<p class="quiet-text">You are shielding its leader.</p>` : ''}
+    ${!nation.occupiedBy ? `<div class="actions">
+      ${!war ? `<button type="button" class="button" data-cmd="power" data-id="incite" data-target="${html(nation.id)}"${own.level < 2 ? ' disabled' : ''}>${icon('war')}${own.level < 2 ? 'Send to war (lvl 2)' : 'Send to war…'}</button>` : ''}
+      <button type="button" class="button" data-cmd="power" data-id="arm" data-target="${html(nation.id)}">${icon('build')}Build strength</button>
+    </div>` : ''}
+    ${canSteer && !nation.occupiedBy ? `<div class="doctrine-box"><h3>Guide this nation</h3>
+      <div class="doctrines" role="group" aria-label="National direction">${Object.entries(DOCTRINES).map(([id, item]) => `<button type="button" class="doctrine-btn" data-cmd="doctrine" data-nation="${html(nation.id)}" data-id="${id}" aria-pressed="${activeDoctrine === id}">${icon(item.icon)}<span>${html(item.name)}</span></button>`).join('')}</div>
+      <p class="quiet-text">${activeDoctrine && DOCTRINES[activeDoctrine] ? html(DOCTRINES[activeDoctrine].about) : 'Choose how its rulers spend, build and wage war.'}</p></div>`
+      : !nation.occupiedBy ? '<p class="quiet-text">Make it your favourite or reach 40% devotion to steer its national direction.</p>' : ''}
     ${election ? `<p>${icon('vote')} <span>Votes in ${election.days} days. ${html(nation.leader)} has a ${election.leader}% chance of staying${election.contested ? ', and more than one god is pushing' : ''}.</span></p>` : ''}
-    <details data-panel-key="country:powers"><summary>Act here</summary>${powerList(own, { target: nation.id }, (id, power) => power.target !== 'war' && (power.target !== 'election' || election))}
-      ${war ? `<ul class="powers"><li><button type="button" class="power" data-cmd="power" data-id="tide" data-war="${html(war.id)}"${own.level < 5 ? ' disabled' : ''}>${icon('war')}<span><strong>Turn the tide of war</strong><span>${own.level < 5 ? 'Opens at level 5' : 'Lean on one side of it.'}</span></span></button></li></ul>` : ''}</details></section>`;
+    <details data-panel-key="country:powers"><summary>All divine powers here</summary>${powerList(own, { target: nation.id }, (id, power) => power.target !== 'war' && (power.target !== 'election' || election))}
+      ${war ? `<ul class="powers">
+        <li><button type="button" class="power" data-cmd="power" data-id="rally" data-war="${html(war.id)}"${own.level < 4 ? ' disabled' : ''}>${icon('clash')}<span><strong>Draw into a war</strong><span>${own.level < 4 ? 'Opens at level 4' : 'Call another country into this fight.'}</span></span></button></li>
+        <li><button type="button" class="power" data-cmd="power" data-id="tide" data-war="${html(war.id)}"${own.level < 5 ? ' disabled' : ''}>${icon('war')}<span><strong>Turn the tide of war</strong><span>${own.level < 5 ? 'Opens at level 5' : 'Lean on one side of it.'}</span></span></button></li>
+        <li><button type="button" class="power" data-cmd="power" data-id="ceasefire" data-war="${html(war.id)}"${own.level < 6 ? ' disabled' : ''}>${icon('pact')}<span><strong>Demand a ceasefire</strong><span>${own.level < 6 ? 'Opens at level 6' : 'Stop the fighting now.'}</span></span></button></li>
+      </ul>` : ''}</details></section>`;
 }
 
 export function renderCountry() {
@@ -113,9 +145,12 @@ export function renderCountry() {
       <p class="quiet-text">${html([nation.leaderTitle, traits.join(' and ').toLowerCase()].filter(Boolean).join(', '))}${since ? `. In office since ${shortDate.format(since)}` : ''}</p>
       <p class="quiet-text">${html(nation.government)}${nation.party ? `, ${html(nation.party)}` : ''}</p></div></section>` : ''}
     ${wars.map(war => `<section class="at-war"><p>${icon('war')}<span>${html(coalitionName(war, 'attackers'))} against ${html(coalitionName(war, 'defenders'))}</span></p>
-      <button type="button" class="button" data-cmd="watch-battle" data-id="${html(war.id)}">Watch the front</button></section>`).join('')}
+      <div class="actions"><button type="button" class="button" data-cmd="watch-battle" data-id="${html(war.id)}">Watch the front</button>
+      ${watcher() ? `<button type="button" class="button" data-cmd="power" data-id="tide" data-war="${html(war.id)}"${watcher().level < 5 ? ' disabled' : ''}>Turn the tide</button>
+      <button type="button" class="button" data-cmd="power" data-id="rally" data-war="${html(war.id)}"${watcher().level < 4 ? ' disabled' : ''}>Draw ally in</button>` : ''}</div></section>`).join('')}
     ${divine(nation, details?.divine)}
     ${details ? `<section><h3 class="visually-hidden">Over the last six months</h3><dl class="trends">${TRENDS.map(item => trend(item, details.trends[item.key])).join('')}</dl></section>
+      ${capabilitiesCard(details.capabilities)}
       ${currents(details.currents)}
       ${details.marks.length ? `<section><h3>Still felt</h3><ul class="marks">${details.marks.map(mark => `<li style="--tint:${conditionTint(MARK_TINT[mark.tag])}"><strong>${MARKS[mark.tag] ?? html(mark.tag)}</strong><span>${html(mark.message)}</span></li>`).join('')}</ul></section>` : ''}
       ${details.prospects.length ? `<section><h3>What may come next</h3><ul class="prospects">${details.prospects.map(item => `<li style="--tint:${tintFor(item.kind, item.id)}"><span>${html(item.label)}</span><i style="width:${Math.max(4, item.share)}%"></i><b>${item.share}%</b></li>`).join('')}</ul></section>` : ''}

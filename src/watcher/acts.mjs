@@ -2,7 +2,9 @@
 //
 // world.watcher.acts = [{ id, power, target, other, option, war, cost, at, due, status, odds, title, note, echoes, count }]   the player's own
 // world.watcher.touched = { eventId: [actId] }   which events the player had a hand in
-import { domesticTime } from '../clock.mjs';
+import { bolsterMilitary, restoreMilitary, sabotageMilitary } from '../battle-units.mjs';
+import { setBoost } from '../boosts.mjs';
+import { domesticTime, gameTimeAt } from '../clock.mjs';
 import { challengerOf, replaceLeader } from '../domestic.mjs';
 import { clearMark, GAME_DAY, markOf, setMark } from '../events.mjs';
 import { beginWave, faithName } from '../currents/faith.mjs';
@@ -17,7 +19,7 @@ import { shiftNation } from '../fortunes.mjs';
 import { levelAt } from './levels.mjs';
 import { LEANS, POWERS, quote, regionAround, relationBetween, SHIELD_DAYS, WARD_DAYS } from './powers.mjs';
 import { divideNation, uniteNations } from '../currents/nations.mjs';
-import { callTruce } from '../diplomacy.mjs';
+import { callTruce, declareDivineWar, interveneInWar, settleWarPeace } from '../diplomacy.mjs';
 import { bend, pressureById } from '../timelines/engine.mjs';
 
 const ACTS_KEPT = 40;
@@ -78,6 +80,22 @@ export function titleOf(world, request) {
     case 'hatred': return `Willed a Great Hatred around ${name(target)}`;
     case 'divide': return `Set out to split ${name(target)}`;
     case 'unite': return `Set out to unite ${name(target)} and ${name(other)}`;
+    case 'arm': return `Forged an arsenal in ${name(target)}`;
+    case 'fortify': return `Drilled the legions of ${name(target)}`;
+    case 'enrich': return `Opened a vein of wealth in ${name(target)}`;
+    case 'enlighten': return `Sparked a breakthrough in ${name(target)}`;
+    case 'flourish': return `Swelled the cities of ${name(target)}`;
+    case 'sabotage': return `Struck at the arsenals of ${name(target)}`;
+    case 'incite': return `Beat the drums of war: ${name(target)} against ${name(other)}`;
+    case 'rally': {
+      const war = world.wars.find(item => item.id === request.war);
+      const sideName = war ? name(war[option === 'attackers' ? 'attacker' : 'defender']) : option;
+      return `Called ${name(target)} into war on ${sideName}’s side`;
+    }
+    case 'ceasefire': {
+      const war = world.wars.find(item => item.id === request.war);
+      return war ? `Demanded a ceasefire between ${name(war.attacker)} and ${name(war.defender)}` : 'Demanded a ceasefire';
+    }
     default: {
       const war = world.wars.find(item => item.id === request.war);
       return `Leaned on the war for ${name(war[option === 'attackers' ? 'attacker' : 'defender'])}`;
@@ -96,7 +114,7 @@ export function cast(world, actor, request, real, emit) {
   const power = POWERS[request.power];
   const { watcher } = world;
   actor.influence = Math.round((actor.influence - terms.cost) * 100) / 100;
-  const key = request.fate ?? request.war ?? request.target;
+  const key = request.fate ?? (request.war ? (power.ally ? `${request.war}:${request.target}` : request.war) : request.target);
   actor.recent = [{ power: request.power, target: key, at: now }, ...(actor.recent ?? [])].slice(0, RECENT_KEPT);
   const act = {
     id: `${actor.id}-${watcher.sequence = (watcher.sequence ?? 0) + 1}`, by: actor.id, power: request.power, target: terms.target, option: request.option ?? null,
@@ -172,7 +190,10 @@ export function settle(world, actor, act, real, emit) {
     if (act.option === 'incumbent') nation.candidate = true;
     return finish(act, 'working', 'At work until polling day.', event);
   }
-  // Borders move while a power is on its way.
+  // Borders or wars move while a power is on its way.
+  if (['rally', 'ceasefire'].includes(act.power) && !world.wars.some(item => item.id === act.war && item.status !== 'ended')) {
+    return finish(act, 'missed', 'The war ended first.');
+  }
   if (!nation?.life || (act.other && !other?.life)) return finish(act, 'missed', 'There is no such country any more.');
   if (act.power === 'shield') {
     nation.shield = { until: now + SHIELD_DAYS * GAME_DAY, by: act.by };
@@ -203,7 +224,8 @@ export function settle(world, actor, act, real, emit) {
 // Names the gods behind what has happened to a country lately.
 const DEEDS = { tide: 'leaned on its war', sway: 'swayed its voters', whisper: 'whispered to its leader', stir: 'stirred its crowds', soothe: 'calmed its crowds', bless: 'blessed its fields', blight: 'blighted its fields', distrust: 'poisoned its friendships', mend: 'mended its friendships',
   sicken: 'struck its leader ill', heal: 'healed its leader', ward: 'warded it', rainbow: 'made it dance', cure: 'lifted its plague', plague: 'loosed a plague there', prophet: 'sent it a prophet', regime: 'planted a movement', death: 'reached for its leader', muse: 'sent it a muse', shield: 'shielded its leader',
-  topple: 'moved against its leader', cataclysm: 'broke its cities', peace: 'willed it to peace', hatred: 'willed it to hatred', divide: 'tried to split it', unite: 'tried to unite it with another' };
+  topple: 'moved against its leader', cataclysm: 'broke its cities', peace: 'willed it to peace', hatred: 'willed it to hatred', divide: 'tried to split it', unite: 'tried to unite it with another',
+  arm: 'forged its arsenals', fortify: 'drilled its legions', enrich: 'opened wealth there', enlighten: 'sparked inventions there', flourish: 'swelled its cities', sabotage: 'sabotaged its depots', incite: 'beat the drums of war there', rally: 'drew it into war', ceasefire: 'silenced its guns' };
 export function whoTouched(world, nation, real) {
   const span = 180 * GAME_DAY * 12 / (world.speed ?? 12);
   const found = world.watcher.rivals.flatMap(rival => {
@@ -362,6 +384,77 @@ const SUCCESS = {
     shiftNation(nation, { stability: 9, happiness: 10, approval: 10 });
     return tell('borders', `${one} and ${two} wake up as one country. The new passports say ${name}.`, { level: 'epoch', type: 'union', why: why('You joined their hands.', 'Nobody can remember who proposed it.') });
   },
+  arm({ world, nation, now, real, tell, why, force }) {
+    const year = new Date(gameTimeAt(world, real)).getUTCFullYear() || world.startYear || 2026;
+    nation.military = Math.min(100, Math.round(((nation.military ?? 10) + 7 * force) * 10) / 10);
+    nation.factories = Math.min(80, (nation.factories ?? 0) + Math.max(1, Math.round(2 * force)));
+    nation.builds = { ...nation.builds, factory: (nation.builds?.factory ?? 0) + 1 };
+    bolsterMilitary(nation, year, .32 * force, .14 * force);
+    setBoost(nation, 'divine:arm', { combat: Math.round(.08 * force * 100) / 100 }, { until: now + 75 * GAME_DAY, label: 'New arsenals' });
+    return tell('construction', `Foundries and shipyards roar day and night across ${nation.name} as new regiments take the field.`, { why: why('You lit the forges.', 'Steel pours faster than anyone expected.') });
+  },
+  fortify({ nation, now, tell, why, shift, force }) {
+    nation.defenseLevel = Math.min(10, (nation.defenseLevel ?? 0) + (force >= .75 ? 2 : 1));
+    restoreMilitary(nation, .3 * force);
+    if (nation.beliefs) nation.beliefs.nationalism = Math.min(100, (nation.beliefs.nationalism ?? 50) + Math.round(5 * force));
+    shift({ stability: 6, approval: 3 });
+    setBoost(nation, 'divine:fortify', { combat: Math.round(.12 * force * 100) / 100 }, { until: now + 90 * GAME_DAY, label: 'Drilled legions' });
+    return tell('war', `The armies of ${nation.name} drill in lockstep and fortify every frontier pass.`, { why: why('You steadied their ranks.', 'Old generals say they have never seen sharper discipline.') });
+  },
+  enrich({ nation, now, tell, why, shift, force }) {
+    nation.life.base = Math.min(96, Math.round((nation.life.base + 7 * force) * 10) / 10);
+    nation.income = Math.round(Math.max(10, nation.income || 10) * (1 + .09 * force));
+    nation.treasury = Math.max(0, (nation.treasury ?? 0) + Math.round((nation.income || 20) * 6 * force));
+    nation.builds = { ...nation.builds, infrastructure: (nation.builds?.infrastructure ?? 0) + 1 };
+    shift({ prosperity: 11, happiness: 5 });
+    const event = tell('economy', `New veins of ore, busy ports and fresh roads lift the fortunes of ${nation.name} for good.`, { why: why('You opened the earth’s wealth.', 'Prospectors and merchants struck luck in the same season.'), tags: ['boom'] });
+    clearMark(nation, 'slump');
+    setMark(nation, 'boom', 100, now, event);
+    return event;
+  },
+  enlighten({ world, nation, real, tell, why, shift, force }) {
+    const year = new Date(gameTimeAt(world, real)).getUTCFullYear() || world.startYear || 2026;
+    nation.techLevel = Math.min(100, Math.round(((nation.techLevel ?? 20) + Math.max(2, 7 * force)) * 10) / 10);
+    nation.builds = { ...nation.builds, schools: (nation.builds?.schools ?? 0) + 1 };
+    bolsterMilitary(nation, year, .12 * force, .04 * force);
+    shift({ prosperity: 5, happiness: 4 });
+    return tell('research', `Engineers and scholars in ${nation.name} unveil inventions years ahead of their time.`, { why: why('You whispered the formula.', 'Three workshops reached the same answer overnight.') });
+  },
+  flourish({ world, nation, real, tell, why, shift, force }) {
+    const year = new Date(gameTimeAt(world, real)).getUTCFullYear() || world.startYear || 2026;
+    const added = Math.max(250_000, Math.round((nation.population ?? 1_000_000) * .11 * force));
+    nation.population = (nation.population ?? 0) + added;
+    nation.life.base = Math.min(96, Math.round((nation.life.base + 3 * force) * 10) / 10);
+    bolsterMilitary(nation, year, .15 * force, .08 * force);
+    shift({ prosperity: 6, happiness: 7 });
+    return tell('culture', `Towns across ${nation.name} swell with thriving families, busy markets and new neighbourhoods.`, { why: why('You blessed its hearths.', 'Every train and harbour brings hopeful newcomers.') });
+  },
+  sabotage({ nation, now, tell, why, shift, force }) {
+    sabotageMilitary(nation, .22 * force);
+    if ((nation.defenseLevel ?? 0) > 0) nation.defenseLevel = Math.max(0, nation.defenseLevel - 1);
+    setBoost(nation, 'divine:sabotage', { combat: -Math.round(.14 * force * 100) / 100 }, { until: now + 60 * GAME_DAY, label: 'Ruined depots' });
+    shift({ stability: -5, approval: -4 });
+    return tell('war', `Fires sweep through fuel depots and munition yards across ${nation.name}, leaving regiments short of arms.`, { why: why('You struck their arsenals.', 'Every watchman swears the gates were locked.') });
+  },
+  incite({ world, nation, other, act, now, real, emit, why }) {
+    setMark(nation, 'clash', 90, now, null);
+    if (nation.beliefs) nation.beliefs.nationalism = Math.min(100, (nation.beliefs.nationalism ?? 50) + 5);
+    return declareDivineWar(world, nation, other, real, emit, details(act, { why: why(`You beat the drums of war in ${nation.name}.`, `Border tempers between ${nation.name} and ${other.name} snapped overnight.`) }));
+  },
+  rally({ world, nation, act, real, emit, why }) {
+    const war = world.wars.find(item => item.id === act.war && item.status !== 'ended');
+    if (!war) return null;
+    const joined = interveneInWar(world, nation, war, act.option, real, emit, details(act, { why: why(`You called ${nation.name} to the front.`, `${nation.name} decided it could no longer stand aside.`) }));
+    if (joined) changeDevotion(world, war[act.option === 'attackers' ? 'attacker' : 'defender'], act.by, 4);
+    return joined;
+  },
+  ceasefire({ world, act, real, emit, why }) {
+    const war = world.wars.find(item => item.id === act.war && item.status !== 'ended');
+    if (!war) return null;
+    const settled = settleWarPeace(world, war, act.option === 'white', real, emit, details(act, { why: why('You silenced the guns.', 'Both commands ordered a halt at the same hour.') }));
+    for (const id of [war.attacker, war.defender]) if (world.nations[id]?.life) changeDevotion(world, id, act.by, 4);
+    return settled;
+  },
 };
 const BACKFIRE = {
   whisper({ nation, tell, why }) {
@@ -468,6 +561,38 @@ Object.assign(BACKFIRE, {
     const event = tell('diplomacy', `${nation.name} and ${other.name} get as far as the signing table, and then the inkwells fly.`, { why: why('You hurried them.', 'Nobody will say who threw the first one.'), tags: ['clash'] });
     for (const side of [nation, other]) setMark(side, 'clash', 120, now, event);
     return event;
+  },
+  arm: ({ nation, tell, why, shift }) => (shift({ prosperity: -5, approval: -5 }), tell('economy', `Costly new arsenals in ${nation.name} stall in workshops and drain the treasury.`, { why: why('Your iron cracked in the mould.') })),
+  fortify({ nation, now, tell, why, shift }) {
+    shift({ happiness: -7, approval: -6 });
+    const event = tell('politics', `Harsh drill and conscription orders spark protests outside the barracks of ${nation.name}.`, { why: why('You pushed the recruits too hard.'), tags: ['unrest'] });
+    setMark(nation, 'unrest', 45, now, event);
+    return event;
+  },
+  enrich({ nation, now, tell, why, shift }) {
+    shift({ prosperity: -6, happiness: -4 });
+    const event = tell('economy', `A frenzy over rumoured riches in ${nation.name} collapses and leaves investors empty-handed.`, { why: why('The vein ran dry.'), tags: ['slump'] });
+    setMark(nation, 'slump', 55, now, event);
+    return event;
+  },
+  enlighten: ({ nation, tell, why, shift }) => (shift({ stability: -5, happiness: -4 }), tell('research', `A celebrated experiment in ${nation.name} goes awry in public and sets the academy arguing.`, { why: why('The spark leapt too far.') })),
+  flourish: ({ nation, tell, why, shift }) => (shift({ stability: -5, happiness: -5 }), tell('politics', `Crowded districts in ${nation.name} outgrow their water and housing, stirring grumbling in the streets.`, { why: why('The cities grew faster than their walls.') })),
+  sabotage({ nation, tell, why, shift }) {
+    nation.defenseLevel = Math.min(10, (nation.defenseLevel ?? 0) + 1);
+    shift({ approval: 6, stability: 4 });
+    return tell('war', `Sentries in ${nation.name} foil a raid on the armouries and double every guard along the frontier.`, { why: why('The watchmen were awake.') });
+  },
+  incite({ nation, other, now, tell, why, shift }) {
+    shift({ approval: -8, stability: -6 });
+    other.defenseLevel = Math.min(10, (other.defenseLevel ?? 0) + 1);
+    const event = tell('politics', `Generals in ${nation.name} balk at marching on ${other.name}, and crowds gather to demand peace.`, { why: why('Your war cry rang hollow.'), tags: ['unrest'] });
+    setMark(nation, 'unrest', 50, now, event);
+    return event;
+  },
+  rally: ({ nation, tell, why, shift }) => (shift({ approval: -6, stability: -5 }), tell('politics', `Lawmakers and officers in ${nation.name} refuse to march into someone else’s war.`, { why: why('They would not answer the call.') })),
+  ceasefire({ world, act, tell, why }) {
+    const war = world.wars.find(item => item.id === act.war && item.status !== 'ended');
+    return tell('war', war ? `Peace envoys between ${world.nations[war.attacker].name} and ${world.nations[war.defender].name} walk out in fury, and the shelling resumes.` : `Talks of a truce collapse before the ink dries.`, { why: why('Neither side trusted the truce.'), ...(war ? { nations: [war.attacker, war.defender] } : {}) });
   },
 });
 const FAILURE = {};

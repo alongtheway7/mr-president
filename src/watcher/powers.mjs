@@ -1,6 +1,6 @@
 // What a god can do, what it costs and how likely it is to work. Every price and chance comes from quote(), for the
 // player and the rival gods alike.
-import { combatPower } from '../battle-units.mjs';
+import { combatPower, hasPort } from '../battle-units.mjs';
 import { domesticTime } from '../clock.mjs';
 import { challengerOf, electionChance, isRunnable } from '../domestic.mjs';
 import { GAME_DAY, markOf } from '../events.mjs';
@@ -12,7 +12,7 @@ import { distanceTo, FREE, SYSTEMS } from '../currents/systems.mjs';
 import { divisible, free } from '../currents/nations.mjs';
 import { nearby, neighboursOf } from '../geography.mjs';
 import { inside, QUAKES, STORMS, VOLCANOES } from '../living-events.mjs';
-import { DOMAIN_COST, DOMAIN_ODDS, levelAt, MASTERY } from './levels.mjs';
+import { DOMAIN_COST, DOMAIN_ODDS, levelAt, MASTERY, PACES } from './levels.mjs';
 import { attackerOdds, contested, SWAY_MOST, swayOf } from './pushes.mjs';
 import { moverOf as pullTarget, pressureById, pullOf } from '../timelines/engine.mjs';
 
@@ -39,24 +39,42 @@ export const POWERS = {
     about: 'Full barns and good prices. Prosperity and happiness rise, and a boom may follow.', risk: 'A glut ruins the farmers.' },
   blight: { name: 'Blight the harvest', icon: 'drought', domain: 'earth', base: 15, level: 1, target: 'nation', kind: 'harm', days: 3,
     about: 'Crops fail. Prosperity falls and hunger spreads, with everything that brings.', risk: 'Neighbours rush to help, and the country is loved for it.' },
+  arm: { name: 'Forge an arsenal', icon: 'build', domain: 'war', base: 22, level: 1, target: 'nation', kind: 'help', days: 2,
+    about: 'Raises military factories, expands the armed forces, and fills regiments with fresh troops, armour, aircraft and ships.', risk: 'Faulty ordnance stalls in the yards and drains the treasury.' },
   distrust: { name: 'Sow distrust', icon: 'clash', domain: 'heart', base: 12, level: 1, target: 'pair', kind: 'harm', days: 2,
     about: 'Turns two neighbours against each other. They become rivals, and may come to blows.', risk: 'The plot is found out, and they grow closer.' },
   mend: { name: 'Mend ties', icon: 'pact', domain: 'heart', base: 12, level: 1, target: 'pair', kind: 'help', days: 2,
     about: 'Ends a feud between two countries, or turns strangers into allies.', risk: 'An insult at the table makes it worse.' },
+  incite: { name: 'Beat the drums of war', icon: 'war', domain: 'war', base: 32, level: 2, target: 'pair', kind: 'harm', days: 2,
+    about: 'Compels the first nation to march on the second and declare war.', risk: 'Generals balk, peace crowds fill the streets, and the target fortifies.' },
+  enrich: { name: 'Open a vein of wealth', icon: 'market', domain: 'earth', base: 26, level: 2, target: 'nation', kind: 'help', days: 2,
+    about: 'Permanently raises a nation’s economic base, daily income, infrastructure and treasury.', risk: 'A speculative bubble bursts and leaves a slump.' },
   sway: { name: 'Sway an election', icon: 'vote', domain: 'crowns', base: 25, level: 2, target: 'election', kind: 'either', days: 0, options: [['incumbent', 'For the leader'], ['challenger', 'For the challenger']],
     about: 'Moves votes until polling day. A big push in a lopsided race looks like fraud.', risk: 'A disputed result and protests.' },
+  fortify: { name: 'Drill the legions', icon: 'ward', domain: 'war', base: 28, level: 3, target: 'nation', kind: 'help', days: 2,
+    about: 'Permanently raises defense readiness, restores lost units, and sharpens combat power.', risk: 'Harsh conscription stirs anger outside the barracks.' },
+  enlighten: { name: 'Spark a breakthrough', icon: 'idea', domain: 'crowns', base: 30, level: 3, target: 'nation', kind: 'help', days: 2,
+    about: 'Permanently advances national technology, raises schools, and unlocks modern military formations.', risk: 'A public experiment backfires and divides the academy.' },
   sicken: { name: 'Strike a leader ill', icon: 'sickness', domain: 'life', base: 30, level: 3, target: 'nation', kind: 'harm', days: 2,
     about: 'The leader falls ill. They may recover, or they may not. Plots thrive in the meantime. Real people alive today only take a long rest.', risk: 'Sympathy makes them more popular than ever.' },
   heal: { name: 'Heal a leader', icon: 'heart', domain: 'life', base: 30, level: 3, target: 'nation', kind: 'help', days: 1,
     about: 'A leader who is ill gets out of bed.', risk: 'The cure changes them.' },
   ward: { name: 'Ward a nation', icon: 'ward', domain: 'faith', base: 30, level: 3, target: 'nation', kind: 'help', days: 0,
     about: 'For two months, hostile powers from other gods are far more likely to fail here.', risk: '' },
+  rally: { name: 'Draw into a war', icon: 'clash', domain: 'war', base: 36, level: 4, target: 'war', ally: true, kind: 'either', days: 1, options: [['attackers', 'For the attackers'], ['defenders', 'For the defenders']],
+    about: 'Brings a chosen nation into an ongoing war on the side you name.', risk: 'Officers and lawmakers refuse to march into another’s war.' },
+  flourish: { name: 'Swell the cities', icon: 'thriving', domain: 'life', base: 32, level: 4, target: 'nation', kind: 'help', days: 3,
+    about: 'Grows population and manpower reserves permanently while lifting prosperity and happiness.', risk: 'Rapid growth strains housing and stirs grumbling.' },
   call: { name: 'Call someone to power', icon: 'person', domain: 'crowns', base: 40, level: 4, target: 'nation', kind: 'either', days: 2, people: true,
     about: 'Somebody famous wakes up wanting to govern. They stand at an early election, or wait for the chair to empty.', risk: 'They laugh, and go back to work.' },
   rainbow: { name: 'Rainbow Awakening', icon: 'pride', domain: 'heart', base: 45, level: 4, target: 'nation', kind: 'help', days: 2,
     about: 'A country becomes spectacularly gay. Parades, weddings, a boom in tourism and song, and neighbours who catch the mood.', risk: 'A loud culture war before the dancing starts.' },
   cure: { name: 'Cure a plague', icon: 'heart', domain: 'life', base: 45, level: 5, target: 'nation', kind: 'help', days: 1,
     about: 'Lifts the sickness from a country, and brings a cure for everyone nearer.', risk: 'The sickness learns, and comes back stronger.' },
+  sabotage: { name: 'Cripple the arsenals', icon: 'spark', domain: 'war', base: 30, level: 5, target: 'nation', kind: 'harm', days: 2,
+    about: 'Blows up depots and yards, cutting an enemy’s ready forces, readiness and combat strength.', risk: 'Sentries catch the raiders and double every frontier guard.' },
+  ceasefire: { name: 'Demand a ceasefire', icon: 'pact', domain: 'heart', base: 42, level: 6, target: 'war', kind: 'help', days: 1, options: [['truce', 'Keep captured borderlands'], ['white', 'Return taken borderlands']],
+    about: 'Brings one active war to an immediate halt, either locking in taken sectors or restoring old lines.', risk: 'Envoys walk out in fury and the shelling resumes.' },
   prophet: { name: 'Raise a prophet', icon: 'faith', domain: 'faith', base: 50, level: 6, target: 'nation', kind: 'either', days: 3, options: PREACHED.map(id => [id, FAITHS[id]]),
     about: 'A voice in the marketplace, and then a crowd. A faith you choose spreads from here across borders.', risk: 'The prophet is laughed out of town, and the old faith hardens.' },
   plague: { name: 'Loose a plague', icon: 'plague', domain: 'life', base: 45, level: 7, target: 'nation', kind: 'harm', days: 3,
@@ -111,9 +129,10 @@ function resistanceOf(nation) {
 const LEAP = { likely: .8, plausible: 1, wild: 1.6 };
 const byChance = chance => chance >= .45 ? [LEAP.likely, 'It may happen anyway'] : chance >= .2 ? [LEAP.plausible, 'It could happen'] : [LEAP.wild, 'Against all odds'];
 
-// Weaker each time the same god does the same thing to the same country within three months.
+// Weaker each time the same god does the same thing to the same country within 45 days (disabled in Almighty mode).
 export function fatigue(world, actor, power, target, now) {
-  return (actor.recent ?? []).filter(item => item.power === power && item.target === target && now - item.at < 90 * GAME_DAY).length;
+  if (actor.id === 'you' && PACES[world.watcher?.pace]?.fatigue === 0) return 0;
+  return (actor.recent ?? []).filter(item => item.power === power && item.target === target && now - item.at < 45 * GAME_DAY).length;
 }
 
 // Rules out what makes no sense, in words a player can act on.
@@ -130,7 +149,17 @@ function reject(world, request, power, now) {
   }
   if (power.target === 'war') {
     const war = world.wars.find(item => item.id === request.war && item.status !== 'ended');
-    return !war ? 'That war is over.' : !power.options.some(([id]) => id === request.option) ? 'Choose a side.' : null;
+    if (!war) return 'That war is over.';
+    if (power.options && !power.options.some(([id]) => id === request.option)) return 'Choose a side.';
+    if (request.power === 'ceasefire' && war.history) return 'Only history can end this war.';
+    if (power.ally) {
+      if (!nation || !isRunnable(nation) || !nation.life) return 'Choose a country to bring in.';
+      if (nation.occupiedBy) return `${nation.name} is occupied and has no army of its own.`;
+      if (war.attackers.includes(nation.id) || war.defenders.includes(nation.id)) return `${nation.name} is already in that war.`;
+      if (world.wars.some(item => item.status !== 'ended' && (item.attackers.includes(nation.id) || item.defenders.includes(nation.id)))) return `${nation.name} is already fighting another war.`;
+      if (war[request.option].length >= 4) return 'That coalition is already full.';
+    }
+    return null;
   }
   if (!nation) return 'Choose a country.';
   if (!isRunnable(nation) || !nation.life) return 'Nobody lives there.';
@@ -152,12 +181,19 @@ function reject(world, request, power, now) {
   if (request.power === 'hatred' && regionAround(world, nation).length < 3) return `${nation.name} has too few neighbours to hate.`;
   if (request.power === 'divide' && !divisible(world, nation)) return `${nation.name} is too small to split.`;
   if (['divide', 'unite'].includes(request.power) && !free(world, nation)) return `${nation.name} is at war or occupied. Its borders are not its own.`;
-  if (nation.occupiedBy && ['shield', 'topple', 'whisper', 'sicken', 'sway', 'death', 'regime', 'call'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
+  if (nation.occupiedBy && ['shield', 'topple', 'whisper', 'sicken', 'sway', 'death', 'regime', 'call', 'arm', 'fortify', 'incite', 'sabotage'].includes(request.power)) return `${nation.name} is occupied and has no say of its own.`;
   if (power.target === 'election' && !(nation.democratic && nation.nextElectionAt)) return `${nation.name} holds no elections.`;
   if (power.target === 'pair') {
     const other = world.nations[request.other];
-    if (!other || other === nation || !other.life) return 'Choose a second country.';
+    if (!other || other === nation || !other.life || !isRunnable(other)) return 'Choose a second country.';
     if (request.power === 'unite') return !free(world, other) ? `${other.name} is at war or occupied. Its borders are not its own.` : !nearby(nation, other) ? 'They are too far apart to be one country.' : null;
+    if (request.power === 'incite') {
+      if (other.occupiedBy) return `${other.name} is already occupied.`;
+      if (world.wars.some(war => war.status !== 'ended' && (war.attackers.includes(nation.id) || war.defenders.includes(nation.id)))) return `${nation.name} is already fighting a war.`;
+      if (world.wars.some(war => war.status !== 'ended' && (war.attackers.includes(other.id) || war.defenders.includes(other.id)))) return `${other.name} is already in a war. Draw ${nation.name} into it instead.`;
+      if (!nearby(nation, other) && !(hasPort(nation) && hasPort(other))) return 'Neither borders nor sea lanes connect their armies.';
+      return null;
+    }
     const relation = relationBetween(world, nation.id, other.id);
     if (world.wars.some(war => war.status !== 'ended' && [nation.id, other.id].every(id => war.attackers.includes(id) || war.defenders.includes(id)))) return 'They are already at war.';
     if (request.power === 'distrust' && relation?.status === 'rival') return 'They already hate each other.';
@@ -203,6 +239,28 @@ function leapOf(world, request, nation, now) {
     case 'hatred': return troubled(world, regionAround(world, nation)) ? [LEAP.likely, 'Old quarrels'] : [LEAP.plausible, 'They hardly know each other'];
     case 'divide': return markOf(nation, 'breakaway', now) ? [LEAP.likely, 'Separatists are waiting'] : stability < 50 ? [LEAP.plausible, 'It is coming apart already'] : [LEAP.wild, 'They are one people'];
     case 'unite': { const status = relationBetween(world, request.target, request.other)?.status; return status === 'allied' ? [LEAP.plausible, 'They are allies'] : [LEAP.wild, status === 'rival' ? 'They are enemies' : 'They hardly know each other']; }
+    case 'arm': return prosperity > 52 || hasTrait(nation, 'warlike') ? [LEAP.likely, 'Forges are ready'] : prosperity < 25 ? [LEAP.wild, 'Iron and coin are scarce'] : [LEAP.plausible, 'Factories can be raised'];
+    case 'fortify': return hasTrait(nation, 'warlike') || markOf(nation, 'clash', now) ? [LEAP.likely, 'The officers are eager'] : stability < 30 ? [LEAP.wild, 'The ranks are disorderly'] : [LEAP.plausible, 'The army listens'];
+    case 'enrich': return prosperity > 55 ? [LEAP.likely, 'Trade is already brisk'] : stability < 28 ? [LEAP.wild, 'Merchants fear the streets'] : [LEAP.plausible, 'Room to grow'];
+    case 'enlighten': return (nation.techLevel ?? 0) >= 55 || prosperity > 58 ? [LEAP.likely, 'Scholars are already at work'] : prosperity < 26 ? [LEAP.wild, 'Few can spare the schooling'] : [LEAP.plausible, 'Curious minds await'];
+    case 'flourish': return prosperity > 55 && nation.happiness > 58 ? [LEAP.likely, 'Families are thriving'] : markOf(nation, 'hunger', now) || prosperity < 28 ? [LEAP.wild, 'Times are lean'] : [LEAP.plausible, 'Towns have room to grow'];
+    case 'sabotage': return stability < 42 || markOf(nation, 'unrest', now) ? [LEAP.likely, 'Guards are careless'] : stability > 72 ? [LEAP.wild, 'Every depot is watched'] : [LEAP.plausible, 'A gate left ajar'];
+    case 'incite': {
+      const status = relationBetween(world, request.target, request.other)?.status;
+      return status === 'allied' ? [LEAP.wild, 'They are allies'] : status === 'rival' && (hasTrait(nation, 'warlike') || markOf(nation, 'clash', now)) ? [LEAP.likely, 'Rifles are already loaded'] : status === 'rival' ? [LEAP.plausible, 'Old bad blood'] : hasTrait(nation, 'reformer') ? [LEAP.wild, 'No stomach for war'] : [LEAP.plausible, 'A quarrel can be found'];
+    }
+    case 'rally': {
+      const war = world.wars.find(item => item.id === request.war);
+      const friends = war?.[request.option] ?? [];
+      const foes = war?.[request.option === 'attackers' ? 'defenders' : 'attackers'] ?? [];
+      if (foes.some(id => relationBetween(world, nation.id, id)?.status === 'allied')) return [LEAP.wild, 'Friends across the front'];
+      if (friends.some(id => relationBetween(world, nation.id, id)?.status === 'allied') || foes.some(id => relationBetween(world, nation.id, id)?.status === 'rival')) return [LEAP.likely, 'Bound by pacts or old grudges'];
+      return [LEAP.plausible, 'Waiting to see which way it turns'];
+    }
+    case 'ceasefire': {
+      const war = world.wars.find(item => item.id === request.war);
+      return (war?.battleDays ?? 0) > 22 ? [LEAP.likely, 'Both armies are weary'] : (war?.battleDays ?? 0) < 5 ? [LEAP.wild, 'The guns have barely opened'] : [LEAP.plausible, 'Envoys can still talk'];
+    }
     default: return [1, ''];
   }
 }
@@ -256,18 +314,18 @@ export function quote(world, actor, request, real = world.lastTick) {
   // A war is as hard to move as the bigger of its two leading countries.
   const fate = power.target === 'fate' ? pressureById(world, request.fate) : null;
   if (fate) return quoteFate(world, actor, request, power, fate, now, level, boost);
-  const nation = war ? [war.attacker, war.defender].map(id => world.nations[id]).sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0] : world.nations[request.target];
-  const key = war?.id ?? nation.id;
+  const nation = war && !power.ally ? [war.attacker, war.defender].map(id => world.nations[id]).sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0] : world.nations[request.target];
+  const key = war ? (power.ally ? `${war.id}:${nation.id}` : war.id) : nation.id;
   const tired = fatigue(world, actor, request.power, key, now);
   const weight = .6 ** tired;
   const points = actor.domains?.[power.domain] ?? 0;
   const factors = [];
   const add = (value, label) => { if (value !== 1) factors.push({ label, value: Math.round(value * 100) / 100 }); return value; };
   let times = add(...sizeOf(nation));
-  if (power.kind !== 'help' && !war && !certain) times *= add(...resistanceOf(nation));
+  if (power.kind !== 'help' && request.power !== 'tide' && !certain) times *= add(...resistanceOf(nation));
   let chance = null;
   let shift = null;
-  if (war) {
+  if (request.power === 'tide') {
     const forAttack = request.option === 'attackers';
     const push = TIDE_STRENGTH * boost.push * weight * (1 + points * DOMAIN_ODDS);
     const before = warChance(world, war);
@@ -294,7 +352,11 @@ export function quote(world, actor, request, real = world.lastTick) {
     else chance = clamp(chance * (.4 + .6 * weight), .1, .95);
   }
   times = clamp(times, .4, 5);
-  if ((actor.favourites ?? []).some(item => item.nation === (war ? world.nations[war[request.option === 'attackers' ? 'attacker' : 'defender']].id : nation.id))) times *= add(.8, 'Your favourite');
+  const favouredIds = request.power === 'tide' ? [war[request.option === 'attackers' ? 'attacker' : 'defender']]
+    : request.power === 'ceasefire' ? [war.attacker, war.defender]
+    : request.power === 'rally' ? [nation.id, war[request.option === 'attackers' ? 'attacker' : 'defender']]
+    : [nation.id];
+  if ((actor.favourites ?? []).some(item => favouredIds.includes(item.nation))) times *= add(.8, 'Your favourite');
   if (points) times *= add(1 - points * DOMAIN_COST, 'Your domain');
   if (boost.price > 1) times *= add(boost.price, 'Extra force');
   const cost = Math.max(1, Math.round(power.base * times));

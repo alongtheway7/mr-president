@@ -51,9 +51,14 @@ export const nationChip = id => nationOf(id) ? `<button type="button" class="chi
 function storyCard(story) {
   const open = app.storyOpen === story.id;
   const bar = story.progress === null ? '' : `<span class="bar" role="img" aria-label="${html(story.measure)}: ${story.progress}%" title="${html(story.measure)}"><i style="width:${Math.max(3, story.progress)}%"></i></span>`;
+  const own = app.state.world.watcher;
   const more = open ? `<div class="story-more"><div class="chips">${story.nations.slice(0, 8).map(nationChip).join('')}</div>
-    ${story.warId && app.state.world.watcher ? `<button type="button" class="button" data-cmd="power" data-id="tide" data-war="${html(story.warId)}">Lean on this war</button>` : ''}
-    ${story.warId ? `<button type="button" class="button" data-cmd="watch-battle" data-id="${html(story.warId)}">Watch the front</button>` : ''}</div>` : '';
+    <div class="actions">
+      ${story.warId ? `<button type="button" class="button" data-cmd="watch-battle" data-id="${html(story.warId)}">Watch the front</button>` : ''}
+      ${story.warId && own ? `<button type="button" class="button" data-cmd="power" data-id="tide" data-war="${html(story.warId)}"${own.level < 5 ? ' disabled' : ''}>Lean on war</button>
+        <button type="button" class="button" data-cmd="power" data-id="rally" data-war="${html(story.warId)}"${own.level < 4 ? ' disabled' : ''}>Draw ally in</button>
+        <button type="button" class="button" data-cmd="power" data-id="ceasefire" data-war="${html(story.warId)}"${own.level < 6 ? ' disabled' : ''}>Ceasefire</button>` : ''}
+    </div></div>` : '';
   return `<li class="story${open ? ' open' : ''}" style="--tint:${tintFor(story.kind, story.type)}">
     <button type="button" class="story-main" data-cmd="story" data-id="${html(story.id)}" aria-expanded="${open}">
       ${icon(iconFor(story.kind, story.type))}

@@ -1,7 +1,7 @@
 // The first screen of a new god: a name, a sign, a moment in history, and how much company to expect.
 import { TEMPERS } from '../watcher/gods.mjs';
 import { POWERS } from '../watcher/powers.mjs';
-import { RANKS } from '../watcher/levels.mjs';
+import { PACES, RANKS } from '../watcher/levels.mjs';
 import { TIMELINES } from '../timelines/index.mjs';
 import { mark } from './icons.mjs';
 import { sigil, SIGIL_NAMES } from './sigils.mjs';
@@ -26,11 +26,13 @@ function genesisForm(again = false) {
     <fieldset class="field"><legend>Where do you go?</legend><div class="moments"><label><input type="radio" name="timeline" value="" checked><span><strong>An open world</strong>No script and no ending. Anything can happen.</span></label>
       ${Object.entries(TIMELINES).map(([id, line]) => `<label><input type="radio" name="timeline" value="${id}"><span><b>${line.year}</b><strong>${line.name}</strong>${line.about}<em>${line.length}${god.finished?.includes(id) ? '. You have seen this one through' : ''}</em></span></label>`).join('')}</div></fieldset>
     <div id="moment-choice">${goalChoice('')}</div>
+    <fieldset class="field"><legend>Your divine reach</legend><div class="choice">${Object.entries(PACES).map(([id, { name }]) => `<label><input type="radio" name="pace" value="${id}"${id === 'standard' ? ' checked' : ''}><span>${name}</span></label>`).join('')}</div><p class="quiet-text" id="pace-about">${PACES.standard.about}</p></fieldset>
     <fieldset class="field"><legend>Other gods</legend><div class="choice">${Object.entries(TEMPERS).map(([id, { name }]) => `<label><input type="radio" name="rivals" value="${id}"${id === 'gentle' ? ' checked' : ''}><span>${name}</span></label>`).join('')}</div><p class="quiet-text" id="company">${COMPANY.gentle}</p></fieldset>
     <button type="submit" class="button primary">Open your eyes</button>
     ${!again ? '' : room ? '<p class="quiet-text">The world you are in will wait for you. Your level, domains and name come with you.</p>' : '<p class="quiet-text">You are keeping as many worlds as you can. This one and its history will end. Your level, domains and name stay with you.</p>'}</form>`;
 }
 export const companyLine = id => COMPANY[id] ?? '';
+export const paceLine = id => PACES[id]?.about ?? '';
 
 // Covers the map until a signed-in player has a world.
 export function renderGenesis() {

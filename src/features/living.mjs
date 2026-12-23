@@ -7,7 +7,8 @@
 import { setBoost } from '../boosts.mjs';
 import { regionalBattlePlaces } from '../battle-places.mjs';
 import { domesticTime, gameTimeAt, realDomesticDeadline } from '../clock.mjs';
-import { adoptGovernment, isRunnable, replaceLeader } from '../domestic.mjs';
+import { adoptGovernment, economyTier, isRunnable, replaceLeader } from '../domestic.mjs';
+import { maxBattleFronts } from '../diplomacy.mjs';
 import { clearMark, GAME_DAY, levelRank, markOf, setMark, recordEvent } from '../events.mjs';
 import { neighboursOf } from '../geography.mjs';
 import { bringPeople, callable, drawLine, fameIn, seatReal, tooOld } from '../people.mjs';
@@ -15,7 +16,7 @@ import { shiftNation } from '../fortunes.mjs';
 import { hasTrait, inventLeader, inventTraits, regionOf, traitSum } from '../leaders.mjs';
 import { DRY, inside, LIVING_EVENTS, QUAKES } from '../living-events.mjs';
 import { chance, pick, seedOf, stream } from '../seeded.mjs';
-import { combatPower } from '../battle-units.mjs';
+import { bolsterMilitary, combatPower } from '../battle-units.mjs';
 import { daysLeft, sampleTrend, sampleVitals, TREND_KEYS } from '../pulse.mjs';
 import { closeStories, PROSPECTS } from '../stories.mjs';
 import { LEANS } from '../watcher/powers.mjs';
@@ -86,11 +87,26 @@ function review(world, nation, day, now) {
   const { life } = nation;
   const next = stream(`${world.id}:review:${nation.id}:${day}`);
   const fighting = atWar(world, nation);
+  const doctrine = world.watcher?.doctrines?.[nation.id] ?? null;
   if (nation.occupiedBy) life.occupiedAt ??= now;
   else delete life.occupiedAt;
-  const aim = clamp(life.base + (fighting ? -14 : 0) + (nation.occupiedBy ? -18 : 0) + (hasTrait(nation, 'corrupt') ? -8 : 0) + (hasTrait(nation, 'reformer') ? 7 : 0));
+  if (doctrine === 'prosper' && life.base < 94) life.base = Math.round(Math.min(94, life.base + .45) * 10) / 10;
+  if ((doctrine === 'militarize' || doctrine === 'conquer') && !nation.occupiedBy) {
+    nation.military = Math.min(100, Math.round(((nation.military ?? 10) + .5) * 10) / 10);
+    const year = new Date(gameTimeAt(world, world.lastTick)).getUTCFullYear() || world.startYear || 2026;
+    bolsterMilitary(nation, year, .04, .015);
+  }
+  if (doctrine === 'enlighten' && !nation.occupiedBy) {
+    nation.techLevel = Math.min(100, Math.round(((nation.techLevel ?? 20) + .5) * 10) / 10);
+    const year = new Date(gameTimeAt(world, world.lastTick)).getUTCFullYear() || world.startYear || 2026;
+    bolsterMilitary(nation, year, .02, 0);
+  }
+  if (doctrine === 'fortify' && !nation.occupiedBy && (nation.defenseLevel ?? 0) < 10 && day % 40 === 0) {
+    nation.defenseLevel = Math.min(10, (nation.defenseLevel ?? 0) + 1);
+  }
+  const aim = clamp(life.base + (doctrine === 'prosper' ? 6 : 0) + (fighting ? -14 : 0) + (nation.occupiedBy ? -18 : 0) + (hasTrait(nation, 'corrupt') ? -8 : 0) + (hasTrait(nation, 'reformer') ? 7 : 0));
   life.prosperity = Math.round(clamp(life.prosperity + (aim - life.prosperity) * .045 + (next() - .5) * 7, 2, 98) * 10) / 10;
-  const calm = 14 + nation.happiness * .75 + traitSum(nation, 'stability') + (nation.occupiedBy ? -20 : 0) + (fighting ? -5 : 0);
+  const calm = 14 + (doctrine === 'fortify' ? 8 : 0) + nation.happiness * .75 + traitSum(nation, 'stability') + (nation.occupiedBy ? -20 : 0) + (fighting ? -5 : 0);
   life.stability = Math.round(clamp(life.stability + (calm - life.stability) * .14 + (next() - .5) * 6) * 10) / 10;
   const backing = clamp(nation.approval * 1.15 - 14 + (nation.party === nation.chamberParty ? 6 : -4));
   nation.legislatureSupport = clamp(nation.legislatureSupport + (backing - nation.legislatureSupport) * .3);
@@ -234,7 +250,6 @@ function happen(world, { entry, c }, emit, details = {}) {
   const { n } = c;
   if (leansTo(n, entry.id, c.t)) {
     if (n.life.lean.event) c.causes.push(n.life.lean.event);
-    delete n.life.lean;
   }
   const spot = place(world, n, c.next());
   c.city = spot ? spot.name : n.name;
@@ -314,11 +329,27 @@ export function countryDetails(world, nation) {
   const t = domesticTime(world, world.lastTick);
   const people = status => Object.values(world.relations).filter(entry => entry.status === status && entry.countries.includes(nation.id))
     .map(entry => entry.countries.find(id => id !== nation.id)).filter(id => world.nations[id]);
+  const pool = nation.militaryPool?.available;
+  const capabilities = nation.life ? {
+    combat: Math.round(combatPower(nation)),
+    military: Math.round(nation.military ?? 0),
+    tech: Math.round(nation.techLevel ?? 0),
+    defense: nation.defenseLevel ?? 0,
+    factories: nation.factories ?? 0,
+    economy: economyTier(nation.economy),
+    fronts: maxBattleFronts(nation),
+    units: pool ? {
+      troops: Math.floor(pool.troops ?? 0),
+      tanks: Math.floor(pool.tanks ?? 0),
+      jets: Math.floor(pool.jets ?? 0),
+      ships: Math.floor(pool.ships ?? 0),
+    } : null,
+  } : null;
   return {
     id: nation.id, trends: Object.fromEntries(TREND_KEYS.map((key, index) => [key, world.trends?.[nation.id]?.[index] ?? []])),
     marks: (nation.marks ?? []).filter(mark => mark.until > t).map(({ tag, until, event, message }) => ({ tag, days: daysLeft(until, t), event, message })),
     prospects: prospects(world, nation), friends: people('allied').slice(0, 12), foes: people('rival').slice(0, 12),
-    divine: divineDetails(world, nation), currents: currentsOf(world, nation),
+    divine: divineDetails(world, nation), currents: currentsOf(world, nation), capabilities,
     callable: nation.life ? callable(world, nation).map(({ name, known }) => ({ name, known })) : [], next: nation.line?.for === nation.leader ? (nation.line.called ?? nation.line.rival)?.name ?? null : null,
     since: nation.life?.since ? realDomesticDeadline(world, nation.life.since) : null, terms: nation.terms ?? 0,
   };

@@ -2,6 +2,7 @@
 //
 // world.watcher.vows = [{ id, kind, text, pays, years, ... }]   on offer
 // world.watcher.vow = { ...the one taken, from, until, share }  share is how much of it is done, 0 to 1
+import { combatPower } from '../battle-units.mjs';
 import { domesticTime } from '../clock.mjs';
 import { isRunnable } from '../domestic.mjs';
 import { GAME_DAY } from '../events.mjs';
@@ -26,22 +27,51 @@ const KINDS = {
     from: 1,
     find(world, next) {
       const nation = pick(alive(world).filter(item => item.life.prosperity < 36), next());
-      return nation && { nation: nation.id, goal: Math.round(nation.life.prosperity + 26), start: Math.round(nation.life.prosperity), pays: 40, years: 3, text: `Lift ${nation.name} out of poverty` };
+      return nation && { nation: nation.id, goal: Math.round(nation.life.prosperity + 26), start: Math.round(nation.life.prosperity), pays: 160, years: 3, text: `Lift ${nation.name} out of poverty` };
     },
     done: (world, vow) => { const nation = world.nations[vow.nation]; return nation.life ? (nation.life.prosperity - vow.start) / (vow.goal - vow.start) : null; },
+  },
+  might: {
+    from: 1,
+    find(world, next) {
+      const nation = pick(alive(world), next());
+      if (!nation) return null;
+      const start = Math.round(combatPower(nation));
+      const goal = Math.max(start + 18, Math.round(start * 1.35));
+      return { nation: nation.id, start, goal, pays: 180, years: 3, text: `Raise ${nation.name}’s military strength to ${goal}` };
+    },
+    done: (world, vow) => { const nation = world.nations[vow.nation]; return nation?.life ? (combatPower(nation) - vow.start) / Math.max(1, vow.goal - vow.start) : null; },
   },
   friends: {
     from: 1,
     find(world, next) {
       const nation = pick(alive(world), next());
       const other = nation && neighboursOf(world, nation).find(item => lives(item) && relationBetween(world, nation.id, item.id)?.status === 'rival' && !relationBetween(world, nation.id, item.id).historical);
-      return other && { nation: nation.id, other: other.id, pays: 30, years: 2, text: `Make allies of ${nation.name} and ${other.name}, who hate each other` };
+      return other && { nation: nation.id, other: other.id, pays: 140, years: 2, text: `Make allies of ${nation.name} and ${other.name}, who hate each other` };
     },
     done: (world, vow) => { if (!world.nations[vow.nation].life || !world.nations[vow.other].life) return null; const status = relationBetween(world, vow.nation, vow.other)?.status; return status === 'allied' ? 1 : status === 'rival' ? 0 : .5; },
   },
+  conquer: {
+    from: 2,
+    find(world, next) {
+      const nation = pick(alive(world), next());
+      const other = nation && neighboursOf(world, nation).find(item => lives(item) && !item.occupiedBy && relationBetween(world, nation.id, item.id)?.status !== 'allied');
+      return other && { nation: nation.id, other: other.id, pays: 240, years: 3, text: `See ${nation.name} defeat ${other.name} and take its land` };
+    },
+    done(world, vow) {
+      const nation = world.nations[vow.nation];
+      const other = world.nations[vow.other];
+      if (!nation?.life || !other) return null;
+      if (other.occupiedBy === vow.nation || other.gone === vow.nation || other.territoryHoldings?.includes(vow.nation)) return 1;
+      const war = world.wars.find(item => item.status !== 'ended' && ((item.attackers.includes(vow.nation) && item.defenders.includes(vow.other)) || (item.defenders.includes(vow.nation) && item.attackers.includes(vow.other))));
+      if (!war) return relationBetween(world, vow.nation, vow.other)?.status === 'rival' ? .2 : 0;
+      const push = war.attackers.includes(vow.nation) ? (war.progress ?? 0) - (war.defenseProgress ?? 0) : (war.defenseProgress ?? 0) - (war.progress ?? 0);
+      return Math.max(.25, Math.min(.95, .45 + push * .5));
+    },
+  },
   calm: {
     from: 2,
-    find: () => ({ pays: 60, years: 5, days: 0, text: 'See the whole world at peace for thirty days' }),
+    find: () => ({ pays: 240, years: 5, days: 0, text: 'See the whole world at peace for thirty days' }),
     daily(world, vow) { vow.days = world.wars.some(war => war.status !== 'ended') ? 0 : vow.days + 1; vow.best = Math.max(vow.best ?? 0, vow.days); },
     done: (world, vow) => vow.days / 30,
   },
@@ -49,13 +79,13 @@ const KINDS = {
     from: 4,
     find(world, next) {
       const nation = pick(alive(world).filter(item => (item.life.pride?.level ?? 0) < 45), next());
-      return nation && world.startYear >= 1960 ? { nation: nation.id, pays: 60, years: 4, start: nation.life.pride.level, text: `Make ${nation.name} the Gayest Nation on Earth` } : null;
+      return nation && world.startYear >= 1960 ? { nation: nation.id, pays: 220, years: 4, start: nation.life.pride.level, text: `Make ${nation.name} the Gayest Nation on Earth` } : null;
     },
     done: (world, vow) => { const nation = world.nations[vow.nation]; return !nation.life ? null : world.gayest?.nation === nation.id ? 1 : Math.min(.95, (nation.life.pride.level - vow.start) / (100 - vow.start)); },
   },
   heal: {
     from: 5,
-    find(world) { const plague = plaguesNow(world).find(item => item.reached >= 3 && item.cure < .4); return plague ? { plague: plague.id, pays: 50, years: 1, start: plague.cure, text: `Bring ${capital(plague.name)} to an end within the year` } : null; },
+    find(world) { const plague = plaguesNow(world).find(item => item.reached >= 3 && item.cure < .4); return plague ? { plague: plague.id, pays: 200, years: 1, start: plague.cure, text: `Bring ${capital(plague.name)} to an end within the year` } : null; },
     done: (world, vow) => { const plague = world.plagues.find(item => item.id === vow.plague); return !plague || plague.over ? 1 : Math.min(.95, (plague.cure - vow.start) / (1 - vow.start)); },
   },
   faith: {
@@ -64,7 +94,7 @@ const KINDS = {
       const led = {};
       for (const nation of alive(world)) led[nation.life.faith.top] = (led[nation.life.faith.top] ?? 0) + 1;
       const faith = pick(['newfaith', 'buddhism', 'traditional', 'judaism', 'hinduism', 'none', 'islam', 'christianity'].filter(id => (led[id] ?? 0) < 45), next());
-      return faith && { faith, start: led[faith] ?? 0, goal: (led[faith] ?? 0) + 4, pays: 70, years: 5, text: `Win four more countries for ${faith === 'none' ? 'unbelief' : faithName(world, faith)}` };
+      return faith && { faith, start: led[faith] ?? 0, goal: (led[faith] ?? 0) + 4, pays: 260, years: 5, text: `Win four more countries for ${faith === 'none' ? 'unbelief' : faithName(world, faith)}` };
     },
     done: (world, vow) => (Object.values(world.nations).filter(nation => nation.life?.faith?.top === vow.faith).length - vow.start) / (vow.goal - vow.start),
   },
@@ -73,7 +103,7 @@ const KINDS = {
     find(world, next) {
       const nation = pick(alive(world), next());
       const to = nation && pick(Object.keys(SYSTEMS).filter(id => id !== nation.government), next());
-      return nation && { nation: nation.id, to, pays: 75, years: 4, text: `Turn ${nation.name} into ${SYSTEMS[to]}` };
+      return nation && { nation: nation.id, to, pays: 280, years: 4, text: `Turn ${nation.name} into ${SYSTEMS[to]}` };
     },
     done: (world, vow) => { const nation = world.nations[vow.nation]; return !nation.life ? null : nation.government === vow.to ? 1 : nation.life.movement?.to === vow.to ? nation.life.movement.stage * .25 : 0; },
   },

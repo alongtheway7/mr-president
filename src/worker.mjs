@@ -46,7 +46,8 @@ const WORLDS_MOST = 3;
 const WORLD_TABLES = ['world', 'world_parts', 'ended_wars', 'chronicle', 'frames'];
 // Tables of the game this one grew out of. Nothing reads them any more.
 const OLD_TABLES = ['intel_archives', 'diplomatic_cables'];
-const PRIVATE_SPEEDS = [48, 96, 192];
+const PRIVATE_SPEEDS = [48, 96, 192, 384];
+const DEFAULT_PRIVATE_SPEED = 192;
 const cleanName = value => {
   const name = String(value).trim().replace(/\s+/gu, ' ');
   if (!name || name.length > 24 || !/^[\p{L}\p{M}\p{N} .'’-]+$/u.test(name)) throw new ActionError('Choose a name of up to 24 letters.');
@@ -438,7 +439,7 @@ export class WorldRoom extends DurableObject {
   // A world that begins a little in the past, so that much is already going on in it.
   makeBusy(year, now) {
     const next = makeWorld(year, now - HEAD_START, new Date(now).getUTCFullYear());
-    next.speed = PRIVATE_SPEEDS.at(-1);
+    next.speed = DEFAULT_PRIVATE_SPEED;
     next.clockChanges = [{ at: next.startedAt, elapsed: 0, speed: next.speed }];
     enableLivingWorld(next);
     advanceWorld(next, now);
@@ -449,7 +450,7 @@ export class WorldRoom extends DurableObject {
   makeTimeline(id, goal, now) {
     const start = now - 30 * 60_000;
     const next = makeWorld(TIMELINES[id].year, start, undefined, { timeline: true });
-    next.speed = PRIVATE_SPEEDS.at(-1);
+    next.speed = DEFAULT_PRIVATE_SPEED;
     next.clockChanges = [{ at: start, elapsed: 0, speed: next.speed }];
     enableLivingWorld(next);
     beginTimeline(next, id, goal, start, (kind, message, details) => emit(next, kind, message, start, details));
@@ -546,11 +547,11 @@ export class WorldRoom extends DurableObject {
     this.save(next, { decision: true });
   }
 
-  begin({ year, name, sigil, rivals, timeline, goal }, real) {
+  begin({ year, name, sigil, rivals, pace, timeline, goal }, real) {
     const held = this.meta.god ?? {};
     const record = { ...held, name: cleanName(name ?? held.name ?? 'The Watcher'), sigil: SIGILS.includes(sigil) ? sigil : held.sigil };
     const next = timeline ? this.makeTimeline(String(timeline), goal, real) : this.makeBusy(year, real);
-    enterWorld(next, record, { temper: rivals });
+    enterWorld(next, record, { temper: rivals, pace });
     this.remember('clock', { offset: 0, pausedAt: null });
     this.save(next, { resetting: true, decision: true });
   }
@@ -576,6 +577,17 @@ export class WorldRoom extends DurableObject {
           next.clockChanges.push({ at: now, elapsed: gameElapsed(next, now), speed: action.speed });
           next.speed = action.speed;
         }
+        this.save(next, { decision: true });
+      }
+      if (action.skipDays !== undefined) {
+        const days = Number(action.skipDays);
+        if (!Number.isInteger(days) || days < 1 || days > 365) throw new ActionError('Choose between 1 and 365 days to advance.');
+        const step = Math.round(days * 86_400_000 / (this.world.speed ?? DEFAULT_PRIVATE_SPEED));
+        const clock = this.meta.clock ?? {};
+        this.remember('clock', { ...clock, offset: (clock.offset ?? 0) - step });
+        const next = structuredClone(this.world);
+        advanceWorld(next, this.now(real));
+        witness(next);
         this.save(next, { decision: true });
       }
       if (action.whenAway !== undefined) {

@@ -158,7 +158,7 @@ const WAR_PACE = .03; // new wars a day in an ordinary world
 const warsBegun = world => world.watcher.warsBegun ?? 0;
 export const chanceOf = (world, sign, now) => { const value = KINDS[sign.kind].chance(world, sign, now); return value === null ? null : clamp(value, .02, .98); };
 
-const LOUD = { plague: ['plague', 'cure'], storm: ['distrust', 'hatred', 'whisper', 'peace'] };
+const LOUD = { plague: ['plague', 'cure'], storm: ['distrust', 'hatred', 'whisper', 'peace', 'incite'] };
 // Has the player acted on what this is about, since `since`?
 export function handIn(world, sign, since) {
   const war = sign.war && world.wars.find(item => item.id === sign.war);

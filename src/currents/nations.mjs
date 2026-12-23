@@ -166,6 +166,10 @@ export function uniteNations(world, one, two, name) {
     }
     for (const [god, value] of Object.entries(watcher.devotion[two.id] ?? {})) (watcher.devotion[one.id] ??= {})[god] = Math.max(watcher.devotion[one.id][god] ?? 0, value);
     delete watcher.devotion[two.id];
+    if (watcher.doctrines?.[two.id]) {
+      watcher.doctrines[one.id] ??= watcher.doctrines[two.id];
+      delete watcher.doctrines[two.id];
+    }
   }
   if (world.gayest?.nation === two.id) world.gayest.nation = one.id;
   for (const plague of Object.keys(two.life.sick ?? {})) (one.life.sick ??= {})[plague] ??= two.life.sick[plague];

@@ -3,11 +3,12 @@
 // world.watcher = { god, rivals, temper, devotion, acts, touched, sequence, day, witnessed, offer, rose }   only in private worlds
 // god = { id: 'you', name, sigil, points, domains, used, influence, favourites: [{ nation, since, base, best }], recent }
 // Points, domains, name and sigil outlive the world: the Worker keeps them in a table of their own.
+import { combatPower } from '../battle-units.mjs';
 import { domesticTime, realDomesticDeadline } from '../clock.mjs';
 import { isRunnable } from '../domestic.mjs';
 import { GAME_DAY, levelRank } from '../events.mjs';
 import { addPoints, cast, changeDevotion, closePushes, settle } from '../watcher/acts.mjs';
-import { DOMAIN_MOST, DOMAINS, domainPoints, favouritesAt, influenceCap, influencePerDay, levelAt, rankAt, TEMPLE_KEEPS, TEMPLE_NEEDS, templeCost, templePays, templesAt, unspentPoints } from '../watcher/levels.mjs';
+import { DOMAIN_MOST, DOCTRINES, DOMAINS, domainPoints, favouritesAt, influenceCap, influencePerDay, levelAt, PACES, rankAt, TEMPLE_KEEPS, TEMPLE_NEEDS, templeCost, templePays, templesAt, unspentPoints } from '../watcher/levels.mjs';
 import { answerOffer, makeRivals, natureOf, rivalTurn, TEMPERS } from '../watcher/rivals.mjs';
 import { abandon, beginRitual, offer, tendRitual } from '../watcher/rituals.mjs';
 import { electionOdds, quote, warChance } from '../watcher/powers.mjs';
@@ -17,33 +18,63 @@ import { breakVow, takeVow, tendVow, viewVows } from '../watcher/vows.mjs';
 import { advanceEra, beginEra, nameEra } from '../currents/eras.mjs';
 import { refusePlea, viewPlea } from '../watcher/pleas.mjs';
 
+export { DOCTRINES };
 export const SIGILS = ['eclipse', 'thorn', 'wave', 'flame', 'key', 'feather'];
-export const FAVOURITE_CHANGE = 1460 * GAME_DAY; // about four game years
-const RESPEC_EVERY = 1460 * GAME_DAY;
+export const FAVOURITE_CHANGE = 180 * GAME_DAY; // about half a game year in standard mode
+const RESPEC_EVERY = 365 * GAME_DAY;
 const WITNESS = { each: 4, most: 5 };
-const RISE_PAY = .012; // Influence each game day for each point a favourite has risen
-const PATRON_PAY = .08;
-const BELIEVER_PAY = .1; // for each country wholly devoted to you, in proportion
+const RISE_PAY = .12; // Influence each game day for each point a favourite has risen (10× boost)
+const PATRON_PAY = .8;
+const BELIEVER_PAY = 1; // for each country wholly devoted to you, in proportion (10× boost)
 const PATRON_FROM = 40;
 const MILESTONE = 8;
 
-export const standingOf = nation => nation?.life ? nation.life.prosperity * .35 + nation.life.stability * .25 + nation.happiness * .2 + nation.approval * .2 : 0;
-export const riseOf = (world, favourite) => Math.round((standingOf(world.nations[favourite.nation]) - favourite.base) * 10) / 10;
+export const paceOf = world => PACES[world?.watcher?.pace] ?? PACES.standard;
+export const capOf = (world, actor) => actor.id === 'you'
+  ? Math.round(influenceCap(levelAt(actor.points).level) * paceOf(world).cap / 10) * 10
+  : influenceCap(levelAt(actor.points).level);
+
+function empireBonus(nation, world) {
+  if (!world?.nations || !nation?.id) return 0;
+  let bonus = 0;
+  for (const other of Object.values(world.nations)) {
+    if (other.id === nation.id) continue;
+    if (other.occupiedBy === nation.id) bonus += 10;
+    else if (Array.isArray(other.territoryHoldings)) {
+      const held = other.territoryHoldings.filter(id => id === nation.id).length;
+      if (held > 0) bonus += held * 2.5;
+    }
+  }
+  return bonus;
+}
+
+export const standingOf = (nation, world = null) => nation?.life
+  ? nation.life.prosperity * .35 + nation.life.stability * .25 + nation.happiness * .2 + nation.approval * .2
+    + (combatPower(nation) || 0) * .18 + (nation.techLevel ?? 0) * .15 + (nation.defenseLevel ?? 0) * 1.2 + empireBonus(nation, world)
+  : 0;
+export const riseOf = (world, favourite) => Math.round((standingOf(world.nations[favourite.nation], world) - favourite.base) * 10) / 10;
 export const patronOf = (world, id) => {
   const [first] = Object.entries(world.watcher?.devotion[id] ?? {}).sort((a, b) => b[1] - a[1]);
   return first?.[1] >= PATRON_FROM ? first[0] : null;
 };
+export const canGuideNation = (world, id) => Boolean(world?.watcher && (
+  world.watcher.pace === 'almighty' ||
+  patronOf(world, id) === 'you' ||
+  world.watcher.god.favourites.some(item => item.nation === id)
+));
 
 // Makes the player of this world a god. `record` is what they bring from before.
-export function enterWorld(world, record = {}, { temper = 'gentle' } = {}) {
+export function enterWorld(world, record = {}, { temper = 'gentle', pace = 'standard' } = {}) {
+  const chosenPace = Object.hasOwn(PACES, pace) ? pace : 'standard';
+  const startInfluence = world.timeline ? Math.max(240, PACES[chosenPace].start) : PACES[chosenPace].start;
   const god = { id: 'you', name: record.name ?? 'The Watcher', sigil: SIGILS.includes(record.sigil) ? record.sigil : SIGILS[0], points: record.points ?? 0,
-    domains: { ...record.domains }, used: [...(record.used ?? [])], influence: world.timeline ? 120 : 40, ...(record.finished?.includes(world.timeline?.id) ? { rate: .5 } : {}), favourites: [], recent: [], respecAt: 0 };
-  world.watcher = { god, temper: Object.hasOwn(TEMPERS, temper) ? temper : 'gentle', rivals: [], devotion: {}, acts: [], touched: {}, sequence: 0,
+    domains: { ...record.domains }, used: [...(record.used ?? [])], influence: startInfluence, ...(record.finished?.includes(world.timeline?.id) ? { rate: .5 } : {}), favourites: [], recent: [], respecAt: 0 };
+  world.watcher = { god, temper: Object.hasOwn(TEMPERS, temper) ? temper : 'gentle', pace: chosenPace, doctrines: {}, rivals: [], devotion: {}, acts: [], touched: {}, sequence: 0,
     day: Math.floor(domesticTime(world, world.lastTick) / GAME_DAY), witnessed: world.eventSequence ?? 0, offer: null, rose: null };
   world.watcher.rivals = makeRivals(world, world.watcher.temper);
   // Rivals start near the player's own strength.
   for (const rival of world.watcher.rivals) rival.points = Math.round(god.points * .8);
-  for (const rival of world.watcher.rivals) for (const favourite of rival.favourites) favourite.base = standingOf(world.nations[favourite.nation]);
+  for (const rival of world.watcher.rivals) for (const favourite of rival.favourites) favourite.base = standingOf(world.nations[favourite.nation], world);
   // The world's first age begins with its god.
   delete world.era;
   beginEra(world, domesticTime(world, world.lastTick), world.lastTick);
@@ -61,17 +92,18 @@ export function returnTo(world, record) {
 function sourcesOf(world, actor) {
   const { devotion } = world.watcher;
   const held = Object.keys(devotion).filter(id => world.nations[id]?.life);
+  const scale = actor.id === 'you' ? paceOf(world).income : .35;
   return {
-    level: influencePerDay(levelAt(actor.points).level),
-    favourites: actor.favourites.reduce((sum, favourite) => sum + Math.max(0, riseOf(world, favourite)) * RISE_PAY, 0),
-    believers: held.reduce((sum, id) => sum + (devotion[id][actor.id] ?? 0) / 100 * BELIEVER_PAY + (patronOf(world, id) === actor.id ? PATRON_PAY : 0), 0),
-    temples: (actor.temples ?? []).reduce((sum, temple) => sum + templePays(devotion[temple.nation]?.[actor.id] ?? 0), 0),
+    level: influencePerDay(levelAt(actor.points).level) * scale,
+    favourites: actor.favourites.reduce((sum, favourite) => sum + Math.max(0, riseOf(world, favourite)) * RISE_PAY, 0) * scale,
+    believers: held.reduce((sum, id) => sum + (devotion[id][actor.id] ?? 0) / 100 * BELIEVER_PAY + (patronOf(world, id) === actor.id ? PATRON_PAY : 0), 0) * scale,
+    temples: (actor.temples ?? []).reduce((sum, temple) => sum + templePays(devotion[temple.nation]?.[actor.id] ?? 0), 0) * scale,
   };
 }
 const income = (world, actor) => Object.values(sourcesOf(world, actor)).reduce((sum, value) => sum + value, 0);
 
 function grow(world, actor, days) {
-  const cap = influenceCap(levelAt(actor.points).level);
+  const cap = capOf(world, actor);
   if (actor.influence < cap) actor.influence = Math.min(cap, actor.influence + income(world, actor) * days);
   for (const favourite of actor.favourites) {
     // Each lasting step up is worth something once.
@@ -106,15 +138,33 @@ export const WATCHER_ACTIONS = {
     const nation = nationIn(world, action.nation);
     const t = domesticTime(world, now);
     if (god.favourites.some(item => item.nation === nation.id)) throw new Error(`${nation.name} is already a favourite.`);
-    if (god.favourites.length >= favouritesAt(levelAt(god.points).level)) {
+    const slots = favouritesAt(levelAt(god.points).level, world.watcher.pace);
+    const swapWait = (paceOf(world).swapDays ?? 180) * GAME_DAY;
+    if (god.favourites.length >= slots) {
       const old = god.favourites.find(item => item.nation === action.instead);
       if (!old) throw new Error('Choose which favourite to give up.');
-      const wait = old.since + FAVOURITE_CHANGE - t;
-      if (wait > 0) throw new Error(`You chose ${world.nations[old.nation].name} too recently. You can change in ${Math.ceil(wait / GAME_DAY / 365 * 10) / 10} years.`);
+      const wait = old.since + swapWait - t;
+      if (wait > 0) throw new Error(`You chose ${world.nations[old.nation].name} too recently. You can change in ${Math.ceil(wait / GAME_DAY)} days.`);
       god.favourites = god.favourites.filter(item => item !== old);
     }
-    god.favourites.push({ nation: nation.id, since: t, base: standingOf(nation), best: 0 });
+    god.favourites.push({ nation: nation.id, since: t, base: standingOf(nation, world), best: 0 });
     changeDevotion(world, nation.id, 'you', 10);
+  },
+  doctrine(world, action) {
+    requireGod(world);
+    const nation = nationIn(world, action.nation);
+    if (!canGuideNation(world, nation.id)) throw new Error(`Make ${nation.name} your favourite or win 40% devotion to guide its course.`);
+    const choice = action.doctrine ? String(action.doctrine) : null;
+    if (choice && !Object.hasOwn(DOCTRINES, choice)) throw new Error('Choose a direction for this nation.');
+    const held = (world.watcher.doctrines ??= {});
+    if (!choice || held[nation.id] === choice) delete held[nation.id];
+    else held[nation.id] = choice;
+  },
+  pace(world, action) {
+    const god = requireGod(world);
+    if (!Object.hasOwn(PACES, action.pace ?? '')) throw new Error('Choose a divine pace.');
+    world.watcher.pace = action.pace;
+    if (action.pace === 'almighty' && god.influence < PACES.almighty.start) god.influence = PACES.almighty.start;
   },
   domain(world, action) {
     const god = requireGod(world);
@@ -166,7 +216,7 @@ export function witness(world) {
   if (!watcher) return false;
   const fresh = (world.events ?? []).filter(event => event.id > watcher.witnessed && levelRank(event.level) >= 2);
   watcher.witnessed = Math.max(watcher.witnessed, world.eventSequence ?? 0);
-  const cap = influenceCap(levelAt(watcher.god.points).level);
+  const cap = capOf(world, watcher.god);
   if (fresh.length && watcher.god.influence < cap) watcher.god.influence = Math.min(cap, watcher.god.influence + Math.min(WITNESS.most, fresh.length) * WITNESS.each);
   return fresh.length > 0;
 }
@@ -182,11 +232,13 @@ export function viewWatcher(world) {
   const { god } = watcher;
   const now = domesticTime(world, world.lastTick);
   const { level, into, needed } = levelAt(god.points);
+  const swapWait = (paceOf(world).swapDays ?? 180) * GAME_DAY;
   return {
     name: god.name, sigil: god.sigil, level, rank: rankAt(level).id, into, needed, unspent: unspentPoints(god), domains: god.domains, respec: god.respecAt <= now,
-    influence: Math.floor(god.influence), cap: influenceCap(level), perDay: Math.round(income(world, god) * 100) / 100, sources: Object.fromEntries(Object.entries(sourcesOf(world, god)).map(([key, value]) => [key, Math.round(value * 100) / 100])),
-    temples: { held: (god.temples ?? []).map(temple => ({ nation: temple.nation, pays: Math.round(templePays(watcher.devotion[temple.nation]?.you ?? 0) * 100) / 100 })), most: templesAt(level), cost: templeCost((god.temples ?? []).length), needs: TEMPLE_NEEDS }, slots: favouritesAt(level), rose: watcher.rose,
-    favourites: god.favourites.map(item => ({ nation: item.nation, rise: Math.round(riseOf(world, item)), patron: patronOf(world, item.nation), changeAt: realDomesticDeadline(world, item.since + FAVOURITE_CHANGE) })),
+    pace: watcher.pace ?? 'standard', doctrines: watcher.doctrines ?? {},
+    influence: Math.floor(god.influence), cap: capOf(world, god), perDay: Math.round(income(world, god) * 100) / 100, sources: Object.fromEntries(Object.entries(sourcesOf(world, god)).map(([key, value]) => [key, Math.round(value * 100) / 100])),
+    temples: { held: (god.temples ?? []).map(temple => ({ nation: temple.nation, pays: Math.round(templePays(watcher.devotion[temple.nation]?.you ?? 0) * paceOf(world).income * 100) / 100 })), most: templesAt(level), cost: templeCost((god.temples ?? []).length), needs: TEMPLE_NEEDS }, slots: favouritesAt(level, watcher.pace), rose: watcher.rose,
+    favourites: god.favourites.map(item => ({ nation: item.nation, rise: Math.round(riseOf(world, item)), patron: patronOf(world, item.nation), doctrine: watcher.doctrines?.[item.nation] ?? null, changeAt: realDomesticDeadline(world, item.since + swapWait) })),
     devotion: Object.fromEntries(Object.entries(watcher.devotion).filter(([, held]) => held.you >= 1).map(([id, held]) => [id, Math.round(held.you)])),
     acts: watcher.acts.slice(0, 24).map(act => viewAct(world, act)), temper: watcher.temper,
     rivals: watcher.rivals.map(rival => {
@@ -209,6 +261,7 @@ export function divineDetails(world, nation) {
   const devotion = world.watcher.devotion[nation.id] ?? {};
   return {
     devotion: Math.round(devotion.you ?? 0), patron: patronOf(world, nation.id), warded: nation.ward?.until > now && nation.ward.by === 'you', shielded: nation.shield?.until > now && nation.shield.by === 'you',
+    doctrine: world.watcher.doctrines?.[nation.id] ?? null, canGuide: canGuideNation(world, nation.id),
     election: nation.democratic && nation.nextElectionAt && !nation.occupiedBy ? { at: realDomesticDeadline(world, nation.nextElectionAt), days: Math.max(0, Math.round((nation.nextElectionAt - now) / GAME_DAY)), leader: Math.round(electionOdds(nation) * 100), pushed: Boolean(swayOf(nation)), contested: contested(nation.sways) } : null,
   };
 }
