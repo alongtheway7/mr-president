@@ -7,7 +7,7 @@
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api", "/api/*"] },
   "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "WorldRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorldRoom"] }],
-  "triggers": { "crons": ["* * * * *"] },
+  "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
     "GAME_ORIGIN": "https://mr-president.example.com",
     "PUBLIC_EDITION": "1",

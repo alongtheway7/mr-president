@@ -207,6 +207,8 @@ export class WorldRoom extends DurableObject {
       id INTEGER PRIMARY KEY, level INTEGER NOT NULL, at INTEGER NOT NULL, nations TEXT NOT NULL, details TEXT NOT NULL
     )`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS chronicle_level ON chronicle (level, id)');
+    // Lets the pruning of old murmurs read only the rows it removes, instead of every murmur.
+    this.sql.exec('CREATE INDEX IF NOT EXISTS chronicle_prune ON chronicle (level, at)');
     // How every country was doing, every ten game days, for replaying the map.
     this.sql.exec('CREATE TABLE IF NOT EXISTS frames (step INTEGER PRIMARY KEY, at INTEGER NOT NULL, state TEXT NOT NULL)');
   }
@@ -214,11 +216,14 @@ export class WorldRoom extends DurableObject {
   // Loads the world whose tables are in place, and brings it up to the rules of this release.
   open() {
     const restored = this.load();
-    this.savedFrame = undefined;
+    // Read back, so that waking up does not rewrite the newest frame and thin the old ones again.
+    this.savedFrame = this.sql.exec('SELECT MAX(step) AS step FROM frames').toArray()[0]?.step ?? undefined;
     const newest = this.sql.exec('SELECT MAX(id) AS id FROM chronicle').toArray()[0]?.id ?? 0;
     // After a rollback the campaign counts from an earlier event, and those numbers are written again.
     this.savedEventId = Math.min(newest, this.world?.eventSequence ?? 0);
-    this.chroniclePrunedAt = 0;
+    // Kept in the room so that a wake-up does not prune again; the object sleeps between ticks.
+    const prunedAt = this.meta.chroniclePrunedAt;
+    this.chroniclePrunedAt = Number.isFinite(prunedAt) && prunedAt <= (this.world?.lastTick ?? 0) ? prunedAt : 0;
     // What each live connection holds. After hibernation it is rebuilt from what the client reports.
     this.held = new WeakMap();
     this.revision ??= 0;
@@ -326,6 +331,7 @@ export class WorldRoom extends DurableObject {
       if (world.lastTick - this.chroniclePrunedAt > CHRONICLE_PRUNE_EVERY) {
         this.sql.exec('DELETE FROM chronicle WHERE level = 0 AND at < ?', world.lastTick - MURMURS_KEPT);
         this.chroniclePrunedAt = world.lastTick;
+        this.remember('chroniclePrunedAt', world.lastTick);
       }
     });
     this.savedEndedWarIds = new Set(endedWars.keys());
@@ -465,6 +471,7 @@ export class WorldRoom extends DurableObject {
     const { world } = this;
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('DROP INDEX IF EXISTS chronicle_level');
+      this.sql.exec('DROP INDEX IF EXISTS chronicle_prune');
       for (const table of WORLD_TABLES) this.sql.exec(`ALTER TABLE ${table} RENAME TO ${table}__${slot}`);
       this.remember('saves', { ...this.meta.saves, [slot]: { ...this.describe(world), clock: this.meta.clock, at: real } });
       this.makeTables();
@@ -477,6 +484,7 @@ export class WorldRoom extends DurableObject {
     const { [slot]: held, ...saves } = this.meta.saves ?? {};
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('DROP INDEX IF EXISTS chronicle_level');
+      this.sql.exec('DROP INDEX IF EXISTS chronicle_prune');
       for (const table of WORLD_TABLES) {
         this.sql.exec(`DROP TABLE ${table}`);
         this.sql.exec(`ALTER TABLE ${table}__${slot} RENAME TO ${table}`);

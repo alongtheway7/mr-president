@@ -14,7 +14,7 @@ In Google Antigravity, choose **New Project → Add Folder**, select the existin
 
 ## Cloudflare
 
-The production Worker keeps each player's worlds in a SQLite Durable Object of their own, and the visitors' world in another. A one-minute Cloudflare Cron Trigger moves the visitors' world; private worlds move by alarms. Copy `wrangler.jsonc.example` to `wrangler.jsonc`, set your `GAME_ORIGIN` and `GOOGLE_CLIENT_ID`, and deploy with `npm run deploy`. Configure these values on the production Worker:
+The production Worker keeps each player's worlds in a SQLite Durable Object of their own, and the visitors' world in another. A five-minute Cloudflare Cron Trigger moves the visitors' world; private worlds move by alarms. Copy `wrangler.jsonc.example` to `wrangler.jsonc`, set your `GAME_ORIGIN` and `GOOGLE_CLIENT_ID`, and deploy with `npm run deploy`. Configure these values on the production Worker:
 
 | Setting | Purpose |
 | --- | --- |
